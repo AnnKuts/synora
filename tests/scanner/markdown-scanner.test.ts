@@ -110,8 +110,11 @@ describe('Markdown Notes Scanner', () => {
   it.skipIf(runsAsRoot)('AC-01.4: rejects an unreadable root directory', async () => {
     await writeFiles({ 'ok.md': 'x' });
     await chmod(root, 0o000);
-
-    expect(await scanError(root)).toMatchObject({ reason: 'unreadable', path: root });
+    try {
+      expect(await scanError(root)).toMatchObject({ reason: 'unreadable', path: root });
+    } finally {
+      await chmod(root, 0o700);
+    }
   });
 
   it.skipIf(runsAsRoot)(
@@ -120,11 +123,11 @@ describe('Markdown Notes Scanner', () => {
       await writeFiles({ 'ok.md': 'x', 'locked/inner.md': 'x' });
       const locked = join(root, 'locked');
       await chmod(locked, 0o000);
-
-      const error = await scanError(root);
-      await chmod(locked, 0o700);
-
-      expect(error).toMatchObject({ reason: 'unreadable', path: locked });
+      try {
+        expect(await scanError(root)).toMatchObject({ reason: 'unreadable', path: locked });
+      } finally {
+        await chmod(locked, 0o700);
+      }
     },
   );
 
@@ -132,8 +135,11 @@ describe('Markdown Notes Scanner', () => {
     await writeFiles({ 'ok.md': 'x', 'secret.md': 'x' });
     const secret = join(root, 'secret.md');
     await chmod(secret, 0o000);
-
-    expect(await scanError(root)).toMatchObject({ reason: 'unreadable', path: secret });
+    try {
+      expect(await scanError(root)).toMatchObject({ reason: 'unreadable', path: secret });
+    } finally {
+      await chmod(secret, 0o600);
+    }
   });
 
   it('returns files sorted by relative path, identically on repeated scans', async () => {

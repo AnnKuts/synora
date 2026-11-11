@@ -145,8 +145,12 @@ describe('Scanner → Knowledge Syntax Parser → Markdown Parser (real files)',
 
     const yamlBlock = { start: INVALID.indexOf('title'), end: INVALID.indexOf('---', 3) };
     expect(invalid.diagnostics).toHaveLength(1);
-    expect(invalid.diagnostics[0]?.span.start).toBeGreaterThanOrEqual(yamlBlock.start);
-    expect(invalid.diagnostics[0]?.span.end).toBeLessThanOrEqual(yamlBlock.end);
+    const [diagnostic] = invalid.diagnostics;
+    expect(diagnostic?.kind).toBe('yaml-syntax-error');
+    expect(diagnostic?.message).toMatch(/\S/);
+    expect(yamlBlock.start).toBeLessThanOrEqual(diagnostic?.span.start as number);
+    expect(diagnostic?.span.start).toBeLessThanOrEqual(diagnostic?.span.end as number);
+    expect(diagnostic?.span.end).toBeLessThanOrEqual(yamlBlock.end);
     expect(others.map((note) => [note.relativePath, note.diagnostics])).toEqual([
       ['CS/Algorithms.md', []],
       ['Graph Theory.md', []],

@@ -81,9 +81,11 @@ describe('Knowledge Syntax Parser — YAML frontmatter (syntax §3.3)', () => {
         { kind: 'yaml-syntax-error', message: expect.any(String), span: expect.any(Object) },
       ],
     });
-    const errorSpan = parsed.diagnostics[0]?.span;
-    expect(errorSpan?.start).toBeGreaterThanOrEqual(yamlBlock.start);
-    expect(errorSpan?.end).toBeLessThanOrEqual(yamlBlock.end);
+    const [diagnostic] = parsed.diagnostics;
+    expect(diagnostic?.message).toMatch(/\S/);
+    expect(yamlBlock.start).toBeLessThanOrEqual(diagnostic?.span.start as number);
+    expect(diagnostic?.span.start).toBeLessThanOrEqual(diagnostic?.span.end as number);
+    expect(diagnostic?.span.end).toBeLessThanOrEqual(yamlBlock.end);
   });
 
   it('AC-02.4: treats a duplicate key as a YAML error and ignores the block', () => {
