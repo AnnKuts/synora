@@ -30,8 +30,11 @@
   "devDependencies": {
     "@stryker-mutator/core": "^9.6.1",
     "@stryker-mutator/vitest-runner": "^9.6.1",
+    "@types/commonmark": "^0.27.10",
     "@types/node": "^20.19.43",
     "@vitest/coverage-v8": "^4.1.12",
+    "commonmark": "0.31.2",
+    "commonmark-spec": "0.31.2",
     "fast-check": "^4.11.0",
     "prettier": "^3.10.1",
     "typescript": "5.9.3",
