@@ -8,5 +8,11 @@ export default defineConfig({
       include: ['tests/**/*.test-d.ts'],
       tsconfig: './tsconfig.json',
     },
+    coverage: {
+      provider: 'v8',
+      include: ['src/graph/**/*.ts'],
+      reporter: ['text', 'json-summary'],
+      reportsDirectory: 'coverage',
+    },
   },
 });

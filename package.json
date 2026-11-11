@@ -23,10 +23,16 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "format": "prettier --ignore-path .prettierignore --write .",
-    "format:check": "prettier --ignore-path .prettierignore --check ."
+    "format:check": "prettier --ignore-path .prettierignore --check .",
+    "test:coverage": "vitest run --coverage",
+    "test:mutation": "stryker run"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "^9.6.1",
+    "@stryker-mutator/vitest-runner": "^9.6.1",
     "@types/node": "^20.19.43",
+    "@vitest/coverage-v8": "^4.1.12",
+    "fast-check": "^4.11.0",
     "prettier": "^3.10.1",
     "typescript": "5.9.3",
     "vitest": "^4.1.12"

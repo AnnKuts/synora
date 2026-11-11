@@ -150,3 +150,7 @@ vite.config.ts.timestamp-*
 
 /agents/
 /CLAUDE.md
+
+# Mutation testing (StrykerJS)
+reports/
+.stryker-tmp/
