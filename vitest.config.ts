@@ -10,7 +10,12 @@ export default defineConfig({
     },
     coverage: {
       provider: 'v8',
-      include: ['src/graph/**/*.ts', 'src/markdown/**/*.ts'],
+      include: [
+        'src/graph/**/*.ts',
+        'src/markdown/**/*.ts',
+        'src/scanner/**/*.ts',
+        'src/knowledge/**/*.ts',
+      ],
       reporter: ['text', 'json-summary'],
       reportsDirectory: 'coverage',
     },
