@@ -1,17 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { parseNote } from '../../src/knowledge/knowledge-parser.js';
+import type { WikiLinkOccurrence } from '../../src/knowledge/types.js';
 
-function links(content: string) {
-  return parseNote({ fileName: 'Source.md', relativePath: 'dir/Source.md', content }).wikiLinks;
+const SOURCE = 'dir/Source.md';
+
+function links(content: string): WikiLinkOccurrence[] {
+  return parseNote({ fileName: 'Source.md', relativePath: SOURCE, content }).wikiLinks;
 }
 
-function targets(content: string): string[] {
-  return links(content).map((link) => link.target);
+interface Expected {
+  target: string;
+  heading?: string;
+  label?: string;
+  from?: number;
 }
 
-function occurrence(content: string, raw: string, from = 0) {
-  const start = content.indexOf(raw, from);
-  return { start, end: start + raw.length };
+function expected(content: string, raw: string, parts: Expected): WikiLinkOccurrence {
+  const start = content.indexOf(raw, parts.from ?? 0);
+  if (start === -1) {
+    throw new Error(`Test fixture does not contain ${raw}`);
+  }
+  return {
+    source: SOURCE,
+    raw,
+    target: parts.target,
+    heading: parts.heading ?? null,
+    label: parts.label ?? null,
+    span: { start, end: start + raw.length },
+  };
 }
 
 describe('Knowledge Syntax Parser — wiki-link extraction (syntax §3.4)', () => {
@@ -19,58 +35,31 @@ describe('Knowledge Syntax Parser — wiki-link extraction (syntax §3.4)', () =
     const content =
       'A [[Algorithms]] B [[CS/Algorithms]] C [[Algorithms|Алгоритми]] D [[Algorithms#Sorting]]';
 
-    expect(links(content)).toEqual([
-      {
-        source: 'dir/Source.md',
-        raw: '[[Algorithms]]',
-        target: 'Algorithms',
-        heading: null,
-        label: null,
-        span: occurrence(content, '[[Algorithms]]'),
-      },
-      {
-        source: 'dir/Source.md',
-        raw: '[[CS/Algorithms]]',
-        target: 'CS/Algorithms',
-        heading: null,
-        label: null,
-        span: occurrence(content, '[[CS/Algorithms]]'),
-      },
-      {
-        source: 'dir/Source.md',
-        raw: '[[Algorithms|Алгоритми]]',
-        target: 'Algorithms',
-        heading: null,
-        label: 'Алгоритми',
-        span: occurrence(content, '[[Algorithms|Алгоритми]]'),
-      },
-      {
-        source: 'dir/Source.md',
-        raw: '[[Algorithms#Sorting]]',
-        target: 'Algorithms',
-        heading: 'Sorting',
-        label: null,
-        span: occurrence(content, '[[Algorithms#Sorting]]'),
-      },
+    const found = links(content);
+
+    expect(found).toEqual([
+      expected(content, '[[Algorithms]]', { target: 'Algorithms' }),
+      expected(content, '[[CS/Algorithms]]', { target: 'CS/Algorithms' }),
+      expected(content, '[[Algorithms|Алгоритми]]', { target: 'Algorithms', label: 'Алгоритми' }),
+      expected(content, '[[Algorithms#Sorting]]', { target: 'Algorithms', heading: 'Sorting' }),
     ]);
   });
 
   it('splits a combined heading and label without letting either change the target', () => {
-    expect(links('[[Note#Part|Shown]]')).toEqual([
-      expect.objectContaining({ target: 'Note', heading: 'Part', label: 'Shown' }),
+    const content = 'See [[Note#Part|Shown]].';
+
+    expect(links(content)).toEqual([
+      expected(content, '[[Note#Part|Shown]]', { target: 'Note', heading: 'Part', label: 'Shown' }),
     ]);
   });
 
   it('AC-02.6: keeps every occurrence of a repeated link as a separate entry with its own position', () => {
     const content = '[[A]] and [[A]]\n\n- [[A]]';
 
-    const found = links(content);
-
-    expect(found.map((link) => link.target)).toEqual(['A', 'A', 'A']);
-    expect(found.map((link) => link.span)).toEqual([
-      occurrence(content, '[[A]]'),
-      occurrence(content, '[[A]]', 1),
-      occurrence(content, '[[A]]', 11),
+    expect(links(content)).toEqual([
+      expected(content, '[[A]]', { target: 'A' }),
+      expected(content, '[[A]]', { target: 'A', from: 1 }),
+      expected(content, '[[A]]', { target: 'A', from: 11 }),
     ]);
   });
 
@@ -78,7 +67,13 @@ describe('Knowledge Syntax Parser — wiki-link extraction (syntax §3.4)', () =
     const content =
       '# [[H]]\n\n- [[L1]]\n  - [[L2]]\n    1. [[L3]]\n\n[see [[InLinkText]]](https://example.org)';
 
-    expect(targets(content)).toEqual(['H', 'L1', 'L2', 'L3', 'InLinkText']);
+    expect(links(content)).toEqual([
+      expected(content, '[[H]]', { target: 'H' }),
+      expected(content, '[[L1]]', { target: 'L1' }),
+      expected(content, '[[L2]]', { target: 'L2' }),
+      expected(content, '[[L3]]', { target: 'L3' }),
+      expected(content, '[[InLinkText]]', { target: 'InLinkText' }),
+    ]);
   });
 
   it('AC-02.6: ignores links in inline code, fenced code and indented code, including inside lists', () => {
@@ -98,49 +93,58 @@ describe('Knowledge Syntax Parser — wiki-link extraction (syntax §3.4)', () =
       '      [[IndentedInItem]]',
     ].join('\n');
 
-    expect(targets(content)).toEqual(['Kept']);
+    expect(links(content)).toEqual([expected(content, '[[Kept]]', { target: 'Kept' })]);
   });
 
   it('does not treat Markdown link destinations or titles as wiki-links', () => {
-    expect(targets('[Note](Note.md) [x](<[[Dest]]>) [y](u "[[Title]]")')).toEqual([]);
+    expect(links('[Note](Note.md) [x](<[[Dest]]>) [y](u "[[Title]]")')).toEqual([]);
   });
 
-  it('does not open a link at an escaped bracket, and keeps an escaped delimiter as part of the target', () => {
-    expect(targets('\\[[Escaped]] \\[\\[Both]] [[Real]]')).toEqual(['Real']);
-    expect(links('[[A\\#B]]')).toEqual([expect.objectContaining({ target: 'A#B', heading: null })]);
+  it('does not open a link at an escaped bracket', () => {
+    const content = '\\[[Escaped]] \\[\\[Both]] [[Real]]';
+
+    expect(links(content)).toEqual([expected(content, '[[Real]]', { target: 'Real' })]);
+  });
+
+  it('keeps an escaped delimiter in the target instead of splitting at it', () => {
+    const content = '[[A\\#B|C\\|D]]';
+
+    expect(links(content)).toEqual([
+      expected(content, '[[A\\#B|C\\|D]]', { target: 'A#B', label: 'C|D' }),
+    ]);
   });
 
   it('extracts nothing for empty targets, unclosed or line-broken links and brackets inside the target', () => {
-    expect(targets('[[]] [[|Label]] [[#Heading]] [[Unclosed\n\n[[Broken\nLine]] [[[x]]]')).toEqual(
+    expect(links('[[]] [[|Label]] [[#Heading]] [[Unclosed\n\n[[Broken\nLine]] [[[x]]]')).toEqual(
       [],
     );
   });
 
+  it('uses the innermost opening when an earlier [[ was never closed', () => {
+    const content = '[[a [[b]]';
+
+    expect(links(content)).toEqual([expected(content, '[[b]]', { target: 'b' })]);
+  });
+
   it('currently extracts wiki-like text inside HTML comments and HTML tags, which stay ordinary text (D-018, open)', () => {
-    expect(targets('<!-- [[InComment]] -->\n\n<div>[[InHtml]]</div>')).toEqual([
-      'InComment',
-      'InHtml',
+    const content = '<!-- [[InComment]] -->\n\n<div>[[InHtml]]</div>';
+
+    expect(links(content)).toEqual([
+      expected(content, '[[InComment]]', { target: 'InComment' }),
+      expected(content, '[[InHtml]]', { target: 'InHtml' }),
     ]);
   });
 
-  it('uses the innermost opening when an earlier [[ was never closed', () => {
-    expect(targets('[[a [[b]]')).toEqual(['b']);
-  });
+  it.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n'],
+    ['CR', '\r'],
+  ])('maps positions back to the whole file after frontmatter with %s line endings', (_, eol) => {
+    const content = ['---', 'title: T', '---', '# [[H]]', '', '- [[L|Label]]', ''].join(eol);
 
-  it('maps positions back to the whole file after frontmatter with LF, CRLF and CR line endings', () => {
-    for (const lineEnding of ['\n', '\r\n', '\r']) {
-      const content = ['---', 'title: T', '---', '# [[H]]', '', '- [[L]]', ''].join(lineEnding);
-
-      const found = links(content);
-
-      expect(found.map((link) => link.span)).toEqual([
-        occurrence(content, '[[H]]'),
-        occurrence(content, '[[L]]'),
-      ]);
-      expect(found.map((link) => content.slice(link.span.start, link.span.end))).toEqual([
-        '[[H]]',
-        '[[L]]',
-      ]);
-    }
+    expect(links(content)).toEqual([
+      expected(content, '[[H]]', { target: 'H' }),
+      expected(content, '[[L|Label]]', { target: 'L', label: 'Label' }),
+    ]);
   });
 });

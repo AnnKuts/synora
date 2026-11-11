@@ -5,39 +5,62 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseNote } from '../../src/knowledge/knowledge-parser.js';
 import { scanMarkdownFiles } from '../../src/scanner/markdown-scanner.js';
 
+const GRAPH_THEORY = [
+  '---',
+  'title: Graph Theory',
+  'aliases:',
+  '  - Graphs',
+  '  - Теорія графів',
+  'tags:',
+  '  - mathematics',
+  '---',
+  '# Graphs',
+  '',
+  'Related: [[CS/Algorithms|algorithms]] and [[Missing Note]].',
+  '',
+  '`[[Not a link]]`',
+].join('\n');
+
+const ALGORITHMS = [
+  '# Algorithms',
+  '',
+  '- See [[Graph Theory#Paths]]',
+  '- Again [[Graphs]]',
+  '',
+  '```',
+  '[[Fenced]]',
+  '```',
+  '',
+].join('\r\n');
+
+const INVALID = '---\ntitle: [oops\n---\nStill links to [[Graph Theory]] and [[Graph Theory]].';
+
 let root: string;
+
+function occurrence(
+  source: string,
+  content: string,
+  raw: string,
+  parts: { target: string; heading?: string; label?: string },
+  from = 0,
+) {
+  const start = content.indexOf(raw, from);
+  return {
+    source,
+    raw,
+    target: parts.target,
+    heading: parts.heading ?? null,
+    label: parts.label ?? null,
+    span: { start, end: start + raw.length },
+  };
+}
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'synora-knowledge-'));
   const files: Record<string, string> = {
-    'Graph Theory.md': [
-      '---',
-      'title: Graph Theory',
-      'aliases:',
-      '  - Graphs',
-      '  - Теорія графів',
-      'tags:',
-      '  - mathematics',
-      '---',
-      '# Graphs',
-      '',
-      'Related: [[CS/Algorithms|algorithms]] and [[Missing Note]].',
-      '',
-      '`[[Not a link]]`',
-    ].join('\n'),
-    'CS/Algorithms.md': [
-      '# Algorithms',
-      '',
-      '- See [[Graph Theory#Paths]]',
-      '- Again [[Graphs]]',
-      '',
-      '```',
-      '[[Fenced]]',
-      '```',
-      '',
-    ].join('\r\n'),
-    'broken/Invalid.md':
-      '---\ntitle: [oops\n---\nStill links to [[Graph Theory]] and [[Graph Theory]].',
+    'Graph Theory.md': GRAPH_THEORY,
+    'CS/Algorithms.md': ALGORITHMS,
+    'broken/Invalid.md': INVALID,
     'notes.txt': '[[Ignored]]',
   };
   for (const [relativePath, content] of Object.entries(files)) {
@@ -51,64 +74,82 @@ afterEach(async () => {
 });
 
 describe('Scanner → Knowledge Syntax Parser → Markdown Parser (real files)', () => {
-  it('AC-01.1 … AC-01.3, AC-02.1 … AC-02.4, AC-02.6: builds note models with metadata, diagnostics and every wiki-link occurrence', async () => {
+  it('AC-01.1 … AC-01.3, AC-02.1 … AC-02.4, AC-02.6: builds complete note models from a real directory', async () => {
     const files = await scanMarkdownFiles(root);
 
     const notes = files.map(parseNote);
 
-    expect(
-      notes.map((note) => ({
-        relativePath: note.relativePath,
-        title: note.title,
-        aliases: note.aliases,
-        tags: note.tags,
-        links: note.wikiLinks.map((link) => [link.source, link.target, link.heading, link.label]),
-        diagnostics: note.diagnostics.map((diagnostic) => diagnostic.kind),
-      })),
-    ).toEqual([
+    expect(notes).toEqual([
       {
         relativePath: 'CS/Algorithms.md',
+        fileName: 'Algorithms.md',
         title: 'Algorithms',
         aliases: [],
         tags: [],
-        links: [
-          ['CS/Algorithms.md', 'Graph Theory', 'Paths', null],
-          ['CS/Algorithms.md', 'Graphs', null, null],
+        wikiLinks: [
+          occurrence('CS/Algorithms.md', ALGORITHMS, '[[Graph Theory#Paths]]', {
+            target: 'Graph Theory',
+            heading: 'Paths',
+          }),
+          occurrence('CS/Algorithms.md', ALGORITHMS, '[[Graphs]]', { target: 'Graphs' }),
         ],
         diagnostics: [],
       },
       {
         relativePath: 'Graph Theory.md',
+        fileName: 'Graph Theory.md',
         title: 'Graph Theory',
         aliases: ['Graphs', 'Теорія графів'],
         tags: ['mathematics'],
-        links: [
-          ['Graph Theory.md', 'CS/Algorithms', null, 'algorithms'],
-          ['Graph Theory.md', 'Missing Note', null, null],
+        wikiLinks: [
+          occurrence('Graph Theory.md', GRAPH_THEORY, '[[CS/Algorithms|algorithms]]', {
+            target: 'CS/Algorithms',
+            label: 'algorithms',
+          }),
+          occurrence('Graph Theory.md', GRAPH_THEORY, '[[Missing Note]]', {
+            target: 'Missing Note',
+          }),
         ],
         diagnostics: [],
       },
       {
         relativePath: 'broken/Invalid.md',
+        fileName: 'Invalid.md',
         title: 'Invalid',
         aliases: [],
         tags: [],
-        links: [
-          ['broken/Invalid.md', 'Graph Theory', null, null],
-          ['broken/Invalid.md', 'Graph Theory', null, null],
+        wikiLinks: [
+          occurrence('broken/Invalid.md', INVALID, '[[Graph Theory]]', { target: 'Graph Theory' }),
+          occurrence(
+            'broken/Invalid.md',
+            INVALID,
+            '[[Graph Theory]]',
+            { target: 'Graph Theory' },
+            40,
+          ),
         ],
-        diagnostics: ['yaml-syntax-error'],
+        diagnostics: [
+          { kind: 'yaml-syntax-error', message: expect.any(String), span: expect.any(Object) },
+        ],
       },
     ]);
   });
 
-  it('reports spans that locate each occurrence in the scanned file content', async () => {
+  it('AC-02.4: a malformed note does not stop the other notes from being parsed, and its error lies inside its YAML block', async () => {
     const files = await scanMarkdownFiles(root);
 
-    for (const file of files) {
-      for (const link of parseNote(file).wikiLinks) {
-        expect(file.content.slice(link.span.start, link.span.end)).toBe(link.raw);
-      }
-    }
+    const invalid = parseNote(
+      files.find((file) => file.relativePath === 'broken/Invalid.md') as (typeof files)[number],
+    );
+    const others = files.filter((file) => file.relativePath !== 'broken/Invalid.md').map(parseNote);
+
+    const yamlBlock = { start: INVALID.indexOf('title'), end: INVALID.indexOf('---', 3) };
+    expect(invalid.diagnostics).toHaveLength(1);
+    expect(invalid.diagnostics[0]?.span.start).toBeGreaterThanOrEqual(yamlBlock.start);
+    expect(invalid.diagnostics[0]?.span.end).toBeLessThanOrEqual(yamlBlock.end);
+    expect(others.map((note) => [note.relativePath, note.diagnostics])).toEqual([
+      ['CS/Algorithms.md', []],
+      ['Graph Theory.md', []],
+    ]);
   });
 });

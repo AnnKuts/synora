@@ -66,49 +66,75 @@ describe('Markdown Notes Scanner', () => {
 
     const files = await scanMarkdownFiles(root);
 
-    expect(files.map((file) => file.relativePath)).toEqual(['folder.md/inner.md', 'note.md']);
+    expect(files).toEqual([
+      { fileName: 'inner.md', relativePath: 'folder.md/inner.md', content: 'nested kept' },
+      { fileName: 'note.md', relativePath: 'note.md', content: 'kept' },
+    ]);
   });
 
-  it('AC-01.4: returns an empty list for an empty directory and for one without Markdown files', async () => {
+  it('AC-01.4: returns an empty list for an empty directory', async () => {
     expect(await scanMarkdownFiles(root)).toEqual([]);
+  });
 
-    await writeFiles({ 'a.txt': 'x', 'sub/b.json': '{}' });
+  it('AC-01.4: returns an empty list when nested folders contain only other file types', async () => {
+    await writeFiles({ 'a.txt': 'x', 'sub/b.json': '{}', 'sub/deeper/c.markdown': 'x' });
 
     expect(await scanMarkdownFiles(root)).toEqual([]);
   });
 
-  it('AC-01.4: rejects a missing directory and a file path with a ScanError naming the path', async () => {
-    await writeFiles({ 'note.md': 'x' });
+  it('AC-01.4: rejects a missing directory with a ScanError of reason not-found', async () => {
     const missing = join(root, 'missing');
+
+    const error = await scanError(missing);
+
+    expect(error).toBeInstanceOf(ScanError);
+    expect(error).toMatchObject({
+      name: 'ScanError',
+      reason: 'not-found',
+      path: missing,
+      message: `Cannot scan ${missing}: not-found`,
+    });
+  });
+
+  it('AC-01.4: rejects a path that is a file with a ScanError of reason not-a-directory', async () => {
+    await writeFiles({ 'note.md': 'x' });
     const file = join(root, 'note.md');
 
-    const missingError = await scanError(missing);
-    const fileError = await scanError(file);
+    expect(await scanError(file)).toMatchObject({
+      name: 'ScanError',
+      reason: 'not-a-directory',
+      path: file,
+    });
+  });
 
-    expect(missingError).toBeInstanceOf(ScanError);
-    expect(missingError).toMatchObject({ reason: 'not-found', path: missing });
-    expect(fileError).toMatchObject({ name: 'ScanError', reason: 'not-a-directory', path: file });
+  it.skipIf(runsAsRoot)('AC-01.4: rejects an unreadable root directory', async () => {
+    await writeFiles({ 'ok.md': 'x' });
+    await chmod(root, 0o000);
+
+    expect(await scanError(root)).toMatchObject({ reason: 'unreadable', path: root });
   });
 
   it.skipIf(runsAsRoot)(
-    'AC-01.4: rejects an unreadable root, nested directory or file instead of skipping it',
+    'rejects an unreadable nested directory instead of skipping it',
     async () => {
-      await writeFiles({ 'ok.md': 'x', 'locked/inner.md': 'x', 'secret.md': 'x' });
+      await writeFiles({ 'ok.md': 'x', 'locked/inner.md': 'x' });
       const locked = join(root, 'locked');
-      const secret = join(root, 'secret.md');
-
       await chmod(locked, 0o000);
-      expect(await scanError(root)).toMatchObject({ reason: 'unreadable', path: locked });
+
+      const error = await scanError(root);
       await chmod(locked, 0o700);
 
-      await chmod(secret, 0o000);
-      expect(await scanError(root)).toMatchObject({ reason: 'unreadable', path: secret });
-      await chmod(secret, 0o600);
-
-      await chmod(root, 0o000);
-      expect(await scanError(root)).toMatchObject({ reason: 'unreadable', path: root });
+      expect(error).toMatchObject({ reason: 'unreadable', path: locked });
     },
   );
+
+  it.skipIf(runsAsRoot)('rejects an unreadable Markdown file instead of skipping it', async () => {
+    await writeFiles({ 'ok.md': 'x', 'secret.md': 'x' });
+    const secret = join(root, 'secret.md');
+    await chmod(secret, 0o000);
+
+    expect(await scanError(root)).toMatchObject({ reason: 'unreadable', path: secret });
+  });
 
   it('returns files sorted by relative path, identically on repeated scans', async () => {
     await writeFiles({ 'b.md': '', 'a/z.md': '', 'Z.md': '', 'a.md': '', 'a/b/c.md': '' });
@@ -126,24 +152,29 @@ describe('Markdown Notes Scanner', () => {
     expect(second).toEqual(first);
   });
 
-  it('includes hidden directories, removes a UTF-8 byte order mark and does not follow symbolic links', async () => {
-    await writeFiles({
-      '.hidden/h.md': 'hidden',
-      'bom.md': '﻿---\ntitle: T\n---\n',
-      'target/t.md': 'x',
-    });
-    await symlink(join(root, 'target'), join(root, 'linked-dir'));
-    await symlink(join(root, 'bom.md'), join(root, 'linked.md'));
+  it('includes Markdown files in hidden directories', async () => {
+    await writeFiles({ '.hidden/h.md': 'hidden' });
 
-    const files = await scanMarkdownFiles(root);
-
-    expect(files.map((file) => file.relativePath)).toEqual([
-      '.hidden/h.md',
-      'bom.md',
-      'target/t.md',
+    expect(await scanMarkdownFiles(root)).toEqual([
+      { fileName: 'h.md', relativePath: '.hidden/h.md', content: 'hidden' },
     ]);
-    expect(files.find((file) => file.relativePath === 'bom.md')?.content).toBe(
-      '---\ntitle: T\n---\n',
-    );
+  });
+
+  it('removes a leading UTF-8 byte order mark from the content', async () => {
+    await writeFiles({ 'bom.md': '\uFEFF---\ntitle: T\n---\n' });
+
+    expect(await scanMarkdownFiles(root)).toEqual([
+      { fileName: 'bom.md', relativePath: 'bom.md', content: '---\ntitle: T\n---\n' },
+    ]);
+  });
+
+  it('does not follow symbolic links to files or directories', async () => {
+    await writeFiles({ 'target/t.md': 'x' });
+    await symlink(join(root, 'target'), join(root, 'linked-dir'));
+    await symlink(join(root, 'target', 't.md'), join(root, 'linked.md'));
+
+    expect(await scanMarkdownFiles(root)).toEqual([
+      { fileName: 't.md', relativePath: 'target/t.md', content: 'x' },
+    ]);
   });
 });

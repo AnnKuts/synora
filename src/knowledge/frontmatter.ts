@@ -99,8 +99,8 @@ function readYaml(content: string, block: Block, diagnostics: Diagnostic[]): Met
       kind: 'yaml-syntax-error',
       message: syntaxError.message,
       span: {
-        start: block.yamlStart + syntaxError.pos[0],
-        end: block.yamlStart + syntaxError.pos[1],
+        start: Math.min(block.yamlStart + syntaxError.pos[0], block.yamlEnd),
+        end: Math.min(block.yamlStart + syntaxError.pos[1], block.yamlEnd),
       },
     });
     return {};
