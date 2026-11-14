@@ -16,6 +16,7 @@ export default defineConfig({
         'src/scanner/**/*.ts',
         'src/knowledge/**/*.ts',
         'src/resolver/**/*.ts',
+        'src/engine/**/*.ts',
       ],
       reporter: ['text', 'json-summary'],
       reportsDirectory: 'coverage',
