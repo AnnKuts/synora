@@ -195,7 +195,15 @@ describe('Scanner → Knowledge Syntax Parser → Link Resolver → Graph Builde
     expect(sortedEdgeKeys(graph.getEdges())).toEqual(
       sortedEdgeKeys(EXPECTED_EDGES.map(([from, to]) => ({ from, to }))),
     );
-    expect(graph.getEdgeSupport('Index.md', 'CS/Graph.md')).toBe(1);
+    expect(EXPECTED_EDGES.map(([from, to]) => [from, to, graph.getEdgeSupport(from, to)])).toEqual([
+      ['Broken.md', 'Math/Graph.md', 1],
+      ['CS/Graph.md', 'Index.md', 1],
+      ['CS/Graph.md', 'Math/Graph.md', 1],
+      ['Index.md', 'Math/Graph.md', 1],
+      ['Index.md', 'CS/Graph.md', 2],
+      ['Index.md', 'Index.md', 1],
+      ['Math/Graph.md', 'CS/Graph.md', 1],
+    ]);
     expect(graph.getDegree('Index.md')).toEqual({ inDegree: 2, outDegree: 3 });
   });
 

@@ -70,7 +70,7 @@ describe('Graph Builder (US-03)', () => {
     expect(graph.getDegree('a.md')).toEqual({ inDegree: 0, outDegree: 0 });
   });
 
-  it('AC-03.6: creates one edge with support 1 for repeated links between the same pair, without inflating degrees', () => {
+  it('AC-03.6: creates one edge for three resolved links between the same pair, with support 3 and unique-edge degrees', () => {
     const a = note('a.md', { links: ['b', 'b', 'b'] });
     const resolutions: LinkResolution[] = a.wikiLinks.map((occurrence) =>
       resolved(occurrence, 'b.md', 'fileName'),
@@ -79,9 +79,50 @@ describe('Graph Builder (US-03)', () => {
     const graph = buildGraph([a, note('b.md')], resolutions);
 
     expect(sortedEdgeKeys(graph.getEdges())).toEqual(edges(['a.md', 'b.md']));
-    expect(graph.getEdgeSupport('a.md', 'b.md')).toBe(1);
+    expect(graph.getEdgeSupport('a.md', 'b.md')).toBe(3);
     expect(graph.getDegree('a.md')).toEqual({ inDegree: 0, outDegree: 1 });
     expect(graph.getDegree('b.md')).toEqual({ inDegree: 1, outDegree: 0 });
+  });
+
+  it('counts only resolved occurrences as edge support, never unresolved or ambiguous ones', () => {
+    const a = note('a.md', { links: ['b', 'B', 'b', 'Missing'] });
+
+    const graph = buildGraph(
+      [a, note('b.md'), note('x/B.md'), note('y/B.md')],
+      [
+        resolved(firstLink(a, 0), 'b.md', 'fileName'),
+        ambiguous(firstLink(a, 1), ['x/B.md', 'y/B.md'], 'fileName'),
+        resolved(firstLink(a, 2), 'b.md', 'fileName'),
+        unresolved(firstLink(a, 3)),
+      ],
+    );
+
+    expect(graph.getEdgeSupport('a.md', 'b.md')).toBe(2);
+    expect(graph.getEdgeSupport('a.md', 'x/B.md')).toBe(0);
+    expect(graph.getEdgeSupport('a.md', 'y/B.md')).toBe(0);
+    expect(sortedEdgeKeys(graph.getEdges())).toEqual(edges(['a.md', 'b.md']));
+  });
+
+  it('keeps a built edge while supporting links remain and removes it with the last one', () => {
+    const a = note('a.md', { links: ['b', 'b', 'b'] });
+    const graph = buildGraph(
+      [a, note('b.md')],
+      a.wikiLinks.map((occurrence) => resolved(occurrence, 'b.md', 'fileName')),
+    );
+
+    graph.removeEdge('a.md', 'b.md');
+
+    expect(graph.getEdgeSupport('a.md', 'b.md')).toBe(2);
+    expect(graph.getOutgoing('a.md')).toEqual(['b.md']);
+    expect(graph.getIncoming('b.md')).toEqual(['a.md']);
+
+    graph.removeEdge('a.md', 'b.md');
+    graph.removeEdge('a.md', 'b.md');
+
+    expect(graph.hasEdge('a.md', 'b.md')).toBe(false);
+    expect(graph.getEdgeSupport('a.md', 'b.md')).toBe(0);
+    expect(graph.getOutgoing('a.md')).toEqual([]);
+    expect(graph.getIncoming('b.md')).toEqual([]);
   });
 
   it('AC-03.7: creates a self-loop for a note that links to itself', () => {

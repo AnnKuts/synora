@@ -122,7 +122,7 @@ describe('Link Resolver and Graph Builder — properties (fast-check, seed 20261
     );
   });
 
-  it('AC-03.2, AC-03.3, AC-03.6: graph edges are exactly the unique resolved pairs, and repeating every link changes nothing', () => {
+  it('AC-03.2, AC-03.3, AC-03.6: graph edges are exactly the unique resolved pairs, support equals the resolved occurrences per pair, and repeating every link doubles support without changing edges or degrees', () => {
     fc.assert(
       fc.property(vault, (notes) => {
         const resolutions = new LinkResolver(notes).resolveAll();
@@ -135,8 +135,17 @@ describe('Link Resolver and Graph Builder — properties (fast-check, seed 20261
         expect(sortedEdgeKeys(graph.getEdges())).toEqual(resolvedPairs(resolutions));
         expect(repeatedResolutions).toHaveLength(resolutions.length * 2);
         expect(sortedEdgeKeys(repeatedGraph.getEdges())).toEqual(sortedEdgeKeys(graph.getEdges()));
-        for (const { from, to } of graph.getEdges()) {
-          expect(graph.getEdgeSupport(from, to)).toBe(1);
+        const occurrencesPerPair = new Map<string, number>();
+        for (const { link } of resolutions) {
+          if (link.status === 'resolved') {
+            const key = JSON.stringify([link.source, link.target]);
+            occurrencesPerPair.set(key, (occurrencesPerPair.get(key) ?? 0) + 1);
+          }
+        }
+        for (const [key, count] of occurrencesPerPair) {
+          const [from, to] = JSON.parse(key) as [string, string];
+          expect(graph.getEdgeSupport(from, to)).toBe(count);
+          expect(repeatedGraph.getEdgeSupport(from, to)).toBe(count * 2);
         }
         for (const id of graph.getNoteIds()) {
           expect(repeatedGraph.getDegree(id)).toEqual(graph.getDegree(id));

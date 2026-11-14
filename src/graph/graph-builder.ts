@@ -14,7 +14,7 @@ export function buildGraph(
     graph.addNote(note.relativePath, note);
   }
   for (const { link } of resolutions) {
-    if (link.status === 'resolved' && !graph.hasEdge(link.source, link.target)) {
+    if (link.status === 'resolved') {
       graph.addEdge(link.source, link.target);
     }
   }
