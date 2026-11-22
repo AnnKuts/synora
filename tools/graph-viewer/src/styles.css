@@ -1,0 +1,168 @@
+:root {
+  color-scheme: dark;
+  --bg: #121418;
+  --surface: #191c21;
+  --border: #272b33;
+  --text: #d5d9e0;
+  --muted: #8a909b;
+  --accent: #7aa2d6;
+  --radius: 8px;
+  --space: 12px;
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 var(--font);
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space) * 1.5);
+  padding: var(--space) calc(var(--space) * 1.5);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.vault {
+  overflow: hidden;
+  max-width: 30ch;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.counts {
+  color: var(--muted);
+}
+
+.button {
+  margin-left: auto;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.workspace {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr 300px;
+  min-height: 0;
+}
+
+.graph-canvas {
+  min-height: 0;
+}
+
+.empty-state {
+  align-self: center;
+  justify-self: center;
+  color: var(--muted);
+}
+
+.details {
+  overflow-y: auto;
+  padding: calc(var(--space) * 1.5);
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.details-title {
+  margin: 0 0 var(--space);
+  font-size: 16px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.properties {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px var(--space);
+  margin: 0;
+}
+
+.properties dt {
+  color: var(--muted);
+}
+
+.properties dd {
+  margin: 0;
+  word-break: break-word;
+}
+
+.section-title {
+  margin: calc(var(--space) * 1.5) 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.note-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link-button {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.muted {
+  margin: 0;
+  color: var(--muted);
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
