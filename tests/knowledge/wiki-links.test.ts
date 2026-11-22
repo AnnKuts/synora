@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import { parseNote } from '../../src/knowledge/knowledge-parser.js';
+import type { WikiLinkOccurrence } from '../../src/knowledge/types.js';
+
+const SOURCE = 'dir/Source.md';
+
+function links(content: string): WikiLinkOccurrence[] {
+  return parseNote({ fileName: 'Source.md', relativePath: SOURCE, content }).wikiLinks;
+}
+
+interface Expected {
+  target: string;
+  heading?: string;
+  label?: string;
+  from?: number;
+}
+
+function expected(content: string, raw: string, parts: Expected): WikiLinkOccurrence {
+  const start = content.indexOf(raw, parts.from ?? 0);
+  if (start === -1) {
+    throw new Error(`Test fixture does not contain ${raw}`);
+  }
+  return {
+    source: SOURCE,
+    raw,
+    target: parts.target,
+    heading: parts.heading ?? null,
+    label: parts.label ?? null,
+    span: { start, end: start + raw.length },
+  };
+}
+
+describe('Knowledge Syntax Parser — wiki-link extraction (syntax §3.4)', () => {
+  it('AC-02.2: extracts the four supported formats with target, heading and label separated', () => {
+    const content =
+      'A [[Algorithms]] B [[CS/Algorithms]] C [[Algorithms|Алгоритми]] D [[Algorithms#Sorting]]';
+
+    const found = links(content);
+
+    expect(found).toEqual([
+      expected(content, '[[Algorithms]]', { target: 'Algorithms' }),
+      expected(content, '[[CS/Algorithms]]', { target: 'CS/Algorithms' }),
+      expected(content, '[[Algorithms|Алгоритми]]', { target: 'Algorithms', label: 'Алгоритми' }),
+      expected(content, '[[Algorithms#Sorting]]', { target: 'Algorithms', heading: 'Sorting' }),
+    ]);
+  });
+
+  it('splits a combined heading and label without letting either change the target', () => {
+    const content = 'See [[Note#Part|Shown]].';
+
+    expect(links(content)).toEqual([
+      expected(content, '[[Note#Part|Shown]]', { target: 'Note', heading: 'Part', label: 'Shown' }),
+    ]);
+  });
+
+  it('AC-02.6: keeps every occurrence of a repeated link as a separate entry with its own position', () => {
+    const content = '[[A]] and [[A]]\n\n- [[A]]';
+
+    expect(links(content)).toEqual([
+      expected(content, '[[A]]', { target: 'A' }),
+      expected(content, '[[A]]', { target: 'A', from: 1 }),
+      expected(content, '[[A]]', { target: 'A', from: 11 }),
+    ]);
+  });
+
+  it('AC-02.6: extracts links from headings, nested list items and Markdown link text', () => {
+    const content =
+      '# [[H]]\n\n- [[L1]]\n  - [[L2]]\n    1. [[L3]]\n\n[see [[InLinkText]]](https://example.org)';
+
+    expect(links(content)).toEqual([
+      expected(content, '[[H]]', { target: 'H' }),
+      expected(content, '[[L1]]', { target: 'L1' }),
+      expected(content, '[[L2]]', { target: 'L2' }),
+      expected(content, '[[L3]]', { target: 'L3' }),
+      expected(content, '[[InLinkText]]', { target: 'InLinkText' }),
+    ]);
+  });
+
+  it('AC-02.6: ignores links in inline code, fenced code and indented code, including inside lists', () => {
+    const content = [
+      'Real [[Kept]] and `[[InlineCode]]`',
+      '```',
+      '[[Fenced]]',
+      '```',
+      '~~~',
+      '[[Tilde]]',
+      '~~~',
+      '',
+      '    [[Indented]]',
+      '',
+      '- item `[[InListCode]]`',
+      '',
+      '      [[IndentedInItem]]',
+    ].join('\n');
+
+    expect(links(content)).toEqual([expected(content, '[[Kept]]', { target: 'Kept' })]);
+  });
+
+  it('does not treat Markdown link destinations or titles as wiki-links', () => {
+    expect(links('[Note](Note.md) [x](<[[Dest]]>) [y](u "[[Title]]")')).toEqual([]);
+  });
+
+  it('does not open a link at an escaped bracket', () => {
+    const content = '\\[[Escaped]] \\[\\[Both]] [[Real]]';
+
+    expect(links(content)).toEqual([expected(content, '[[Real]]', { target: 'Real' })]);
+  });
+
+  it('keeps an escaped delimiter in the target instead of splitting at it', () => {
+    const content = '[[A\\#B|C\\|D]]';
+
+    expect(links(content)).toEqual([
+      expected(content, '[[A\\#B|C\\|D]]', { target: 'A#B', label: 'C|D' }),
+    ]);
+  });
+
+  it('extracts nothing for empty targets, unclosed or line-broken links and brackets inside the target', () => {
+    expect(links('[[]] [[|Label]] [[#Heading]] [[Unclosed\n\n[[Broken\nLine]] [[[x]]]')).toEqual(
+      [],
+    );
+  });
+
+  it('uses the innermost opening when an earlier [[ was never closed', () => {
+    const content = '[[a [[b]]';
+
+    expect(links(content)).toEqual([expected(content, '[[b]]', { target: 'b' })]);
+  });
+
+  it('currently extracts wiki-like text inside HTML comments and HTML tags, which stay ordinary text (D-018, open)', () => {
+    const content = '<!-- [[InComment]] -->\n\n<div>[[InHtml]]</div>';
+
+    expect(links(content)).toEqual([
+      expected(content, '[[InComment]]', { target: 'InComment' }),
+      expected(content, '[[InHtml]]', { target: 'InHtml' }),
+    ]);
+  });
+
+  it.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n'],
+    ['CR', '\r'],
+  ])('maps positions back to the whole file after frontmatter with %s line endings', (_, eol) => {
+    const content = ['---', 'title: T', '---', '# [[H]]', '', '- [[L|Label]]', ''].join(eol);
+
+    expect(links(content)).toEqual([
+      expected(content, '[[H]]', { target: 'H' }),
+      expected(content, '[[L|Label]]', { target: 'L', label: 'Label' }),
+    ]);
+  });
+});

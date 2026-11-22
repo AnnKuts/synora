@@ -1,0 +1,183 @@
+import { parseArgs } from 'node:util';
+import { SynoraEngine } from '../engine/synora-engine.js';
+import { UnknownNoteError } from '../graph/errors.js';
+import { ScanError } from '../scanner/markdown-scanner.js';
+import type { LinkInfo } from '../types/index.js';
+
+export interface CliOutput {
+  out(line: string): void;
+  error(line: string): void;
+}
+
+export const EXIT_OK = 0;
+export const EXIT_FAILURE = 1;
+export const EXIT_USAGE = 2;
+
+export const HELP = `Synora — knowledge graph of Markdown notes
+
+Usage:
+  synora <command> <directory> [arguments]
+
+Commands:
+  build <directory>                  build the graph and print a summary
+  notes <directory>                  list notes with title, aliases and tags
+  edges <directory>                  list directed edges
+  links <directory>                  list every wiki-link occurrence and its status
+  problems <directory>               list unresolved and ambiguous links
+  path <directory> <from> <to>       shortest directed path between two notes
+  isolated <directory>               list notes without links
+  components <directory>             list weakly connected components
+  cycles <directory>                 show one directed cycle, if any
+
+Notes are identified by their path relative to <directory>, e.g. CS/Algorithms.md.
+Every command builds the graph from <directory> again; nothing is stored between runs.
+
+Options:
+  -h, --help                         show this help`;
+
+type Command = (engine: SynoraEngine, output: CliOutput, args: string[]) => void;
+
+function describeLink(link: LinkInfo): string {
+  const head = `[${link.status}] ${link.source}  ${link.text}`;
+  if (link.status === 'resolved') return `${head} -> ${link.target}`;
+  if (link.status === 'ambiguous') return `${head}  candidates: ${link.candidates.join(', ')}`;
+  return head;
+}
+
+function printList(output: CliOutput, lines: string[], empty: string): void {
+  if (lines.length === 0) {
+    output.out(empty);
+  } else {
+    lines.forEach((line) => output.out(line));
+  }
+}
+
+const COMMANDS: Record<string, { arity: number; run: Command }> = {
+  build: {
+    arity: 0,
+    run: (engine, output) => {
+      output.out(`Notes: ${engine.getNotes().length}`);
+      output.out(`Edges: ${engine.getEdges().length}`);
+      output.out(`Links: ${engine.getLinks().length}`);
+      output.out(`Problem links: ${engine.getProblemLinks().length}`);
+      output.out(`Diagnostics: ${engine.getDiagnostics().length}`);
+    },
+  },
+  notes: {
+    arity: 0,
+    run: (engine, output) =>
+      printList(
+        output,
+        engine
+          .getNotes()
+          .map(
+            (note) =>
+              `${note.id}  title: ${note.title}  aliases: ${note.aliases.join(', ') || '-'}  tags: ${note.tags.join(', ') || '-'}`,
+          ),
+        'No notes.',
+      ),
+  },
+  edges: {
+    arity: 0,
+    run: (engine, output) =>
+      printList(
+        output,
+        engine.getEdges().map((edge) => `${edge.from} -> ${edge.to}`),
+        'No edges.',
+      ),
+  },
+  links: {
+    arity: 0,
+    run: (engine, output) => printList(output, engine.getLinks().map(describeLink), 'No links.'),
+  },
+  problems: {
+    arity: 0,
+    run: (engine, output) =>
+      printList(output, engine.getProblemLinks().map(describeLink), 'No problem links.'),
+  },
+  path: {
+    arity: 2,
+    run: (engine, output, [from, to]) => {
+      const path = engine.findShortestPath(from as string, to as string);
+      output.out(path === null ? `No path from ${from} to ${to}.` : path.join(' -> '));
+    },
+  },
+  isolated: {
+    arity: 0,
+    run: (engine, output) => printList(output, engine.getIsolatedNotes(), 'No isolated notes.'),
+  },
+  components: {
+    arity: 0,
+    run: (engine, output) =>
+      printList(
+        output,
+        engine
+          .getWeaklyConnectedComponents()
+          .map((component, index) => `${index + 1}: ${component.join(', ')}`),
+        'No components.',
+      ),
+  },
+  cycles: {
+    arity: 0,
+    run: (engine, output) => {
+      const cycle = engine.findCycle();
+      output.out(cycle === null ? 'No cycle found.' : `Cycle: ${cycle.join(' -> ')}`);
+    },
+  },
+};
+
+function usageError(output: CliOutput, message: string): number {
+  output.error(`Error: ${message}`);
+  output.error('Run "synora --help" for usage.');
+  return EXIT_USAGE;
+}
+
+export async function runCli(argv: string[], output: CliOutput): Promise<number> {
+  let positionals: string[];
+  let help: boolean;
+  try {
+    const parsed = parseArgs({
+      args: argv,
+      options: { help: { type: 'boolean', short: 'h' } },
+      allowPositionals: true,
+    });
+    positionals = parsed.positionals;
+    help = parsed.values.help === true;
+  } catch (error) {
+    return usageError(output, (error as Error).message);
+  }
+  const [name, directory, ...rest] = positionals;
+  if (help || argv.length === 0) {
+    output.out(HELP);
+    return help ? EXIT_OK : EXIT_USAGE;
+  }
+  const command = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
+  if (command === undefined) {
+    return usageError(output, `unknown command "${name ?? ''}"`);
+  }
+  if (directory === undefined) {
+    return usageError(output, `"${name}" needs a directory`);
+  }
+  if (rest.length !== command.arity) {
+    return usageError(
+      output,
+      `"${name}" expects ${command.arity} argument(s) after the directory, got ${rest.length}`,
+    );
+  }
+  const engine = new SynoraEngine();
+  try {
+    await engine.build(directory);
+    command.run(engine, output, rest);
+    return EXIT_OK;
+  } catch (error) {
+    if (error instanceof ScanError) {
+      output.error(`Error: cannot read directory ${error.path} (${error.reason})`);
+      return EXIT_FAILURE;
+    }
+    if (error instanceof UnknownNoteError) {
+      output.error(`Error: unknown note "${error.noteId}"`);
+      return EXIT_FAILURE;
+    }
+    throw error;
+  }
+}

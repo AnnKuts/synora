@@ -147,3 +147,14 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+/agents/
+/CLAUDE.md
+
+# Mutation testing (StrykerJS)
+reports/
+.stryker-tmp/
+
+# OS and IDE files
+.DS_Store
+.idea/

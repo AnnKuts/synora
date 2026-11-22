@@ -1,0 +1,49 @@
+{
+  "name": "synora",
+  "version": "0.1.0",
+  "description": "Knowledge graph engine for Markdown notes",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "synora": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "format": "prettier --ignore-path .prettierignore --write .",
+    "format:check": "prettier --ignore-path .prettierignore --check .",
+    "test:coverage": "vitest run --coverage",
+    "test:mutation": "stryker run"
+  },
+  "devDependencies": {
+    "@stryker-mutator/core": "^9.6.1",
+    "@stryker-mutator/vitest-runner": "^9.6.1",
+    "@types/commonmark": "^0.27.10",
+    "@types/node": "^20.19.43",
+    "@vitest/coverage-v8": "^4.1.12",
+    "commonmark": "0.31.2",
+    "commonmark-spec": "0.31.2",
+    "fast-check": "^4.11.0",
+    "prettier": "^3.10.1",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.12"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  }
+}
