@@ -154,3 +154,7 @@ vite.config.ts.timestamp-*
 # Mutation testing (StrykerJS)
 reports/
 .stryker-tmp/
+
+# OS and IDE files
+.DS_Store
+.idea/

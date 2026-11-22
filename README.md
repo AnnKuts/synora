@@ -1,107 +1,201 @@
 # Synora
 
-Synora — бібліотека на TypeScript, яка будує орієнтований граф знань із Markdown-нотаток: сканує директорію, розбирає YAML frontmatter і власну підмножину CommonMark, витягує wiki-посилання `[[...]]`, визначає їхні цілі та аналізує отриманий граф.
+Synora — бібліотека на TypeScript для побудови орієнтованого графа знань із директорії Markdown-нотаток. До бібліотеки додано інтерфейс командного рядка `synora`.
+
+Нотатки часто посилаються одна на одну через wiki-посилання `[[...]]`, але зв'язки між ними видно лише при ручному перегляді. Synora сканує директорію, розбирає кожну нотатку, визначає, на яку нотатку вказує кожне посилання, і будує граф, у якому вершини — нотатки, а ребра — однозначно визначені посилання. Отриманий граф можна аналізувати: знаходити найкоротші шляхи, ізольовані нотатки, групи пов'язаних нотаток і цикли, а також переглядати невизначені та неоднозначні посилання.
+
+Проєкт виконується як курсова робота з дисципліни «Компоненти програмної інженерії. Частина 4. Якість та тестування програмного забезпечення». Вимоги та архітектуру описано в [дизайн-документації](docs/design/README.md).
+
+## Як це працює
+
+```text
+директорія → Scanner → Knowledge Syntax Parser → Link Resolver → Graph Builder → Graph Model → Graph Analysis
+                         (YAML frontmatter,
+                          власний Markdown Parser,
+                          wiki-посилання)
+```
+
+1. Scanner рекурсивно знаходить файли `.md` і читає їх у UTF-8.
+2. Knowledge Syntax Parser відокремлює YAML frontmatter, передає решту тексту власному Markdown Parser і витягує wiki-посилання лише з текстових фрагментів (не з коду).
+3. Link Resolver визначає ціль кожного посилання й надає йому статус `resolved`, `unresolved` або `ambiguous`.
+4. Graph Builder створює вершину для кожного файлу та одне орієнтоване ребро для кожної пари нотаток, пов'язаних хоча б одним `resolved`-посиланням.
+5. Graph Analysis виконує запити до графа.
+
+Ідентифікатор нотатки (`NoteId`) — шлях від кореня директорії з розширенням `.md`, наприклад `CS/Algorithms.md`. Тому файли з однаковою назвою в різних папках — це різні вершини.
+
+## Можливості
+
+| Можливість                                                                             | Стан           | User stories  |
+| -------------------------------------------------------------------------------------- | -------------- | ------------- |
+| Рекурсивне сканування директорії, повідомлення про недоступні директорії               | реалізовано    | US-01         |
+| YAML frontmatter (`title`, `aliases`, `tags`), діагностика помилок YAML                | реалізовано    | US-02         |
+| Власний парсер підмножини CommonMark 0.31.2, wiki-посилання поза кодом                 | реалізовано    | US-02         |
+| Орієнтований граф: вершина на файл, одне ребро на пару нотаток, петлі                  | реалізовано    | US-03         |
+| Визначення цілей посилань за шляхом, назвою файлу, `title`, `aliases`                  | частково       | US-04         |
+| Перелік невизначених і неоднозначних посилань з кандидатами                            | реалізовано    | US-05         |
+| Вхідні/вихідні зв'язки, найкоротший шлях, ізольовані нотатки, слабкі компоненти, цикли | реалізовано    | US-06 … US-10 |
+| Інкрементальне оновлення `update()`                                                    | не реалізовано | US-11         |
+| Unicode-нормалізація NFC/NFD                                                           | не реалізовано | US-12         |
+| Публічний API `SynoraEngine` та CLI `synora`                                           | реалізовано    | —             |
+
+**Підтримуваний Markdown:** абзаци, заголовки ATX (`#` … `######`), марковані (`-`, `*`, `+`) і нумеровані (`1.`, `1)`) списки з вкладеністю, fenced code blocks (` ``` `, `~~~`), indented code blocks, інлайн-код, посилання `[текст](адреса)` та екранування `\`. Таблиці, HTML, цитати, emphasis, setext-заголовки та посилання через визначення не розбираються й лишаються звичайним текстом.
+
+**Wiki-посилання:** `[[Note]]`, `[[Folder/Note]]`, `[[Note|Label]]`, `[[Note#Heading]]`. Посилання в блоках коду та інлайн-коді ігноруються.
+
+**Визначення цілей:** якщо ціль містить `/`, вона шукається за шляхом від кореня без `.md`; інакше — за назвою файлу, потім за `title`, потім за `aliases`, і пошук зупиняється на першому рівні, де знайдено кандидатів. Один кандидат дає `resolved`, жодного — `unresolved`, кілька — `ambiguous`. Порівняння враховує регістр.
 
 ## Вимоги та встановлення
 
-- Node.js 20 або новіший, npm.
+- Node.js 20 або новіший (перевірено на Node.js 20.19.6), npm.
 
 ```bash
 git clone git@github.com:AnnKuts/synora.git
 cd synora
-npm install
-```
-
-## Команди
-
-```bash
-npm run build          # компіляція в dist/
-npm test               # Vitest: runtime- і type-level тести
-npm run typecheck      # tsc --noEmit
-npm run test:coverage  # покриття коду
-npm run format:check   # Prettier
-```
-
-## Способи використання
-
-| Що                          | Для чого                                      | Як запустити                         |
-| --------------------------- | --------------------------------------------- | ------------------------------------ |
-| Бібліотека (`SynoraEngine`) | виклики з власного TypeScript/JavaScript-коду | `import { SynoraEngine } from '...'` |
-| CLI `synora`                | швидкі запити з терміналу                     | `node dist/cli.js …` або `synora …`  |
-| `examples/quick-start.mjs`  | готовий приклад використання бібліотеки       | `node examples/quick-start.mjs`      |
-
-### Бібліотека
-
-```js
-import { SynoraEngine } from '../dist/index.js';
-
-const engine = new SynoraEngine();
-await engine.build('examples/notes');
-
-engine.getNotes(); // нотатки з метаданими title, aliases, tags
-engine.getEdges(); // [{ from: 'Index.md', to: 'Graph.md' }, ...]
-engine.getProblemLinks(); // невизначені та неоднозначні посилання з кандидатами
-engine.findShortestPath('Graph.md', 'Index.md'); // ['Graph.md', 'CS/Algorithms.md', 'Index.md']
-```
-
-Повний приклад — `examples/quick-start.mjs` (після `npm run build`: `node examples/quick-start.mjs`).
-
-Ідентифікатор нотатки (`NoteId`) — шлях від кореня директорії з розширенням `.md`, наприклад `CS/Algorithms.md`. Запит про нотатку, якої немає в графі, кидає `UnknownNoteError`; помилки сканування — `ScanError`. `getDiagnostics()` повертає помилки YAML frontmatter (розширення понад API §4.4).
-
-### CLI
-
-```bash
 npm ci
 npm run build
-node dist/cli.js build ./examples/notes
 ```
 
-Щоб команда `synora` була доступна в терміналі: `npm link` (після `npm run build`).
+`npm run build` компілює `src/` у `dist/`. Щоб команда `synora` була доступна в терміналі, після збірки виконайте `npm link`. Без цього CLI запускається як `node dist/cli.js`.
 
-```bash
-synora build ./my-notes                 # кількість нотаток, ребер, посилань, проблем, діагностик
-synora notes ./my-notes                 # нотатки з title, aliases, tags
-synora edges ./my-notes                 # орієнтовані ребра
-synora links ./my-notes                 # усі входження wiki-посилань і їхні статуси
-synora problems ./my-notes              # невизначені та неоднозначні посилання
-synora path ./my-notes A.md B.md        # найкоротший орієнтований шлях
-synora isolated ./my-notes              # нотатки без зв'язків
-synora components ./my-notes            # слабкі компоненти зв'язності
-synora cycles ./my-notes                # один орієнтований цикл, якщо є
-synora --help
-```
-
-Приклад виводу для `examples/notes`:
+## Використання CLI
 
 ```text
+synora <command> <directory> [arguments]
+```
+
+| Команда                        | Що виводить                                                          |
+| ------------------------------ | -------------------------------------------------------------------- |
+| `build <directory>`            | кількість нотаток, ребер, посилань, проблемних посилань і діагностик |
+| `notes <directory>`            | нотатки з `title`, `aliases`, `tags`                                 |
+| `edges <directory>`            | орієнтовані ребра                                                    |
+| `links <directory>`            | усі входження wiki-посилань і їхні статуси                           |
+| `problems <directory>`         | невизначені та неоднозначні посилання з кандидатами                  |
+| `path <directory> <from> <to>` | найкоротший орієнтований шлях між двома нотатками                    |
+| `isolated <directory>`         | нотатки без вхідних і вихідних ребер                                 |
+| `components <directory>`       | слабкі компоненти зв'язності                                         |
+| `cycles <directory>`           | один орієнтований цикл або повідомлення, що циклів немає             |
+| `--help`, `-h`                 | довідка                                                              |
+
+Приклади на нотатках із `examples/notes`:
+
+```text
+$ node dist/cli.js build ./examples/notes
+Notes: 7
+Edges: 5
+Links: 7
+Problem links: 2
+Diagnostics: 0
+
 $ node dist/cli.js problems ./examples/notes
 [ambiguous] Index.md  [[Sorting#Quicksort|quicksort]]  candidates: CS/Sorting.md, Sorting.md
 [unresolved] Index.md  [[Missing Note]]
+
+$ node dist/cli.js path ./examples/notes Graph.md Index.md
+Graph.md -> CS/Algorithms.md -> Index.md
+
+$ node dist/cli.js path ./examples/notes Index.md Sorting.md
+No path from Index.md to Sorting.md.
+
+$ node dist/cli.js cycles ./examples/notes
+Cycle: CS/Algorithms.md -> Index.md -> CS/Algorithms.md
 ```
 
-Кожен виклик CLI заново будує граф із вказаної директорії; між викликами нічого не зберігається, інкрементального оновлення немає. Коди виходу: `0` — успіх, `1` — директорія недоступна або нотатки немає в графі, `2` — неправильні аргументи.
+Аргументи `<from>` і `<to>` — `NoteId`, тобто шлях відносно директорії з `.md` (`CS/Algorithms.md`, `"Missing note.md"`); шляхи з пробілами беріть у лапки.
 
-## Стан функціональності
+Коди виходу: `0` — успіх, `1` — директорія недоступна або нотатки немає в графі, `2` — неправильні аргументи.
 
-| Функціональність                                                                | Стан        | User stories  |
-| ------------------------------------------------------------------------------- | ----------- | ------------- |
-| Сканування директорії                                                           | реалізовано | US-01         |
-| YAML frontmatter, wiki-посилання, власний парсер підмножини CommonMark          | реалізовано | US-02         |
-| Побудова графа, проблемні посилання                                             | реалізовано | US-03, US-05  |
-| Визначення цілей посилань (шлях, назва файлу, title, aliases)                   | частково    | US-04         |
-| Вхідні/вихідні зв'язки, найкоротший шлях, ізольовані нотатки, компоненти, цикли | реалізовано | US-06 … US-10 |
-| Інкрементальне оновлення `update()`                                             | відкладено  | US-11         |
-| Unicode-нормалізація NFC/NFD                                                    | відкладено  | US-12         |
+Обмеження CLI: кожен виклик заново будує граф із директорії, нічого не зберігається між викликами; вивід лише текстовий, без форматів на кшталт JSON; інкрементального оновлення немає.
 
-- US-04 частково: назви порівнюються як точні рядки; канонічно еквівалентні Unicode-записи ще не збігаються (AC-04.5).
+## API бібліотеки
+
+```ts
+import { SynoraEngine, UnknownNoteError } from 'synora';
+
+const engine = new SynoraEngine();
+await engine.build('./my-notes');
+
+engine.getNotes(); // [{ id, path, fileName, title, aliases, tags }, ...]
+engine.getEdges(); // [{ from: 'Index.md', to: 'Graph.md' }, ...]
+engine.getLinks(); // усі входження зі status 'resolved' | 'unresolved' | 'ambiguous'
+engine.getProblemLinks(); // лише unresolved та ambiguous, з candidates
+engine.getDegree('Index.md'); // { inDegree, outDegree }
+engine.findShortestPath('Graph.md', 'Index.md'); // NoteId[] або null
+engine.getIsolatedNotes(); // NoteId[]
+engine.getWeaklyConnectedComponents(); // NoteId[][]
+engine.findCycle(); // NoteId[] (замкнений ланцюжок) або null
+engine.getDiagnostics(); // помилки YAML frontmatter
+```
+
+Імпорт `from 'synora'` працює всередині репозиторію та в проєкті, підключеному через `npm link synora`; пакет не опубліковано в npm. Готовий приклад — [`examples/quick-start.mjs`](examples/quick-start.mjs), запуск після збірки: `node examples/quick-start.mjs`.
+
+Поведінка API:
+
+- Повторний `build()` повністю замінює попередній граф; якщо `build()` завершився помилкою, лишається граф останньої успішної збірки.
+- Методи читання не змінюють граф і повертають копії даних.
+- Запит про нотатку, якої немає в графі, кидає `UnknownNoteError`; недоступна директорія — `ScanError`.
 - `update()` відхиляє виклик з `UnsupportedOperationError` і не змінює граф.
-- Markdown-парсер підтримує лише підмножину, описану в специфікації (абзаци, заголовки ATX, списки, fenced та indented code, інлайн-код, посилання, екранування); таблиці, HTML, цитати тощо лишаються звичайним текстом.
+- `getDiagnostics()` додано понад API з дизайн-документа (§4.4), щоб зробити доступними помилки YAML.
+
+## Тестування та якість
+
+| Скрипт                  | Призначення                                       |
+| ----------------------- | ------------------------------------------------- |
+| `npm test`              | усі тести Vitest (runtime і перевірка типів)      |
+| `npm run typecheck`     | `tsc --noEmit`                                    |
+| `npm run build`         | компіляція в `dist/`                              |
+| `npm run test:coverage` | покриття коду (V8)                                |
+| `npm run test:mutation` | мутаційне тестування StrykerJS (лише `src/graph`) |
+| `npm run format:check`  | перевірка форматування Prettier                   |
+
+Застосовані методи тестування (див. [стратегію тестування](docs/design/test-strategy.md)):
+
+| Метод                  | Де застосовано                                                                                                                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Unit testing           | усі компоненти, з повними очікуваними значеннями                                                                                                                                                                         |
+| Integration testing    | ланцюжок від сканування до аналізу на тимчасових директоріях; публічний API; CLI, зокрема скомпільований                                                                                                                 |
+| Property-based testing | fast-check: інваріанти графа, послідовності операцій над Graph Model, інваріанти позицій Markdown Parser                                                                                                                 |
+| Differential testing   | Markdown Parser проти commonmark.js 0.31.2 на офіційних прикладах специфікації; Graph Analysis проти незалежних оракулів (Floyd–Warshall, Kahn, union-find); Link Resolver проти еталонної реалізації з лінійним пошуком |
+| Metamorphic testing    | перейменування й перестановка вершин, обернення ребер, зміна стилю переносу рядків, додавання коду з wiki-подібним текстом                                                                                               |
+| Mutation testing       | StrykerJS лише для `src/graph`                                                                                                                                                                                           |
+
+Ще не застосовано: порівняння Unicode-нормалізації з `NormalizationTest.txt` (Task 06), порівняння інкрементального оновлення з повною перебудовою (Task 07), мутаційне тестування поза `src/graph`; fuzz-тестування обмежене property-тестами парсера на довільних рядках.
+
+Результати останнього запуску (локально, Node.js 20.19.6):
+
+- `npm test`: 21 тестовий файл, 260 тестів пройдено (251 runtime і 9 перевірок типів), 0 пропущено.
+- Покриття для `src/graph`, `src/markdown`, `src/scanner`, `src/knowledge`, `src/resolver`, `src/engine`, `src/cli`: statements 99.78%, branches 98.33%, functions 100%, lines 99.89%.
+- StrykerJS для `src/graph`: mutation score 87.69% (158 killed, 13 timeout, 24 survived). Більшість вцілілих мутантів змінюють компаратор сортування в Graph Builder, від якого результат не залежить, бо нотатки вже надходять відсортованими.
+- Розмір коду: 2105 рядків у `src/` і 4058 у `tests/` (непорожні рядки без рядків коментарів; `cloc` не використовувався).
+
+## Обмеження
+
+- **US-04 частково:** назви порівнюються як точні рядки, тому канонічно еквівалентні Unicode-записи (наприклад, `é` як один символ і як `e` з комбінувальним наголосом) ще не збігаються (AC-04.5, Task 06).
+- **US-11, US-12 не реалізовано:** інкрементальне оновлення та власна NFC/NFD-нормалізація.
+- Wiki-подібний текст усередині HTML-коментарів і тегів (`<!-- [[x]] -->`) зараз витягується як посилання, бо HTML не входить до підтримуваної підмножини Markdown.
+- Ціль із розширенням чи початковим слешем (`[[CS/Note.md]]`, `[[/CS/Note]]`) не нормалізується й лишається `unresolved`.
+
+## Структура репозиторію
+
+```text
+src/
+  scanner/     пошук і читання файлів .md
+  markdown/    власний Markdown Parser (блоки, інлайн, AST)
+  knowledge/   frontmatter і витягування wiki-посилань
+  resolver/    Link Resolver
+  graph/       Graph Model, Graph Builder, Graph Analysis
+  engine/      SynoraEngine (публічний API)
+  cli/         CLI synora
+  types/       публічні типи API
+tests/         тести Vitest за компонентами
+examples/      приклад нотаток і quick-start.mjs
+docs/          дизайн-документація
+```
 
 ## Документація
 
 - [Документація проєкту](docs/README.md)
 - [Дорожня карта дизайн-документації](docs/design/README.md)
-- [Вимоги](docs/design/requirements.md), [синтаксис](docs/design/syntax.md), [архітектура](docs/design/architecture.md), [стратегія тестування](docs/design/test-strategy.md)
+- [Вимоги](docs/design/requirements.md) · [Специфікація синтаксису](docs/design/syntax.md) · [Архітектура](docs/design/architecture.md) · [Стратегія тестування](docs/design/test-strategy.md)
 
 ## Ліцензія
 
