@@ -3,9 +3,21 @@ import { EventEmitter } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXIT_FAILURE, EXIT_OK, EXIT_USAGE, HELP, runCli } from '../../src/cli/cli.js';
-import { createElectronLauncher, type ViewerLauncher } from '../../src/cli/visualize.js';
+import {
+  createElectronLauncher,
+  defaultViewerLauncher,
+  ELECTRON_BINARY_UNAVAILABLE,
+  ELECTRON_MISSING,
+  resolveElectron,
+  type ViewerLauncher,
+} from '../../src/cli/visualize.js';
+
+vi.mock('../../src/cli/visualize.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/cli/visualize.js')>();
+  return { ...actual, defaultViewerLauncher: vi.fn(actual.defaultViewerLauncher) };
+});
 
 let parent: string;
 let vault: string;
@@ -43,6 +55,41 @@ async function run(launchViewer: ViewerLauncher, ...args: string[]) {
   );
   return { code, out, error };
 }
+
+describe('synora visualize — default launcher', () => {
+  const prepare = vi.mocked(defaultViewerLauncher);
+  beforeEach(() => prepare.mockClear());
+
+  it.each([
+    ['a missing directory', join('missing', 'dir')],
+    ['a file', 'note.md'],
+  ])('does not prepare Electron for %s', async (_case, name) => {
+    const out: string[] = [];
+    const error: string[] = [];
+    const code = await runCli(['visualize', join(parent, name)], {
+      out: (line) => out.push(line),
+      error: (line) => error.push(line),
+    });
+    expect(code).toBe(EXIT_FAILURE);
+    expect(error[0]).toMatch(/^Error: cannot read directory /);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it('prepares Electron once the directory is valid', async () => {
+    const { calls, launchViewer } = recordingLauncher();
+    prepare.mockReturnValueOnce(launchViewer);
+    const code = await runCli(['visualize', vault], { out: () => {}, error: () => {} });
+    expect(code).toBe(EXIT_OK);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual([vault]);
+  });
+
+  it('does not use the default launcher when a launcher is injected', async () => {
+    const { launchViewer } = recordingLauncher();
+    await run(launchViewer, 'visualize', vault);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+});
 
 describe('synora visualize — arguments', () => {
   it('forwards an absolute directory with spaces unchanged', async () => {
@@ -124,12 +171,12 @@ class FakeChild extends EventEmitter {
   }
 }
 
-function fakeLauncher(overrides: { electronPath?: string | null; exists?: boolean } = {}) {
+function fakeLauncher(overrides: { electronPath?: () => string; exists?: boolean } = {}) {
   const child = new FakeChild();
   const signals = new EventEmitter();
   const spawned: { command: string; args: string[]; options: SpawnOptions }[] = [];
   const launch = createElectronLauncher({
-    electronPath: overrides.electronPath === undefined ? '/bin/electron' : overrides.electronPath,
+    electronPath: overrides.electronPath ?? (() => '/bin/electron'),
     mainScript: '/synora/dist/viewer/electron/main.cjs',
     exists: () => overrides.exists ?? true,
     env: { PATH: '/bin', ELECTRON_RUN_AS_NODE: '1' },
@@ -157,7 +204,7 @@ describe('createElectronLauncher', () => {
     ]);
   });
 
-  it('passes a non-zero exit code through and maps a signal exit to 1', async () => {
+  it('passes a non-zero exit code through and maps a signal exit to 128 + its number', async () => {
     const failing = fakeLauncher();
     const failed = failing.launch('/notes');
     failing.child.emit('exit', 2, null);
@@ -165,7 +212,11 @@ describe('createElectronLauncher', () => {
     const killed = fakeLauncher();
     const result = killed.launch('/notes');
     killed.child.emit('exit', null, 'SIGKILL');
-    expect(await result).toBe(1);
+    expect(await result).toBe(137);
+    const interrupted = fakeLauncher();
+    const stopped = interrupted.launch('/notes');
+    interrupted.child.emit('exit', null, 'SIGINT');
+    expect(await stopped).toBe(130);
   });
 
   it('forwards SIGINT and SIGTERM to Electron until it exits', async () => {
@@ -187,15 +238,68 @@ describe('createElectronLauncher', () => {
     expect(signals.listenerCount('SIGINT')).toBe(0);
   });
 
-  it('rejects without spawning when Electron is not installed', async () => {
-    const { spawned, launch } = fakeLauncher({ electronPath: null });
-    await expect(launch('/notes')).rejects.toThrow('Electron is not installed');
+  it('rejects without spawning when Electron cannot be resolved', async () => {
+    const { spawned, launch } = fakeLauncher({
+      electronPath: () => {
+        throw new Error(ELECTRON_MISSING);
+      },
+    });
+    await expect(launch('/notes')).rejects.toThrow(ELECTRON_MISSING);
     expect(spawned).toEqual([]);
   });
 
-  it('rejects without spawning when the desktop viewer is not built', async () => {
-    const { spawned, launch } = fakeLauncher({ exists: false });
+  it('checks the build before resolving Electron, so no download starts without it', async () => {
+    const electronPath = vi.fn(() => '/bin/electron');
+    const { spawned, launch } = fakeLauncher({ exists: false, electronPath });
     await expect(launch('/notes')).rejects.toThrow('run "npm run build"');
+    expect(electronPath).not.toHaveBeenCalled();
     expect(spawned).toEqual([]);
+  });
+
+  it('does not resolve Electron until a directory is launched', () => {
+    const electronPath = vi.fn(() => '/bin/electron');
+    fakeLauncher({ electronPath });
+    expect(electronPath).not.toHaveBeenCalled();
+  });
+});
+
+function fakeRequire(behaviour: { resolve?: () => string; load?: () => unknown }): NodeJS.Require {
+  const load = vi.fn(behaviour.load ?? (() => '/bin/electron'));
+  return Object.assign(load, {
+    resolve: vi.fn(behaviour.resolve ?? (() => '/node_modules/electron/package.json')),
+  }) as unknown as NodeJS.Require;
+}
+
+describe('resolveElectron', () => {
+  it('returns the executable path exported by the electron package', () => {
+    expect(resolveElectron(fakeRequire({}))).toBe('/bin/electron');
+  });
+
+  it('reports a missing package without loading it', () => {
+    const load = fakeRequire({
+      resolve: () => {
+        throw Object.assign(new Error('Cannot find module'), { code: 'MODULE_NOT_FOUND' });
+      },
+    });
+    expect(() => resolveElectron(load)).toThrow(ELECTRON_MISSING);
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('reports a binary that could not be downloaded separately from a missing package', () => {
+    const load = fakeRequire({
+      load: () => {
+        throw new Error('Electron failed to install correctly.');
+      },
+    });
+    expect(() => resolveElectron(load)).toThrow(ELECTRON_BINARY_UNAVAILABLE);
+    expect(() => resolveElectron(fakeRequire({ load: () => ({}) }))).toThrow(
+      ELECTRON_BINARY_UNAVAILABLE,
+    );
+  });
+
+  it('gives an actionable instruction in both messages', () => {
+    expect(ELECTRON_MISSING).toContain('npm ci');
+    expect(ELECTRON_BINARY_UNAVAILABLE).toContain('npx install-electron');
+    expect(ELECTRON_MISSING).not.toBe(ELECTRON_BINARY_UNAVAILABLE);
   });
 });

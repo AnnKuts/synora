@@ -59,7 +59,8 @@ Wiki-посилання: `[[Note]]`, `[[Folder/Note]]`, `[[Note|Label]]`, `[[Not
 
 ## Вимоги та встановлення
 
-- Node.js 20 або новіший (перевірено на Node.js 20.19.6), npm.
+- Робота з клоном репозиторію (`npm ci`, збірка, тести, `synora visualize`): Node.js 22.12 або новіший (перевірено на Node.js 24.13.1, npm 11.8.0). Цього потребують devDependencies, зокрема Electron 45 для десктопного переглядача. Вимогу задано в `devEngines` у `package.json`: npm 10.9+ зупиняє `npm ci` на старішому Node.js з помилкою `EBADDEVENGINES`.
+- Скомпільована бібліотека та CLI з `dist/` самі по собі потребують Node.js 20 або новішого (`engines`); ця вимога не змінилася.
 
 ```bash
 git clone git@github.com:AnnKuts/synora.git
@@ -79,7 +80,11 @@ npm link
 synora visualize ./examples/notes
 ```
 
-Electron встановлюється як devDependency під час `npm ci`, тому `synora visualize` працює з клону репозиторію (зокрема через `npm link`). Пакет не публікується в npm; якщо Electron або `dist/viewer/` відсутні, команда завершується з поясненням, що встановити чи зібрати.
+Electron — devDependency, тож `synora visualize` працює з клону репозиторію (зокрема через `npm link`); пакет не публікується в npm. `npm ci` встановлює лише npm-пакет `electron`: Electron 45 не завантажує бінарник під час встановлення, а робить це під час першого запуску `synora visualize` (у терміналі з'явиться `Downloading Electron binary...`, потрібен доступ до мережі). Для неіснуючої директорії Electron не готується й нічого не завантажується. Якщо запуск неможливий, команда завершується з кодом `1` і пояснює причину:
+
+- пакета `electron` немає — виконайте `npm ci` у репозиторії (Node.js 22.12+);
+- бінарник не вдалося завантажити — перевірте мережу й виконайте `npx install-electron` у репозиторії;
+- `dist/viewer/` не зібрано — виконайте `npm run build`.
 
 ## Використання CLI
 
@@ -125,7 +130,7 @@ $ node dist/cli.js cycles ./examples/notes
 Cycle: CS/Algorithms.md -> Index.md -> CS/Algorithms.md
 ```
 
-`synora visualize <directory>` відкриває вікно з інтерактивним графом: вершини, орієнтовані ребра, ізольовані нотатки й петлі, деталі вибраної нотатки. Директорія може бути відносною (`.`) чи абсолютною, шляхи з пробілами беріть у лапки (`synora visualize "/path/to/my notes"`). Команда чекає, доки вікно не закриють, і повертає керування терміналу; `Ctrl+C` теж закриває вікно. Деталі — у [README переглядача](tools/graph-viewer/README.md).
+`synora visualize <directory>` відкриває вікно з інтерактивним графом: вершини, орієнтовані ребра, ізольовані нотатки й петлі, деталі вибраної нотатки. Директорія може бути відносною (`.`) чи абсолютною, шляхи з пробілами беріть у лапки (`synora visualize "/path/to/my notes"`). Команда чекає, доки вікно не закриють, і повертає керування терміналу з кодом `0`; `Ctrl+C` теж закриває вікно (код `130`). Деталі — у [README переглядача](tools/graph-viewer/README.md).
 
 Аргументи `<from>` і `<to>` — `NoteId`, тобто шлях відносно директорії з `.md` (`CS/Algorithms.md`, `"Missing note.md"`); шляхи з пробілами беріть у лапки.
 
@@ -188,7 +193,7 @@ engine.getDiagnostics(); // помилки YAML frontmatter
 
 Ще не застосовано: порівняння Unicode-нормалізації з `NormalizationTest.txt` (Task 06), порівняння інкрементального оновлення з повною перебудовою (Task 07), мутаційне тестування поза `src/graph`; fuzz-тестування обмежене property-тестами парсера на довільних рядках.
 
-Результати останнього запуску (локально, Node.js 20.19.6):
+Результати останнього запуску:
 <img width="905" height="145" alt="Screenshot 2026-11-22 at 23 51 42" src="https://github.com/user-attachments/assets/ec4c513a-af8e-44c6-ab91-6517b2ed843e" />
 
 ## Обмеження

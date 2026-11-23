@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn as nodeSpawn, type SpawnOptions } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
+import { constants } from 'node:os';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +18,7 @@ export function checkDirectory(directory: string): DirectoryProblem | null {
 }
 
 export interface ElectronLauncherOptions {
-  electronPath: string | null;
+  electronPath: () => string;
   mainScript: string;
   spawn?: (command: string, args: string[], options: SpawnOptions) => ChildProcess;
   exists?: (path: string) => boolean;
@@ -33,10 +34,6 @@ export function createElectronLauncher(options: ElectronLauncherOptions): Viewer
   const signals = options.signals ?? process;
   return (directory) =>
     new Promise((resolvePromise, reject) => {
-      if (options.electronPath === null) {
-        reject(new Error('Electron is not installed; run "npm install" in the Synora repository'));
-        return;
-      }
       if (!exists(options.mainScript)) {
         reject(
           new Error(
@@ -45,9 +42,16 @@ export function createElectronLauncher(options: ElectronLauncherOptions): Viewer
         );
         return;
       }
+      let electronPath: string;
+      try {
+        electronPath = options.electronPath();
+      } catch (error) {
+        reject(error);
+        return;
+      }
       const env = { ...(options.env ?? process.env) };
       delete env['ELECTRON_RUN_AS_NODE'];
-      const child = spawn(options.electronPath, [options.mainScript, '--dir', directory], {
+      const child = spawn(electronPath, [options.mainScript, '--dir', directory], {
         stdio: 'inherit',
         env,
       });
@@ -62,26 +66,40 @@ export function createElectronLauncher(options: ElectronLauncherOptions): Viewer
         cleanUp();
         reject(new Error(`Cannot start Electron: ${error.message}`));
       });
-      child.once('exit', (code) => {
+      child.once('exit', (code, signal) => {
         cleanUp();
-        resolvePromise(code ?? 1);
+        resolvePromise(code ?? (signal === null ? 1 : 128 + constants.signals[signal]));
       });
     });
 }
 
-function installedElectron(): string | null {
+export const ELECTRON_MISSING =
+  'Electron is not installed (the "electron" package is missing); run "npm ci" in the Synora repository with Node.js >= 22.12';
+export const ELECTRON_BINARY_UNAVAILABLE =
+  'Electron binary is missing and could not be downloaded; check the network connection, then run "npx install-electron" in the Synora repository';
+
+export function resolveElectron(load: NodeJS.Require = createRequire(import.meta.url)): string {
   try {
-    const path: unknown = createRequire(import.meta.url)('electron');
-    return typeof path === 'string' ? path : null;
+    load.resolve('electron/package.json');
   } catch {
-    return null;
+    throw new Error(ELECTRON_MISSING);
   }
+  let path: unknown;
+  try {
+    path = load('electron');
+  } catch {
+    throw new Error(ELECTRON_BINARY_UNAVAILABLE);
+  }
+  if (typeof path !== 'string') {
+    throw new Error(ELECTRON_BINARY_UNAVAILABLE);
+  }
+  return path;
 }
 
 export function defaultViewerLauncher(): ViewerLauncher {
   const here = dirname(fileURLToPath(import.meta.url));
   return createElectronLauncher({
-    electronPath: installedElectron(),
+    electronPath: () => resolveElectron(),
     mainScript: resolve(join(here, '..', 'viewer', 'electron', 'main.cjs')),
   });
 }

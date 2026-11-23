@@ -142,7 +142,7 @@ function usageError(output: CliOutput, message: string): number {
 async function visualize(
   directory: string,
   output: CliOutput,
-  launchViewer: ViewerLauncher,
+  launchViewer: ViewerLauncher | undefined,
 ): Promise<number> {
   const absolute = resolve(directory);
   const problem = checkDirectory(absolute);
@@ -151,7 +151,7 @@ async function visualize(
     return EXIT_FAILURE;
   }
   try {
-    return await launchViewer(absolute);
+    return await (launchViewer ?? defaultViewerLauncher())(absolute);
   } catch (error) {
     output.error(`Error: ${(error as Error).message}`);
     return EXIT_FAILURE;
@@ -191,7 +191,7 @@ export async function runCli(
         `"visualize" expects 0 argument(s) after the directory, got ${rest.length}`,
       );
     }
-    return visualize(directory, output, dependencies.launchViewer ?? defaultViewerLauncher());
+    return visualize(directory, output, dependencies.launchViewer);
   }
   const command = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (command === undefined) {
