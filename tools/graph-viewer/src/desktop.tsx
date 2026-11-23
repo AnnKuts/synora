@@ -1,0 +1,19 @@
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App } from './App.js';
+import './desktop-api.js';
+import './styles.css';
+
+const root = createRoot(document.getElementById('root') as HTMLElement);
+
+window.synora.getGraph().then(
+  (snapshot) => {
+    root.render(
+      <StrictMode>
+        <App snapshot={snapshot} />
+      </StrictMode>,
+    );
+  },
+  (error: unknown) =>
+    root.render(<p className="empty-state">Could not load the graph: {String(error)}</p>),
+);

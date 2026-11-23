@@ -21,26 +21,44 @@
   "engines": {
     "node": ">=20"
   },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": ">=22.12.0",
+      "onFail": "error"
+    }
+  },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json && npm run build:desktop",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tools/graph-viewer/tsconfig.json && tsc --noEmit -p tools/graph-viewer/electron/tsconfig.json",
     "test": "vitest run",
     "format": "prettier --ignore-path .prettierignore --write .",
     "format:check": "prettier --ignore-path .prettierignore --check .",
     "test:coverage": "vitest run --coverage",
-    "test:mutation": "stryker run"
+    "test:mutation": "stryker run",
+    "graph:visualize": "vite --config tools/graph-viewer/vite.config.ts --",
+    "graph:build": "vite build --config tools/graph-viewer/vite.config.ts --",
+    "graph:desktop": "npm run build:desktop && electron dist/viewer/electron/main.cjs",
+    "build:desktop": "vite build --config tools/graph-viewer/electron/vite.config.ts --mode main && vite build --config tools/graph-viewer/electron/vite.config.ts --mode preload && vite build --config tools/graph-viewer/vite.desktop.config.ts"
   },
   "devDependencies": {
     "@stryker-mutator/core": "^9.6.1",
     "@stryker-mutator/vitest-runner": "^9.6.1",
     "@types/commonmark": "^0.27.10",
     "@types/node": "^20.19.43",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^4.1.12",
     "commonmark": "0.31.2",
     "commonmark-spec": "0.31.2",
+    "cytoscape": "^3.35.0",
+    "electron": "45.4.1",
     "fast-check": "^4.11.0",
     "prettier": "^3.10.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "5.9.3",
+    "vite": "^8.3.8",
     "vitest": "^4.1.12"
   },
   "dependencies": {

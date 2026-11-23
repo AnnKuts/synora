@@ -1,8 +1,10 @@
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { SynoraEngine } from '../engine/synora-engine.js';
 import { UnknownNoteError } from '../graph/errors.js';
 import { ScanError } from '../scanner/markdown-scanner.js';
 import type { LinkInfo } from '../types/index.js';
+import { checkDirectory, defaultViewerLauncher, type ViewerLauncher } from './visualize.js';
 
 export interface CliOutput {
   out(line: string): void;
@@ -12,6 +14,10 @@ export interface CliOutput {
 export const EXIT_OK = 0;
 export const EXIT_FAILURE = 1;
 export const EXIT_USAGE = 2;
+
+export interface CliDependencies {
+  launchViewer?: ViewerLauncher;
+}
 
 export const HELP = `Synora — knowledge graph of Markdown notes
 
@@ -28,6 +34,7 @@ Commands:
   isolated <directory>               list notes without links
   components <directory>             list weakly connected components
   cycles <directory>                 show one directed cycle, if any
+  visualize <directory>              open the graph in the desktop viewer (Electron)
 
 Notes are identified by their path relative to <directory>, e.g. CS/Algorithms.md.
 Every command builds the graph from <directory> again; nothing is stored between runs.
@@ -132,7 +139,30 @@ function usageError(output: CliOutput, message: string): number {
   return EXIT_USAGE;
 }
 
-export async function runCli(argv: string[], output: CliOutput): Promise<number> {
+async function visualize(
+  directory: string,
+  output: CliOutput,
+  launchViewer: ViewerLauncher | undefined,
+): Promise<number> {
+  const absolute = resolve(directory);
+  const problem = checkDirectory(absolute);
+  if (problem !== null) {
+    output.error(`Error: cannot read directory ${absolute} (${problem})`);
+    return EXIT_FAILURE;
+  }
+  try {
+    return await (launchViewer ?? defaultViewerLauncher())(absolute);
+  } catch (error) {
+    output.error(`Error: ${(error as Error).message}`);
+    return EXIT_FAILURE;
+  }
+}
+
+export async function runCli(
+  argv: string[],
+  output: CliOutput,
+  dependencies: CliDependencies = {},
+): Promise<number> {
   let positionals: string[];
   let help: boolean;
   try {
@@ -150,6 +180,18 @@ export async function runCli(argv: string[], output: CliOutput): Promise<number>
   if (help || argv.length === 0) {
     output.out(HELP);
     return help ? EXIT_OK : EXIT_USAGE;
+  }
+  if (name === 'visualize') {
+    if (directory === undefined) {
+      return usageError(output, '"visualize" needs a directory');
+    }
+    if (rest.length !== 0) {
+      return usageError(
+        output,
+        `"visualize" expects 0 argument(s) after the directory, got ${rest.length}`,
+      );
+    }
+    return visualize(directory, output, dependencies.launchViewer);
   }
   const command = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (command === undefined) {

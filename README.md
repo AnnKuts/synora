@@ -49,6 +49,7 @@ Synora — бібліотека на TypeScript для побудови оріє
 | Інкрементальне оновлення `update()`                                                    | не реалізовано | US-11         |
 | Unicode-нормалізація NFC/NFD                                                           | не реалізовано | US-12         |
 | Публічний API `SynoraEngine` та CLI `synora`                                           | реалізовано    | —             |
+| Десктопний переглядач графа (`synora visualize`, Electron); допоміжний, поза MVP       | реалізовано    | —             |
 
 Підтримуваний Markdown: абзаци, заголовки ATX (`#` … `######`), марковані (`-`, `*`, `+`) і нумеровані (`1.`, `1)`) списки з вкладеністю, fenced code blocks (` ``` `, `~~~`), indented code blocks, інлайн-код, посилання `[текст](адреса)` та екранування `\`. Таблиці, HTML, цитати, emphasis, setext-заголовки та посилання через визначення не розбираються й лишаються звичайним текстом.
 
@@ -58,7 +59,8 @@ Wiki-посилання: `[[Note]]`, `[[Folder/Note]]`, `[[Note|Label]]`, `[[Not
 
 ## Вимоги та встановлення
 
-- Node.js 20 або новіший (перевірено на Node.js 20.19.6), npm.
+- Робота з клоном репозиторію (`npm ci`, збірка, тести, `synora visualize`): Node.js 22.12 або новіший (перевірено на Node.js 24.13.1, npm 11.8.0). Цього потребують devDependencies, зокрема Electron 45 для десктопного переглядача. Вимогу задано в `devEngines` у `package.json`: npm 10.9+ зупиняє `npm ci` на старішому Node.js з помилкою `EBADDEVENGINES`.
+- Скомпільована бібліотека та CLI з `dist/` самі по собі потребують Node.js 20 або новішого (`engines`); ця вимога не змінилася.
 
 ```bash
 git clone git@github.com:AnnKuts/synora.git
@@ -67,7 +69,22 @@ npm ci
 npm run build
 ```
 
-`npm run build` компілює `src/` у `dist/`. Щоб команда `synora` була доступна в терміналі, після збірки виконайте `npm link`. Без цього CLI запускається як `node dist/cli.js`.
+`npm run build` компілює `src/` у `dist/` і збирає десктопний переглядач у `dist/viewer/` (`npm run build:desktop`). Щоб команда `synora` була доступна в терміналі, після збірки виконайте `npm link`. Без цього CLI запускається як `node dist/cli.js`.
+
+Повний сценарій для десктопного переглядача:
+
+```bash
+npm ci
+npm run build
+npm link
+synora visualize ./examples/notes
+```
+
+Electron — devDependency, тож `synora visualize` працює з клону репозиторію (зокрема через `npm link`); пакет не публікується в npm. `npm ci` встановлює лише npm-пакет `electron`: Electron 45 не завантажує бінарник під час встановлення, а робить це під час першого запуску `synora visualize` (у терміналі з'явиться `Downloading Electron binary...`, потрібен доступ до мережі). Для неіснуючої директорії Electron не готується й нічого не завантажується. Якщо запуск неможливий, команда завершується з кодом `1` і пояснює причину:
+
+- пакета `electron` немає — виконайте `npm ci` у репозиторії (Node.js 22.12+);
+- бінарник не вдалося завантажити — перевірте мережу й виконайте `npx install-electron` у репозиторії;
+- `dist/viewer/` не зібрано — виконайте `npm run build`.
 
 ## Використання CLI
 
@@ -86,6 +103,7 @@ synora <command> <directory> [arguments]
 | `isolated <directory>`         | нотатки без вхідних і вихідних ребер                                 |
 | `components <directory>`       | слабкі компоненти зв'язності                                         |
 | `cycles <directory>`           | один орієнтований цикл або повідомлення, що циклів немає             |
+| `visualize <directory>`        | відкриває граф у десктопному вікні (Electron)                        |
 | `--help`, `-h`                 | довідка                                                              |
 
 Приклади на нотатках із `examples/notes`:
@@ -112,9 +130,11 @@ $ node dist/cli.js cycles ./examples/notes
 Cycle: CS/Algorithms.md -> Index.md -> CS/Algorithms.md
 ```
 
+`synora visualize <directory>` відкриває вікно з інтерактивним графом: вершини, орієнтовані ребра, ізольовані нотатки й петлі, деталі вибраної нотатки. Директорія може бути відносною (`.`) чи абсолютною, шляхи з пробілами беріть у лапки (`synora visualize "/path/to/my notes"`). Команда чекає, доки вікно не закриють, і повертає керування терміналу з кодом `0`; `Ctrl+C` теж закриває вікно (код `130`). Деталі — у [README переглядача](tools/graph-viewer/README.md).
+
 Аргументи `<from>` і `<to>` — `NoteId`, тобто шлях відносно директорії з `.md` (`CS/Algorithms.md`, `"Missing note.md"`); шляхи з пробілами беріть у лапки.
 
-Коди виходу: `0` — успіх, `1` — директорія недоступна або нотатки немає в графі, `2` — неправильні аргументи.
+Коди виходу: `0` — успіх, `1` — директорія недоступна, нотатки немає в графі або не вдалося запустити переглядач, `2` — неправильні аргументи.
 
 Обмеження CLI: кожен виклик заново будує граф із директорії, нічого не зберігається між викликами; вивід лише текстовий, без форматів на кшталт JSON; інкрементального оновлення немає.
 
@@ -150,14 +170,15 @@ engine.getDiagnostics(); // помилки YAML frontmatter
 
 ## Тестування та якість
 
-| Скрипт                  | Призначення                                       |
-| ----------------------- | ------------------------------------------------- |
-| `npm test`              | усі тести Vitest (runtime і перевірка типів)      |
-| `npm run typecheck`     | `tsc --noEmit`                                    |
-| `npm run build`         | компіляція в `dist/`                              |
-| `npm run test:coverage` | покриття коду (V8)                                |
-| `npm run test:mutation` | мутаційне тестування StrykerJS (лише `src/graph`) |
-| `npm run format:check`  | перевірка форматування Prettier                   |
+| Скрипт                  | Призначення                                           |
+| ----------------------- | ----------------------------------------------------- |
+| `npm test`              | усі тести Vitest (runtime і перевірка типів)          |
+| `npm run typecheck`     | `tsc --noEmit` для бібліотеки, переглядача й Electron |
+| `npm run build`         | компіляція в `dist/` і збірка десктопного переглядача |
+| `npm run build:desktop` | лише десктопний переглядач у `dist/viewer/`           |
+| `npm run test:coverage` | покриття коду (V8)                                    |
+| `npm run test:mutation` | мутаційне тестування StrykerJS (лише `src/graph`)     |
+| `npm run format:check`  | перевірка форматування Prettier                       |
 
 Застосовані методи тестування (див. [стратегію тестування](docs/design/test-strategy.md)):
 
@@ -172,7 +193,7 @@ engine.getDiagnostics(); // помилки YAML frontmatter
 
 Ще не застосовано: порівняння Unicode-нормалізації з `NormalizationTest.txt` (Task 06), порівняння інкрементального оновлення з повною перебудовою (Task 07), мутаційне тестування поза `src/graph`; fuzz-тестування обмежене property-тестами парсера на довільних рядках.
 
-Результати останнього запуску (локально, Node.js 20.19.6):
+Результати останнього запуску:
 <img width="905" height="145" alt="Screenshot 2026-11-22 at 23 51 42" src="https://github.com/user-attachments/assets/ec4c513a-af8e-44c6-ab91-6517b2ed843e" />
 
 ## Обмеження
@@ -195,6 +216,7 @@ src/
   cli/         CLI synora
   types/       публічні типи API
 tests/         тести Vitest за компонентами
+tools/graph-viewer/  переглядач графа (React, Cytoscape.js) і оболонка Electron
 examples/      приклад нотаток і quick-start.mjs
 docs/          дизайн-документація
 ```

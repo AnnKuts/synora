@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    include: ['tests/**/*.test.ts'],
+    include: ['tests/**/*.test.ts', 'tools/graph-viewer/tests/**/*.test.{ts,tsx}'],
     typecheck: {
       enabled: true,
       include: ['tests/**/*.test-d.ts'],
@@ -18,6 +18,9 @@ export default defineConfig({
         'src/resolver/**/*.ts',
         'src/engine/**/*.ts',
         'src/cli/**/*.ts',
+        'tools/graph-viewer/synora-graph.ts',
+        'tools/graph-viewer/electron/protocol.ts',
+        'tools/graph-viewer/src/**/*.{ts,tsx}',
       ],
       reporter: ['text', 'json-summary'],
       reportsDirectory: 'coverage',
