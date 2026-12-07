@@ -129,6 +129,23 @@ describe('Link Resolver — name tiers: file name > title > aliases (syntax §3.
   });
 });
 
+describe('Link Resolver — "/" only in the label or the heading (syntax §3.4)', () => {
+  it('resolves by name when only the label or the heading contains "/"', () => {
+    const index = note('Index.md', {
+      links: [
+        { target: 'Algorithms', label: 'either/or' },
+        { target: 'Algorithms', heading: 'A/B' },
+        { target: 'Algorithms', heading: 'x/y', label: 'p/q' },
+      ],
+    });
+    const resolver = new LinkResolver([index, note('CS/Algorithms.md')]);
+
+    expect(index.wikiLinks.map((occurrence) => resolver.resolve(occurrence))).toEqual(
+      index.wikiLinks.map((occurrence) => resolved(occurrence, 'CS/Algorithms.md', 'fileName')),
+    );
+  });
+});
+
 describe('Link Resolver — ambiguity (AC-04.4, AC-05.3)', () => {
   it('marks two files with the same stem as ambiguous with both candidates', () => {
     const index = note('Index.md', { links: ['Graph'] });

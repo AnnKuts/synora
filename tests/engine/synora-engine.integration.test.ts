@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -382,4 +382,72 @@ describe('SynoraEngine — Unicode names (syntax §3.5)', () => {
     ]);
     expect(engine.getEdges()).toEqual([{ from: 'Index.md', to: `${composed}.md` }]);
   });
+});
+
+const runsAsRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+
+describe('SynoraEngine.build() — negative scenarios (AC-01.4, syntax §3.4)', () => {
+  it('resolves by name when only the label or the heading contains "/"', async () => {
+    const folder = await directoryWith({
+      'CS/Algorithms.md': '',
+      'Index.md': '[[Algorithms|either/or]] [[Algorithms#A/B]]\n',
+    });
+
+    await engine.build(folder);
+
+    expect(engine.getLinks()).toEqual([
+      {
+        status: 'resolved',
+        text: '[[Algorithms|either/or]]',
+        source: 'Index.md',
+        target: 'CS/Algorithms.md',
+      },
+      {
+        status: 'resolved',
+        text: '[[Algorithms#A/B]]',
+        source: 'Index.md',
+        target: 'CS/Algorithms.md',
+      },
+    ]);
+  });
+
+  async function expectRejectedRebuild(path: string, reason: string): Promise<void> {
+    const before = snapshot(engine);
+
+    const result = engine.build(path);
+
+    await expect(result).rejects.toBeInstanceOf(ScanError);
+    await expect(result).rejects.toMatchObject({ reason });
+    expect(snapshot(engine)).toEqual(before);
+  }
+
+  it('AC-01.4: rejects a file instead of a folder with not-a-directory and keeps the previous graph', async () => {
+    const folder = await directoryWith({ 'note.md': 'Text.\n' });
+
+    await expectRejectedRebuild(join(folder, 'note.md'), 'not-a-directory');
+  });
+
+  it.skipIf(runsAsRoot)(
+    'AC-01.4: rejects an unreadable folder, an unreadable nested folder and an unreadable file and keeps the previous graph',
+    async () => {
+      const folder = await directoryWith({
+        'Top.md': '',
+        'nested/Inner.md': '',
+        'file/Locked.md': '',
+      });
+      const cases: Array<[string, string]> = [
+        [folder, folder],
+        [join(folder, 'nested'), folder],
+        [join(folder, 'file', 'Locked.md'), folder],
+      ];
+      for (const [locked, root] of cases) {
+        await chmod(locked, 0o000);
+        try {
+          await expectRejectedRebuild(root, 'unreadable');
+        } finally {
+          await chmod(locked, locked.endsWith('.md') ? 0o644 : 0o755);
+        }
+      }
+    },
+  );
 });

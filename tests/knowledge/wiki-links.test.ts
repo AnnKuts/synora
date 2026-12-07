@@ -176,3 +176,31 @@ describe('Knowledge Syntax Parser — deeply nested lists', () => {
     );
   });
 });
+
+describe('Knowledge Syntax Parser — wiki-link edge cases (syntax §3.4, D-021)', () => {
+  it('gives raw text and span in UTF-16 code units after an emoji (two code units)', () => {
+    const content = '\u{1F600} [[Note]] and \u{1F600}\u{1F600} [[Other|L]]';
+
+    expect(links(content)).toEqual([
+      expected(content, '[[Note]]', { target: 'Note' }),
+      expected(content, '[[Other|L]]', { target: 'Other', label: 'L' }),
+    ]);
+    expect(links(content).map((link) => link.span)).toEqual([
+      { start: 3, end: 11 },
+      { start: 21, end: 32 },
+    ]);
+  });
+
+  it('splits the heading at the first # and keeps later # signs in the heading', () => {
+    const content = '[[Note#Part#Sub]] and [[Note#A#B|Label]]';
+
+    expect(links(content)).toEqual([
+      expected(content, '[[Note#Part#Sub]]', { target: 'Note', heading: 'Part#Sub' }),
+      expected(content, '[[Note#A#B|Label]]', { target: 'Note', heading: 'A#B', label: 'Label' }),
+    ]);
+  });
+
+  it('extracts no link when a closing bracket stands inside the target', () => {
+    expect(links('[[a]b]] then [[x]y|z]]')).toEqual([]);
+  });
+});
