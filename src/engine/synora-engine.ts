@@ -1,10 +1,12 @@
-import { GraphAnalysis } from '../graph/graph-analysis.js';
-import { buildGraph } from '../graph/graph-builder.js';
-import type { GraphModel } from '../graph/graph-model.js';
 import { parseNote } from '../knowledge/knowledge-parser.js';
 import type { Diagnostic, KnowledgeNote } from '../knowledge/types.js';
-import { type LinkResolution, LinkResolver, problemLinks } from '../resolver/link-resolver.js';
-import { scanMarkdownFiles } from '../scanner/markdown-scanner.js';
+import { problemLinks } from '../resolver/link-resolver.js';
+import { resolve } from 'node:path';
+import {
+  readSelectedMarkdownFile,
+  type ScannedFile,
+  scanMarkdownFiles,
+} from '../scanner/markdown-scanner.js';
 import type {
   DegreeInfo,
   FileChanges,
@@ -14,6 +16,7 @@ import type {
   NoteInfo,
   SynoraApi,
 } from '../types/index.js';
+import { KnowledgeGraph } from './knowledge-graph.js';
 
 export type NoteDiagnostic = Diagnostic & { source: NoteId };
 
@@ -27,18 +30,32 @@ export class UnsupportedOperationError extends Error {
   }
 }
 
-interface EngineState {
-  notes: KnowledgeNote[];
-  resolutions: LinkResolution[];
-  graph: GraphModel<KnowledgeNote>;
-  analysis: GraphAnalysis;
+export interface SynoraEngineOptions {
+  parse?: (file: ScannedFile) => KnowledgeNote;
 }
 
-function createState(notes: KnowledgeNote[]): EngineState {
-  const resolutions = new LinkResolver(notes).resolveAll();
-  const graph = buildGraph(notes, resolutions);
-  const ordered = graph.getNoteIds().map((id) => graph.getNote(id) as KnowledgeNote);
-  return { notes: ordered, resolutions, graph, analysis: new GraphAnalysis(graph) };
+function validChangePath(path: string): boolean {
+  const segments = path.split('/');
+  return (
+    path.endsWith('.md') &&
+    !path.includes('\\') &&
+    segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..')
+  );
+}
+
+function changedPaths(changes: FileChanges): { changed: string[]; deleted: string[] } {
+  const all = [...changes.added, ...changes.modified, ...changes.deleted];
+  const invalid = all.find((path) => !validChangePath(path));
+  if (invalid !== undefined) {
+    throw new TypeError(
+      `Invalid changed path "${invalid}": expected a path relative to the notes root, with "/" separators and ".md"`,
+    );
+  }
+  const repeated = all.find((path, index) => all.indexOf(path) !== index);
+  if (repeated !== undefined) {
+    throw new TypeError(`Changed path "${repeated}" is listed more than once`);
+  }
+  return { changed: [...changes.added, ...changes.modified], deleted: [...changes.deleted] };
 }
 
 function copyLink(link: LinkInfo): LinkInfo {
@@ -46,24 +63,44 @@ function copyLink(link: LinkInfo): LinkInfo {
 }
 
 export class SynoraEngine implements SynoraApi {
-  private state: EngineState = createState([]);
+  private state = new KnowledgeGraph([]);
+  private root: string | null = null;
+  private readonly parse: (file: ScannedFile) => KnowledgeNote;
 
-  async build(directory: string): Promise<void> {
-    const files = await scanMarkdownFiles(directory);
-    this.state = createState(files.map(parseNote));
+  constructor(options: SynoraEngineOptions = {}) {
+    this.parse = options.parse ?? parseNote;
   }
 
-  update(_changes: FileChanges): Promise<void> {
-    return Promise.reject(
-      new UnsupportedOperationError(
-        'update',
-        'incremental updates are not implemented yet (task 07)',
-      ),
+  async build(directory: string): Promise<void> {
+    const root = resolve(directory);
+    const files = await scanMarkdownFiles(root);
+    this.state = new KnowledgeGraph(files.map((file) => this.parse(file)));
+    this.root = root;
+  }
+
+  async update(changes: FileChanges): Promise<void> {
+    const root = this.root;
+    if (root === null) {
+      throw new UnsupportedOperationError('update', 'build() must succeed before update()');
+    }
+    const { changed, deleted } = changedPaths(changes);
+    const reads = await Promise.all(
+      changed.map(async (path) => ({ path, file: await readSelectedMarkdownFile(root, path) })),
     );
+    const notes: KnowledgeNote[] = [];
+    const excluded: string[] = [];
+    for (const { path, file } of reads) {
+      if (file === null) {
+        excluded.push(path);
+      } else {
+        notes.push(this.parse(file));
+      }
+    }
+    this.state.apply(notes, [...deleted, ...excluded]);
   }
 
   getNotes(): NoteInfo[] {
-    return this.state.notes.map((note) => ({
+    return this.state.notes().map((note) => ({
       id: note.relativePath,
       path: note.relativePath,
       fileName: note.fileName,
@@ -78,11 +115,11 @@ export class SynoraEngine implements SynoraApi {
   }
 
   getLinks(): LinkInfo[] {
-    return this.state.resolutions.map((resolution) => copyLink(resolution.link));
+    return this.state.links().map((resolution) => copyLink(resolution.link));
   }
 
   getProblemLinks(): LinkInfo[] {
-    return problemLinks(this.state.resolutions).map(copyLink);
+    return problemLinks(this.state.links()).map(copyLink);
   }
 
   getIncoming(noteId: NoteId): NoteId[] {
@@ -114,7 +151,7 @@ export class SynoraEngine implements SynoraApi {
   }
 
   getDiagnostics(): NoteDiagnostic[] {
-    return this.state.notes.flatMap((note) =>
+    return this.state.notes().flatMap((note) =>
       note.diagnostics.map((diagnostic) => ({
         ...diagnostic,
         span: { ...diagnostic.span },

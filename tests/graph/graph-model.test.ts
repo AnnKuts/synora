@@ -124,6 +124,35 @@ describe('GraphModel — vertices', () => {
   });
 });
 
+describe('GraphModel — replacing a note payload', () => {
+  it('replaces the payload of an existing note and keeps its edges and support counts', () => {
+    const graph = new GraphModel<string>();
+    graph.addNote('a', 'old');
+    graph.addNote('b', 'b');
+    graph.addEdge('b', 'a');
+    graph.addEdge('b', 'a');
+    graph.addEdge('a', 'a');
+
+    graph.replaceNote('a', 'new');
+
+    expect(graph.getNote('a')).toBe('new');
+    expect(sortedEdgeKeys(graph.getEdges())).toEqual(
+      sortedEdgeKeys([
+        { from: 'a', to: 'a' },
+        { from: 'b', to: 'a' },
+      ]),
+    );
+    expect([graph.getEdgeSupport('b', 'a'), graph.getEdgeSupport('a', 'a')]).toEqual([2, 1]);
+  });
+
+  it('throws UnknownNoteError for an unknown note without adding it', () => {
+    const graph = new GraphModel<string>();
+
+    expect(() => graph.replaceNote('x', 'payload')).toThrowError(new UnknownNoteError('x'));
+    expect(graph.hasNote('x')).toBe(false);
+  });
+});
+
 describe('GraphModel — directed edges', () => {
   it('AC-06.1, AC-06.2: records a directed edge as outgoing for the source and incoming for the target only', () => {
     const graph = graphWith(['a', 'b'], [['a', 'b']]);

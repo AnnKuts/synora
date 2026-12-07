@@ -50,6 +50,13 @@ export class GraphModel<TNote> {
     return true;
   }
 
+  replaceNote(id: NoteId, note: TNote): void {
+    if (!this.notes.has(id)) {
+      throw new UnknownNoteError(id);
+    }
+    this.notes.set(id, note);
+  }
+
   hasNote(id: NoteId): boolean {
     return this.notes.has(id);
   }

@@ -19,7 +19,7 @@ function byCodeUnits(a: string, b: string): number {
 }
 
 export class LinkResolver {
-  private readonly notes: KnowledgeNote[];
+  private readonly notes = new Map<NoteId, KnowledgeNote>();
   private readonly indexes: Record<LookupTier, Map<string, Set<NoteId>>> = {
     path: new Map(),
     fileName: new Map(),
@@ -31,30 +31,58 @@ export class LinkResolver {
     notes: readonly KnowledgeNote[],
     private readonly normalizeKey: KeyNormalizer = nfcKey,
   ) {
-    this.notes = [...notes].sort((a, b) => byCodeUnits(a.relativePath, b.relativePath));
-    const seen = new Set<NoteId>();
-    for (const note of this.notes) {
-      if (seen.has(note.relativePath)) {
-        throw new DuplicateNoteError(note.relativePath);
-      }
-      seen.add(note.relativePath);
-      this.index('path', note.relativePath.replace(MARKDOWN_EXTENSION, ''), note.relativePath);
-      this.index('fileName', note.fileName.replace(MARKDOWN_EXTENSION, ''), note.relativePath);
-      this.index('title', note.title, note.relativePath);
-      for (const alias of note.aliases) {
-        this.index('alias', alias, note.relativePath);
+    for (const note of notes) {
+      this.addNote(note);
+    }
+  }
+
+  addNote(note: KnowledgeNote): void {
+    if (this.notes.has(note.relativePath)) {
+      throw new DuplicateNoteError(note.relativePath);
+    }
+    this.notes.set(note.relativePath, note);
+    for (const [tier, key] of this.names(note)) {
+      const notes = this.indexes[tier].get(key);
+      if (notes === undefined) {
+        this.indexes[tier].set(key, new Set([note.relativePath]));
+      } else {
+        notes.add(note.relativePath);
       }
     }
   }
 
+  removeNote(note: KnowledgeNote): void {
+    this.notes.delete(note.relativePath);
+    for (const [tier, key] of this.names(note)) {
+      const notes = this.indexes[tier].get(key);
+      notes?.delete(note.relativePath);
+      if (notes?.size === 0) {
+        this.indexes[tier].delete(key);
+      }
+    }
+  }
+
+  names(note: KnowledgeNote): Array<[LookupTier, string]> {
+    return [
+      ['path', this.normalizeKey(note.relativePath.replace(MARKDOWN_EXTENSION, ''))],
+      ['fileName', this.normalizeKey(note.fileName.replace(MARKDOWN_EXTENSION, ''))],
+      ['title', this.normalizeKey(note.title)],
+      ...note.aliases.map((alias): [LookupTier, string] => ['alias', this.normalizeKey(alias)]),
+    ];
+  }
+
+  targetKey(occurrence: WikiLinkOccurrence): string {
+    return this.normalizeKey(occurrence.target);
+  }
+
   resolveAll(): LinkResolution[] {
-    return this.notes.flatMap((note) =>
-      note.wikiLinks.map((occurrence) => this.resolve(occurrence)),
-    );
+    return [...this.notes.values()]
+      .sort((a, b) => byCodeUnits(a.relativePath, b.relativePath))
+      .flatMap((note) => note.wikiLinks.map((occurrence) => this.resolve(occurrence)));
   }
 
   resolve(occurrence: WikiLinkOccurrence): LinkResolution {
-    const key = this.normalizeKey(occurrence.target);
+    const key = this.targetKey(occurrence);
     const tiers: readonly LookupTier[] = occurrence.target.includes('/') ? ['path'] : NAME_TIERS;
     const base = { text: occurrence.raw, source: occurrence.source };
     for (const tier of tiers) {
@@ -70,16 +98,6 @@ export class LinkResolver {
       return { occurrence, link, tier };
     }
     return { occurrence, link: { ...base, status: 'unresolved' }, tier: null };
-  }
-
-  private index(tier: LookupTier, key: string, noteId: NoteId): void {
-    const normalized = this.normalizeKey(key);
-    const notes = this.indexes[tier].get(normalized);
-    if (notes === undefined) {
-      this.indexes[tier].set(normalized, new Set([noteId]));
-    } else {
-      notes.add(noteId);
-    }
   }
 }
 

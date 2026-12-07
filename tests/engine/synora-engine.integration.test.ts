@@ -2,13 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  type LinkInfo,
-  ScanError,
-  SynoraEngine,
-  UnknownNoteError,
-  UnsupportedOperationError,
-} from '../../src/index.js';
+import { type LinkInfo, ScanError, SynoraEngine, UnknownNoteError } from '../../src/index.js';
 import {
   canonicalPartition,
   type Edge,
@@ -347,19 +341,6 @@ describe('SynoraEngine build lifecycle', () => {
     });
     await expect(engine.build(missing)).rejects.toBeInstanceOf(ScanError);
 
-    expect(snapshot(engine)).toEqual(before);
-  });
-
-  it('US-11 deferred: update() rejects with UnsupportedOperationError and leaves the graph unchanged', async () => {
-    const before = snapshot(engine);
-
-    const result = engine.update({ added: ['New.md'], modified: [], deleted: ['Index.md'] });
-
-    await expect(result).rejects.toBeInstanceOf(UnsupportedOperationError);
-    await expect(engine.update({ added: [], modified: [], deleted: [] })).rejects.toMatchObject({
-      name: 'UnsupportedOperationError',
-      operation: 'update',
-    });
     expect(snapshot(engine)).toEqual(before);
   });
 });
