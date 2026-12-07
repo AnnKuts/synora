@@ -148,3 +148,31 @@ describe('Knowledge Syntax Parser — wiki-link extraction (syntax §3.4)', () =
     ]);
   });
 });
+
+describe('Knowledge Syntax Parser — deeply nested lists', () => {
+  it('AC-02.6: extracts a link from a list item nested 3,000 levels deep instead of overflowing the stack', () => {
+    const content = `${'- '.repeat(3000)}see [[Deep]]\n`;
+
+    expect(links(content)).toEqual([expected(content, '[[Deep]]', { target: 'Deep' })]);
+  });
+
+  it('AC-02.6: extracts a link from a list item nested 10,000 levels deep', () => {
+    const content = `${'- '.repeat(10_000)}see [[Deeper]]\n`;
+
+    expect(links(content)).toEqual([expected(content, '[[Deeper]]', { target: 'Deeper' })]);
+  });
+
+  it('AC-02.6: keeps document order for links at every level of a nested list and after it', () => {
+    const depth = 200;
+    const lines = Array.from(
+      { length: depth },
+      (_, level) => `${'  '.repeat(level)}- [[N${level}]]`,
+    );
+    const content = `${lines.join('\n')}\n\nAfter [[After]]\n`;
+    const targets = [...Array.from({ length: depth }, (_, level) => `N${level}`), 'After'];
+
+    expect(links(content)).toEqual(
+      targets.map((target) => expected(content, `[[${target}]]`, { target })),
+    );
+  });
+});

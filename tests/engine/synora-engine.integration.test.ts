@@ -280,6 +280,25 @@ describe('SynoraEngine build lifecycle', () => {
     expect(fresh.findCycle()).toBeNull();
   });
 
+  it('AC-02.6, AC-03.1: builds the graph when one note nests a list 3,000 levels deep', async () => {
+    const deep = `${'- '.repeat(3000)}see [[Target]]\n`;
+    const folder = await directoryWith({ 'Deep.md': deep, 'Target.md': 'Back to [[Deep]].\n' });
+
+    await engine.build(folder);
+
+    expect(engine.getNotes().map((note) => note.id)).toEqual(['Deep.md', 'Target.md']);
+    expect(engine.getLinks()).toEqual([
+      { status: 'resolved', text: '[[Target]]', source: 'Deep.md', target: 'Target.md' },
+      { status: 'resolved', text: '[[Deep]]', source: 'Target.md', target: 'Deep.md' },
+    ]);
+    expect(sortedEdgeKeys(engine.getEdges())).toEqual(
+      sortedEdgeKeys([
+        { from: 'Deep.md', to: 'Target.md' },
+        { from: 'Target.md', to: 'Deep.md' },
+      ]),
+    );
+  });
+
   it('AC-01.4: builds an empty graph from an empty directory', async () => {
     const empty = await directoryWith({});
 

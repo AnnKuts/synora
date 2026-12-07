@@ -422,3 +422,32 @@ describe('Markdown Parser — source spans', () => {
     expect(source.length).toBe(13);
   });
 });
+
+describe('Markdown Parser — deep nesting', () => {
+  it('AC-02.5: parses a list nested 3,000 levels on one line into 3,000 nested lists without overflowing the stack', () => {
+    const depth = 3000;
+    const source = `${'- '.repeat(depth)}see [[Deep]]\n`;
+    const lineEnd = source.length - 1;
+
+    const document = parseMarkdown(source);
+
+    expect(document.span).toEqual({ start: 0, end: source.length });
+    let level: BlockNode[] = document.children;
+    for (let index = 0; index < depth; index++) {
+      expect(level.map((block) => block.type)).toEqual(['list']);
+      const list = level[0] as ListNode;
+      expect([list.ordered, list.span, list.children.length]).toEqual([
+        false,
+        { start: 2 * index, end: lineEnd },
+        1,
+      ]);
+      const item = list.children[0] as ListItemNode;
+      expect([item.type, item.span]).toEqual(['listItem', { start: 2 * index, end: lineEnd }]);
+      level = item.children;
+    }
+    const span = { start: 2 * depth, end: lineEnd };
+    expect(level).toEqual([
+      { type: 'paragraph', span, children: [{ type: 'text', value: 'see [[Deep]]', span }] },
+    ]);
+  });
+});

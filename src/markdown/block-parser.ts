@@ -62,7 +62,26 @@ type ContainerBuilder = DocumentBuilder | ListBuilder | ItemBuilder;
 type LineBuilder = ParagraphBuilder | FencedCodeBuilder | IndentedCodeBuilder;
 type Builder = ContainerBuilder | LineBuilder | HeadingBuilder;
 type ChildBuilder = Exclude<Builder, DocumentBuilder>;
+type LeafBuilder = Exclude<ChildBuilder, ListBuilder | ItemBuilder>;
 type NewBlock<T extends ChildBuilder> = Omit<T, 'parent' | 'open'>;
+
+interface FrameBase {
+  children: readonly ChildBuilder[];
+  next: number;
+  nodes: BlockNode[];
+}
+
+interface RootFrame extends FrameBase {
+  kind: 'root';
+}
+
+interface NestedFrame extends FrameBase {
+  kind: 'nested';
+  container: ListBuilder | ItemBuilder;
+  parent: ConversionFrame;
+}
+
+type ConversionFrame = RootFrame | NestedFrame;
 
 const enum Continuation {
   Matched,
@@ -134,7 +153,7 @@ export class BlockParser {
     return {
       type: 'document',
       span: { start: 0, end: this.source.length },
-      children: this.document.children.map((child) => this.toNode(child)),
+      children: this.toNodes(this.document.children),
     };
   }
 
@@ -514,7 +533,35 @@ export class BlockParser {
     this.tip = block.parent ?? this.document;
   }
 
-  private toNode(block: ChildBuilder): BlockNode {
+  private toNodes(blocks: readonly ChildBuilder[]): BlockNode[] {
+    let frame: ConversionFrame = { kind: 'root', children: blocks, next: 0, nodes: [] };
+    for (;;) {
+      const child: ChildBuilder | undefined = frame.children[frame.next];
+      if (child === undefined) {
+        if (frame.kind === 'root') {
+          return frame.nodes;
+        }
+        frame.parent.nodes.push(containerNode(frame.container, frame.nodes));
+        frame = frame.parent;
+      } else {
+        frame.next += 1;
+        if (child.kind === 'list' || child.kind === 'item') {
+          frame = {
+            kind: 'nested',
+            container: child,
+            parent: frame,
+            children: child.children,
+            next: 0,
+            nodes: [],
+          };
+        } else {
+          frame.nodes.push(this.leafNode(child));
+        }
+      }
+    }
+  }
+
+  private leafNode(block: LeafBuilder): BlockNode {
     switch (block.kind) {
       case 'paragraph':
         return {
@@ -546,21 +593,21 @@ export class BlockParser {
           value: block.lines.map((line) => `${line.text}\n`).join(''),
           span: spanOf(block),
         };
-      case 'list': {
-        const items = block.children.map((child) => this.toNode(child) as ListItemNode);
-        return {
-          type: 'list',
-          ordered: block.marker.ordered,
-          span: containerSpan(block, items),
-          children: items,
-        };
-      }
-      case 'item': {
-        const children = block.children.map((child) => this.toNode(child));
-        return { type: 'listItem', span: containerSpan(block, children), children };
-      }
     }
   }
+}
+
+function containerNode(block: ListBuilder | ItemBuilder, children: BlockNode[]): BlockNode {
+  if (block.kind === 'list') {
+    const items = children as ListItemNode[];
+    return {
+      type: 'list',
+      ordered: block.marker.ordered,
+      span: containerSpan(block, items),
+      children: items,
+    };
+  }
+  return { type: 'listItem', span: containerSpan(block, children), children };
 }
 
 function sameListType(a: ListMarker, b: ListMarker): boolean {

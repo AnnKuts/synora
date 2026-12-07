@@ -65,7 +65,8 @@ class WikiLinkCollector {
   ) {}
 
   visitBlocks(blocks: readonly BlockNode[]): void {
-    for (const block of blocks) {
+    const pending = [...blocks].reverse();
+    for (let block = pending.pop(); block !== undefined; block = pending.pop()) {
       switch (block.type) {
         case 'paragraph':
         case 'heading':
@@ -73,7 +74,9 @@ class WikiLinkCollector {
           break;
         case 'list':
         case 'listItem':
-          this.visitBlocks(block.children);
+          for (const child of [...block.children].reverse()) {
+            pending.push(child);
+          }
           break;
         case 'codeBlock':
           break;
