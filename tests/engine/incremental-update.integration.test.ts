@@ -1,7 +1,7 @@
-import { chmod, mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type FileChanges,
   ScanError,
@@ -9,6 +9,7 @@ import {
   UnsupportedOperationError,
 } from '../../src/index.js';
 import { parseNote } from '../../src/knowledge/knowledge-parser.js';
+import { LinkResolver } from '../../src/resolver/link-resolver.js';
 import type { ScannedFile } from '../../src/scanner/markdown-scanner.js';
 
 const runsAsRoot = typeof process.getuid === 'function' && process.getuid() === 0;
@@ -320,4 +321,105 @@ describe('SynoraEngine.update() — same notes root and file selection as build(
       expect(snapshot()).toEqual(before);
     },
   );
+});
+
+describe('SynoraEngine.update() — dependent links on real files (AC-11.4, AC-11.7, AC-11.8)', () => {
+  beforeEach(async () => {
+    await write({
+      'Index.md': 'See [[A]], [[Sea]] and [[Archive]].\n',
+      'Archive/Old.md': '---\ntitle: Archive\n---\nOld notes, see [[Index]].\n',
+      'Unrelated.md': 'Only [[Notes/D]] and [[Nowhere]].\n',
+    });
+    await engine.build(root);
+    parsed = [];
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function resolvedDuring(run: () => Promise<void>): Promise<string[]> {
+    const spy = vi.spyOn(LinkResolver.prototype, 'resolve');
+    return run().then(() =>
+      spy.mock.calls.map(([occurrence]) => `${occurrence.source} ${occurrence.raw}`).sort(),
+    );
+  }
+
+  it('AC-11.8: a body-only edit parses one file and resolves only its own links', async () => {
+    await write({ 'Unrelated.md': 'Now [[Notes/D]], [[Index]] and [[Nowhere]].\n' });
+
+    const calls = await resolvedDuring(() =>
+      engine.update(changes({ modified: ['Unrelated.md'] })),
+    );
+
+    expect(parsed).toEqual(['Unrelated.md']);
+    expect(calls).toEqual([
+      'Unrelated.md [[Index]]',
+      'Unrelated.md [[Notes/D]]',
+      'Unrelated.md [[Nowhere]]',
+    ]);
+    expect(comparable(engine)).toEqual(await rebuilt());
+  });
+
+  it('AC-11.4, AC-11.8: a title change re-resolves only the links that use the old or the new title', async () => {
+    await write({ 'C.md': '---\ntitle: Ocean\n---\nBack to [[A]].\n' });
+
+    const calls = await resolvedDuring(() => engine.update(changes({ modified: ['C.md'] })));
+
+    expect(parsed).toEqual(['C.md']);
+    expect(calls).toEqual(['C.md [[A]]', 'Index.md [[Sea]]']);
+    expect(engine.getLinks().find((link) => link.text === '[[Sea]]')).toMatchObject({
+      status: 'unresolved',
+    });
+    expect(comparable(engine)).toEqual(await rebuilt());
+  });
+
+  it('AC-11.7: a renamed file is processed as deletion plus addition and matches a rebuild', async () => {
+    await mkdir(join(root, 'Library'));
+    await rename(join(root, 'Archive', 'Old.md'), join(root, 'Library', 'Kept.md'));
+
+    const calls = await resolvedDuring(() =>
+      engine.update(changes({ deleted: ['Archive/Old.md'], added: ['Library/Kept.md'] })),
+    );
+
+    expect(parsed).toEqual(['Library/Kept.md']);
+    expect(calls).toEqual(['Index.md [[Archive]]', 'Library/Kept.md [[Index]]']);
+    expect(engine.getNotes().map((note) => note.id)).not.toContain('Archive/Old.md');
+    expect(engine.getLinks().find((link) => link.text === '[[Archive]]')).toEqual({
+      status: 'resolved',
+      text: '[[Archive]]',
+      source: 'Index.md',
+      target: 'Library/Kept.md',
+    });
+    expect(engine.getIncoming('Index.md')).toEqual(['Library/Kept.md']);
+    expect(comparable(engine)).toEqual(await rebuilt());
+  });
+
+  it('AC-11.4: a new note with an existing file name makes a resolved link ambiguous, and deleting it resolves it again', async () => {
+    await write({ 'Notes/A.md': 'Second A.\n' });
+
+    await engine.update(changes({ added: ['Notes/A.md'] }));
+    expect(engine.getLinks().find((link) => link.text === '[[A]]')).toMatchObject({
+      status: 'ambiguous',
+      candidates: ['A.md', 'Notes/A.md'],
+    });
+    expect(comparable(engine)).toEqual(await rebuilt());
+
+    await rm(join(root, 'Notes', 'A.md'));
+    await engine.update(changes({ deleted: ['Notes/A.md'] }));
+    expect(engine.getLinks().find((link) => link.text === '[[A]]')).toMatchObject({
+      status: 'resolved',
+      target: 'A.md',
+    });
+    expect(comparable(engine)).toEqual(await rebuilt());
+  });
+
+  it('an empty update parses and resolves nothing', async () => {
+    const before = snapshot();
+
+    const calls = await resolvedDuring(() => engine.update(changes({})));
+
+    expect([parsed, calls]).toEqual([[], []]);
+    expect(snapshot()).toEqual(before);
+  });
 });
