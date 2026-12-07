@@ -1,4 +1,5 @@
 import fc from 'fast-check';
+import { markdownToken } from '../../markdown/support/generators.js';
 
 export const plainTarget = fc.stringMatching(/^[A-Za-zА-Яа-я0-9][A-Za-zА-Яа-я0-9 /._-]{0,10}$/);
 
@@ -60,3 +61,133 @@ export function renderLink(link: GeneratedLink): string {
   if (link.kind === 'heading') return `## ${link.before}${rawOf(link)} end`;
   return `Text ${link.before}${rawOf(link)} here.`;
 }
+
+const wikiToken = fc.constantFrom(
+  '[[w]]',
+  '[[A|b]]',
+  '[[A#h|l]]',
+  '[[',
+  ']]',
+  '`[[c]]`',
+  '``[[c]] ` x``',
+  '# `[[h]]` [[H]]',
+  '[x](y [[w]])',
+  '[x]([[w]])',
+  '[[w]](z)',
+  '[x](y "[[t]]")',
+  '[x [[in]] y](z)',
+  '```\n[[f]]\n```',
+);
+
+export const wikiMarkdown = fc
+  .array(fc.oneof({ weight: 2, arbitrary: markdownToken }, { weight: 1, arbitrary: wikiToken }), {
+    maxLength: 30,
+    size: 'max',
+  })
+  .map((tokens) => tokens.join(''));
+
+export interface RobustBlock {
+  markdown: string;
+  links: string[];
+  kind: string;
+  depth: number;
+  longestLine: number;
+}
+
+const robustTarget = fc.constantFrom('A', 'Deep note', 'Ж', '\u{1F600}x', 'z/Path');
+const lineEnding = fc.constantFrom('\n', '\r\n', '\r');
+
+const deepSingleLine = fc
+  .tuple(fc.integer({ min: 100, max: 12_000 }), robustTarget)
+  .map(([depth, target]): RobustBlock => {
+    const markdown = `${'- '.repeat(depth)}see [[${target}]]`;
+    return {
+      markdown,
+      links: [target],
+      kind: 'deep list (one line)',
+      depth,
+      longestLine: markdown.length,
+    };
+  });
+
+const deepMultiLine = fc
+  .tuple(fc.integer({ min: 20, max: 120 }), robustTarget, lineEnding)
+  .map(([depth, target, ending]): RobustBlock => {
+    const lines = Array.from(
+      { length: depth },
+      (_, level) => `${'  '.repeat(level)}- [[${target}]]`,
+    );
+    return {
+      markdown: lines.join(ending),
+      links: lines.map(() => target),
+      kind: 'deep list (one level per line)',
+      depth,
+      longestLine: lines.at(-1)?.length ?? 0,
+    };
+  });
+
+const longParagraph = fc
+  .tuple(fc.integer({ min: 500, max: 5_000 }), fc.integer({ min: 7, max: 97 }), robustTarget)
+  .map(([words, every, target]): RobustBlock => {
+    const parts = Array.from({ length: words }, (_, index) =>
+      index % every === 0 ? `[[${target}]]` : `word${index}`,
+    );
+    const markdown = parts.join(' ');
+    return {
+      markdown,
+      links: parts.filter((part) => part.startsWith('[[')).map(() => target),
+      kind: 'long paragraph',
+      depth: 0,
+      longestLine: markdown.length,
+    };
+  });
+
+const shortBlock = fc
+  .tuple(
+    fc.constantFrom('heading', 'item', 'paragraph', 'fence', 'indented', 'inline code'),
+    robustTarget,
+    lineEnding,
+  )
+  .map(([kind, target, ending]): RobustBlock => {
+    const block = (markdown: string, links: string[]): RobustBlock => ({
+      markdown,
+      links,
+      kind,
+      depth: 0,
+      longestLine: Math.max(...markdown.split(/\r\n|\n|\r/).map((line) => line.length)),
+    });
+    switch (kind) {
+      case 'heading':
+        return block(`## Title [[${target}]]`, [target]);
+      case 'item':
+        return block(`1. first [[${target}]]${ending}2. second`, [target]);
+      case 'fence':
+        return block(['```', `[[${target}]]`, '```'].join(ending), []);
+      case 'indented':
+        return block(`End.${ending}${ending}    [[${target}]]`, []);
+      case 'inline code':
+        return block(`Code \`[[${target}]]\` and [[${target}]]`, [target]);
+      default:
+        return block(`Text [[${target}]] and more.`, [target]);
+    }
+  });
+
+export const robustDocument = fc
+  .array(
+    fc.tuple(
+      fc.oneof(
+        { weight: 1, arbitrary: deepSingleLine },
+        { weight: 1, arbitrary: deepMultiLine },
+        { weight: 1, arbitrary: longParagraph },
+        { weight: 4, arbitrary: shortBlock },
+      ),
+      lineEnding,
+    ),
+    { minLength: 1, maxLength: 12, size: 'max' },
+  )
+  .map((blocks) => ({
+    blocks: blocks.map(([block]) => block),
+    markdown: blocks
+      .map(([block, ending], index) => (index === 0 ? '' : `${ending}${ending}`) + block.markdown)
+      .join(''),
+  }));

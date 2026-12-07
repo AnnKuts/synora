@@ -1,48 +1,10 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import type { BlockNode, DocumentNode, InlineNode, SourceSpan } from '../../src/markdown/ast.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
 import { runs } from '../support/property.js';
 import { isInSupportedSubset, referenceShapeOf, shapeOf } from './support/commonmark-reference.js';
 import { anyText, lineEndingTokens, markdownLike } from './support/generators.js';
-
-type Node = DocumentNode | BlockNode | InlineNode;
-
-function childrenOf(node: Node): Node[] {
-  return 'children' in node ? node.children : [];
-}
-
-function expectWellFormedSpans(source: string, node: Node, parent: SourceSpan): void {
-  const { start, end } = node.span;
-  expect(start).toBeGreaterThanOrEqual(parent.start);
-  expect(end).toBeLessThanOrEqual(parent.end);
-  expect(start).toBeLessThanOrEqual(end);
-  const slice = source.slice(start, end);
-  switch (node.type) {
-    case 'text':
-      expect(slice).toBe(node.value);
-      expect(node.value).not.toMatch(/[\r\n]/);
-      break;
-    case 'escape':
-      expect(slice).toBe(`\\${node.value}`);
-      break;
-    case 'softBreak':
-      expect(['\n', '\r\n', '\r']).toContain(slice);
-      break;
-    case 'inlineCode':
-      expect(slice.startsWith('`') && slice.endsWith('`')).toBe(true);
-      break;
-    case 'link':
-      expect(slice.startsWith('[') && slice.endsWith(')')).toBe(true);
-      break;
-  }
-  let previousEnd = start;
-  for (const child of childrenOf(node)) {
-    expect(child.span.start).toBeGreaterThanOrEqual(previousEnd);
-    expectWellFormedSpans(source, child, node.span);
-    previousEnd = child.span.end;
-  }
-}
+import { expectWellFormedSpans } from './support/spans.js';
 
 describe('Markdown Parser — properties', () => {
   it('produces a tree of ordered, nested spans for any input, with text and escapes equal to their source slices', () => {
