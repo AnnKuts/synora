@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const UNICODE_VERSION = '18.0.0';
@@ -11,9 +11,7 @@ export interface NormalizationData {
   compositionExclusions: Set<number>;
 }
 
-const DATA_DIRECTORY = fileURLToPath(
-  new URL(`../../data/ucd/${UNICODE_VERSION}/`, import.meta.url),
-);
+const DATA_PATH = join('data', 'ucd', UNICODE_VERSION);
 const VERSION_HEADER = /^# DerivedNormalizationProps-(\d+\.\d+\.\d+)\.txt/;
 const UNICODE_DATA_FIELDS = 15;
 const CODE_POINT_RANGE = /^([0-9A-F]{4,6})(?:\.\.([0-9A-F]{4,6}))?\s*;\s*([A-Za-z_]+)/;
@@ -111,7 +109,21 @@ export function buildNormalizationData(
   return { decompositions, combiningClasses, compositions, compositionExclusions };
 }
 
-export function loadNormalizationData(directory: string = DATA_DIRECTORY): NormalizationData {
+export function findDataDirectory(start: string): string {
+  for (let directory = start; ; directory = dirname(directory)) {
+    const candidate = join(directory, DATA_PATH);
+    if (existsSync(join(candidate, 'UnicodeData.txt'))) {
+      return candidate;
+    }
+    if (dirname(directory) === directory) {
+      throw new Error(`Unicode ${UNICODE_VERSION} data (${DATA_PATH}) not found above ${start}`);
+    }
+  }
+}
+
+export function loadNormalizationData(
+  directory: string = findDataDirectory(dirname(fileURLToPath(import.meta.url))),
+): NormalizationData {
   return buildNormalizationData(
     readFileSync(join(directory, 'UnicodeData.txt'), 'utf8'),
     readFileSync(join(directory, 'DerivedNormalizationProps.txt'), 'utf8'),

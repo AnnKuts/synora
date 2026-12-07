@@ -1,7 +1,7 @@
 import { DuplicateNoteError } from '../graph/errors.js';
 import type { KnowledgeNote, WikiLinkOccurrence } from '../knowledge/types.js';
 import type { LinkInfo, NoteId } from '../types/index.js';
-import { exactKey, type KeyNormalizer } from './key-normalizer.js';
+import { type KeyNormalizer, nfcKey } from './key-normalizer.js';
 
 export type LookupTier = 'path' | 'fileName' | 'title' | 'alias';
 
@@ -29,7 +29,7 @@ export class LinkResolver {
 
   constructor(
     notes: readonly KnowledgeNote[],
-    private readonly normalizeKey: KeyNormalizer = exactKey,
+    private readonly normalizeKey: KeyNormalizer = nfcKey,
   ) {
     this.notes = [...notes].sort((a, b) => byCodeUnits(a.relativePath, b.relativePath));
     const seen = new Set<NoteId>();

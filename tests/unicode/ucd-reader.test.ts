@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   buildNormalizationData,
   compositionKey,
+  findDataDirectory,
   loadNormalizationData,
   parseCompositionExclusions,
   parseUnicodeData,
@@ -77,5 +81,26 @@ describe('UCD reader', () => {
     expect(data.decompositions.get(0x00e9)).toEqual([0x0065, 0x0301]);
     expect(data.compositions.get(compositionKey(0x0065, 0x0301))).toBe(0x00e9);
     expect(data.compositionExclusions.has(0x0958)).toBe(true);
+  });
+
+  it('finds the versioned data directory in an ancestor of the module location', () => {
+    const repository = join(import.meta.dirname, '..', '..');
+    const expected = join(repository, 'data', 'ucd', '18.0.0');
+
+    expect(findDataDirectory(join(repository, 'dist', 'viewer', 'electron'))).toBe(expected);
+    expect(findDataDirectory(join(repository, 'node_modules', '.synora-cli-test', 'unicode'))).toBe(
+      expected,
+    );
+  });
+
+  it('reports a missing data directory with the searched location', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'synora-ucd-'));
+    try {
+      expect(() => findDataDirectory(outside)).toThrowError(
+        `Unicode 18.0.0 data (${join('data', 'ucd', '18.0.0')}) not found above ${outside}`,
+      );
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 });

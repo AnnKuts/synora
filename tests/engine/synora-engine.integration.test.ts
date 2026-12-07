@@ -363,3 +363,42 @@ describe('SynoraEngine build lifecycle', () => {
     expect(snapshot(engine)).toEqual(before);
   });
 });
+
+describe('SynoraEngine — Unicode names (syntax §3.5)', () => {
+  const composed = 'Caf\u00E9';
+  const decomposed = 'Cafe\u0301';
+
+  it('AC-04.5, AC-12.3 … AC-12.6: resolves canonically equivalent names on real files and keeps the originals', async () => {
+    const folder = await directoryWith({
+      [`${composed}.md`]: '# Café\n',
+      'Index.md': `[[${decomposed}]] [[cafe\u0301]] [[R\u00E9]]\n`,
+      'a/R\u00E9.md': '',
+      'b/Re\u0301.md': '',
+    });
+
+    await engine.build(folder);
+
+    expect(engine.getNotes().map((note) => [note.id, note.title])).toEqual([
+      ['Caf\u00E9.md', composed],
+      ['Index.md', 'Index'],
+      ['a/R\u00E9.md', 'R\u00E9'],
+      ['b/Re\u0301.md', 'Re\u0301'],
+    ]);
+    expect(engine.getLinks()).toEqual([
+      {
+        status: 'resolved',
+        text: `[[${decomposed}]]`,
+        source: 'Index.md',
+        target: `${composed}.md`,
+      },
+      { status: 'unresolved', text: '[[cafe\u0301]]', source: 'Index.md' },
+      {
+        status: 'ambiguous',
+        text: '[[R\u00E9]]',
+        source: 'Index.md',
+        candidates: ['a/R\u00E9.md', 'b/Re\u0301.md'],
+      },
+    ]);
+    expect(engine.getEdges()).toEqual([{ from: 'Index.md', to: `${composed}.md` }]);
+  });
+});
