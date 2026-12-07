@@ -413,6 +413,46 @@ describe('Markdown Parser — source spans', () => {
     ]);
   });
 
+  it('treats a lone CR as a line ending: soft break, blank line, heading and list item', () => {
+    const source = 'Line one\rLine two\r\r# Head\r- item';
+
+    expect(blocks(source)).toEqual([
+      {
+        type: 'paragraph',
+        span: { start: 0, end: 17 },
+        children: [
+          { type: 'text', value: 'Line one', span: { start: 0, end: 8 } },
+          { type: 'softBreak', span: { start: 8, end: 9 } },
+          { type: 'text', value: 'Line two', span: { start: 9, end: 17 } },
+        ],
+      },
+      {
+        type: 'heading',
+        level: 1,
+        span: { start: 19, end: 25 },
+        children: [{ type: 'text', value: 'Head', span: { start: 21, end: 25 } }],
+      },
+      {
+        type: 'list',
+        ordered: false,
+        span: { start: 26, end: 32 },
+        children: [
+          {
+            type: 'listItem',
+            span: { start: 26, end: 32 },
+            children: [
+              {
+                type: 'paragraph',
+                span: { start: 28, end: 32 },
+                children: [{ type: 'text', value: 'item', span: { start: 28, end: 32 } }],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
   it('measures spans in UTF-16 code units of the input string', () => {
     const source = 'é 😀 [[Café]]';
 

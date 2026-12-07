@@ -148,12 +148,15 @@ export function sortedEdgeKeys(edges: readonly { from: string; to: string }[]): 
 }
 
 export const edgeListGraph = (maxNotes = 8): fc.Arbitrary<EdgeListGraph> =>
-  fc.uniqueArray(fc.string({ minLength: 1, maxLength: 6 }), { maxLength: maxNotes }).chain((ids) =>
-    ids.length === 0
-      ? fc.constant({ ids, edges: [] })
-      : fc
-          .array(fc.tuple(fc.constantFrom(...ids), fc.constantFrom(...ids)), {
-            maxLength: ids.length * 3,
-          })
-          .map((edges) => ({ ids, edges })),
-  );
+  fc
+    .uniqueArray(fc.string({ minLength: 1, maxLength: 6 }), { maxLength: maxNotes, size: 'max' })
+    .chain((ids) =>
+      ids.length === 0
+        ? fc.constant({ ids, edges: [] })
+        : fc
+            .array(fc.tuple(fc.constantFrom(...ids), fc.constantFrom(...ids)), {
+              maxLength: ids.length * 3,
+              size: 'max',
+            })
+            .map((edges) => ({ ids, edges })),
+    );

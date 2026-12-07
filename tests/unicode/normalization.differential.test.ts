@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { toNFC, toNFD } from '../../src/unicode/normalization.js';
+import { runs } from '../support/property.js';
 import { newerThan, readDerivedAge, versionNumber } from './derived-age.js';
 import { fromHex, normalizationCodePoint, normalizationString, toHex } from './support.js';
 
@@ -59,7 +60,7 @@ describe(`Unicode Normalization — differential with String.prototype.normalize
           toHex(value.normalize('NFD')),
         ]);
       }),
-      { seed: 120618, numRuns: 3000 },
+      runs(120618, 3000),
     );
   });
 });

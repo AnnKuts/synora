@@ -1,9 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { toNFC, toNFD } from '../../src/unicode/normalization.js';
+import { runs } from '../support/property.js';
 import { normalizationString } from './support.js';
-
-const RUNS = { numRuns: 3000 };
 
 describe('Unicode Normalization — properties of NFC and NFD', () => {
   it('AC-12.2: NFC and NFD are idempotent', () => {
@@ -13,7 +12,7 @@ describe('Unicode Normalization — properties of NFC and NFD', () => {
         const nfd = toNFD(value);
         expect([toNFC(nfc), toNFD(nfd)]).toEqual([nfc, nfd]);
       }),
-      { seed: 120601, ...RUNS },
+      runs(120601, 3000),
     );
   });
 
@@ -22,7 +21,7 @@ describe('Unicode Normalization — properties of NFC and NFD', () => {
       fc.property(normalizationString(), (value) => {
         expect([toNFC(toNFD(value)), toNFD(toNFC(value))]).toEqual([toNFC(value), toNFD(value)]);
       }),
-      { seed: 120602, ...RUNS },
+      runs(120602, 3000),
     );
   });
 
@@ -38,7 +37,7 @@ describe('Unicode Normalization — properties of NFC and NFD', () => {
         expect(toNFC(lower)).not.toBe(toNFC(upper));
         expect(toNFD(lower)).not.toBe(toNFD(upper));
       }),
-      { seed: 120603, ...RUNS },
+      runs(120603, 3000),
     );
   });
 });

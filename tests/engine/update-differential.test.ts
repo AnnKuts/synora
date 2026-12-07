@@ -9,6 +9,7 @@ import { parseNote } from '../../src/knowledge/knowledge-parser.js';
 import type { KnowledgeNote } from '../../src/knowledge/types.js';
 import { canonicalPartition } from '../graph/support/oracles.js';
 import { fileName, PATHS, plan, render, scenario, type Step } from './support/change-sequences.js';
+import { runs } from '../support/property.js';
 import { expectConsistent } from './support/consistency.js';
 
 function parsedNotes(
@@ -85,7 +86,7 @@ describe('AC-11.6: update() equals a fresh build after every step of a generated
           );
         }
       }),
-      { seed: 20261207, numRuns: 400 },
+      runs(20261207, 400),
     );
   }, 60_000);
 
@@ -135,7 +136,7 @@ describe('AC-11.6: update() equals a fresh build after every step of a generated
           await rm(root, { recursive: true, force: true });
         }
       }),
-      { seed: 20261208, numRuns: 30 },
+      runs(20261208, 30),
     );
   }, 120_000);
 
