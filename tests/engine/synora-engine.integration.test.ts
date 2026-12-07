@@ -411,6 +411,30 @@ describe('SynoraEngine.build() — negative scenarios (AC-01.4, syntax §3.4)', 
     ]);
   });
 
+  it('applies the documented "/" rule to targets, titles, aliases, labels and headings on real files', async () => {
+    const folder = await directoryWith({
+      'docs/Net.md': '---\ntitle: TCP/IP\naliases: [either/or, Protocols]\n---\n',
+      'Index.md':
+        '[[docs/Net]] [[TCP/IP]] [[either/or]] [[x/Net]] [[Net|a/b]] [[Net#x/y]] [[Protocols]]\n',
+    });
+
+    await engine.build(folder);
+
+    expect(
+      engine
+        .getLinks()
+        .map((link) => [link.text, link.status, link.status === 'resolved' ? link.target : null]),
+    ).toEqual([
+      ['[[docs/Net]]', 'resolved', 'docs/Net.md'],
+      ['[[TCP/IP]]', 'unresolved', null],
+      ['[[either/or]]', 'unresolved', null],
+      ['[[x/Net]]', 'unresolved', null],
+      ['[[Net|a/b]]', 'resolved', 'docs/Net.md'],
+      ['[[Net#x/y]]', 'resolved', 'docs/Net.md'],
+      ['[[Protocols]]', 'resolved', 'docs/Net.md'],
+    ]);
+  });
+
   async function expectRejectedRebuild(path: string, reason: string): Promise<void> {
     const before = snapshot(engine);
 
