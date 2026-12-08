@@ -17,7 +17,8 @@ export type BlockNode =
   | BlockQuoteNode
   | CalloutNode
   | ThematicBreakNode
-  | CodeBlockNode;
+  | CodeBlockNode
+  | HtmlBlockNode;
 
 export interface ParagraphNode {
   type: 'paragraph';
@@ -72,7 +73,14 @@ export interface CodeBlockNode {
   span: SourceSpan;
 }
 
-export type InlineNode = TextNode | SoftBreakNode | InlineCodeNode | LinkNode | EscapeNode;
+export interface HtmlBlockNode {
+  type: 'htmlBlock';
+  value: string;
+  span: SourceSpan;
+}
+
+export type InlineNode =
+  TextNode | SoftBreakNode | InlineCodeNode | LinkNode | EscapeNode | HtmlInlineNode;
 
 export interface TextNode {
   type: 'text';
@@ -100,6 +108,13 @@ export interface LinkNode {
 
 export interface EscapeNode {
   type: 'escape';
+  value: string;
+  span: SourceSpan;
+}
+
+/** Raw inline HTML: a tag, comment, processing instruction, declaration or CDATA section. */
+export interface HtmlInlineNode {
+  type: 'htmlInline';
   value: string;
   span: SourceSpan;
 }

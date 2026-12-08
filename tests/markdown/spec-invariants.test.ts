@@ -17,7 +17,7 @@ function walk(blocks: readonly BlockNode[]): Walk {
   const result: Walk = { linkInsideLink: false, nonItemInList: false, code: [] };
   const inlines = (nodes: readonly InlineNode[], insideLink: boolean): void => {
     for (const node of nodes) {
-      if (node.type === 'inlineCode') result.code.push(node.span);
+      if (node.type === 'inlineCode' || node.type === 'htmlInline') result.code.push(node.span);
       if (node.type === 'link') {
         if (insideLink) result.linkInsideLink = true;
         inlines(node.children, true);
@@ -43,6 +43,7 @@ function walk(blocks: readonly BlockNode[]): Walk {
       case 'thematicBreak':
         break;
       case 'codeBlock':
+      case 'htmlBlock':
         result.code.push(block.span);
         break;
     }
@@ -58,7 +59,7 @@ describe('Markdown Parser and wiki-link collector — invariants on all CommonMa
   });
 
   it.each(Object.entries(LINE_ENDINGS))(
-    'with %s line endings: well-formed spans, no link inside a link, only items in lists, wiki links outside code and equal to their source text',
+    'with %s line endings: well-formed spans, no link inside a link, only items in lists, wiki links outside code and HTML and equal to their source text',
     (_name, ending) => {
       const failures: string[] = [];
       for (const example of examples) {
@@ -81,7 +82,7 @@ describe('Markdown Parser and wiki-link collector — invariants on all CommonMa
               );
             }
             if (code.some((span) => link.span.start < span.end && span.start < link.span.end)) {
-              failures.push(`#${example.number}: wiki link ${link.raw} inside code`);
+              failures.push(`#${example.number}: wiki link ${link.raw} inside code or HTML`);
             }
           }
         } catch (error) {

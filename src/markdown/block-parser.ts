@@ -1,4 +1,5 @@
 import type { BlockNode, DocumentNode, ListItemNode, SourceSpan } from './ast.js';
+import { HTML_BLOCK_END, HTML_BLOCK_START, LAST_CONDITION_WITH_END } from './html.js';
 import { type InlineSegment, parseInlines } from './inline-parser.js';
 import { CODE_INDENT, isSpaceOrTab, LineCursor } from './line-cursor.js';
 
@@ -62,6 +63,12 @@ interface FencedCodeBuilder extends BuilderBase {
   lines: string[];
 }
 
+interface HtmlBlockBuilder extends BuilderBase {
+  kind: 'htmlBlock';
+  condition: number;
+  lines: string[];
+}
+
 interface IndentedCodeBuilder extends BuilderBase {
   kind: 'indentedCode';
   lines: Array<{ text: string; end: number }>;
@@ -69,7 +76,7 @@ interface IndentedCodeBuilder extends BuilderBase {
 
 type ContainerBuilder = DocumentBuilder | ListBuilder | ItemBuilder | BlockQuoteBuilder;
 type NestedBuilder = Exclude<ContainerBuilder, DocumentBuilder>;
-type LineBuilder = ParagraphBuilder | FencedCodeBuilder | IndentedCodeBuilder;
+type LineBuilder = ParagraphBuilder | FencedCodeBuilder | IndentedCodeBuilder | HtmlBlockBuilder;
 type Builder = ContainerBuilder | LineBuilder | HeadingBuilder | ThematicBreakBuilder;
 type ChildBuilder = Exclude<Builder, DocumentBuilder>;
 type LeafBuilder = Exclude<ChildBuilder, NestedBuilder>;
@@ -105,7 +112,7 @@ const enum BlockStart {
   Leaf,
 }
 
-const MAYBE_SPECIAL = /^[#`~*+_=>\-0-9]/;
+const MAYBE_SPECIAL = /^[#`~*+_=<>\-0-9]/;
 const ATX_HEADING = /^#{1,6}(?:[ \t]+|$)/;
 const OPENING_FENCE = /^`{3,}(?!.*`)|^~{3,}/;
 const CLOSING_FENCE = /^(?:`{3,}|~{3,})(?=[ \t]*$)/;
@@ -126,7 +133,12 @@ function isContainer(block: Builder): block is ContainerBuilder {
 }
 
 function acceptsLines(block: Builder): block is LineBuilder {
-  return block.kind === 'paragraph' || block.kind === 'fencedCode' || block.kind === 'indentedCode';
+  return (
+    block.kind === 'paragraph' ||
+    block.kind === 'fencedCode' ||
+    block.kind === 'indentedCode' ||
+    block.kind === 'htmlBlock'
+  );
 }
 
 function canContain(parent: Builder, child: ChildBuilder['kind']): boolean {
@@ -260,6 +272,10 @@ export class BlockParser {
         return Continuation.NotMatched;
       case 'fencedCode':
         return this.continueFencedCode(block);
+      case 'htmlBlock':
+        return cursor.blank && block.condition > LAST_CONDITION_WITH_END
+          ? Continuation.NotMatched
+          : Continuation.Matched;
       case 'indentedCode':
         if (cursor.indented) {
           cursor.advanceOffset(CODE_INDENT, true);
@@ -318,6 +334,7 @@ export class BlockParser {
       () => this.startBlockQuote(),
       () => this.startAtxHeading(),
       () => this.startFencedCode(),
+      () => this.startHtmlBlock(container),
       () => this.startSetextHeading(container),
       () => this.startThematicBreak(),
       () => this.startListItem(container),
@@ -472,6 +489,33 @@ export class BlockParser {
     return BlockStart.Leaf;
   }
 
+  private startHtmlBlock(container: Builder): BlockStart {
+    const cursor = this.cursor;
+    if (cursor.indented || cursor.charAt(cursor.nextNonspace) !== '<') {
+      return BlockStart.None;
+    }
+    const rest = cursor.restFromNextNonspace();
+    const lazy = !this.allClosed && this.tip.kind === 'paragraph';
+    const interruptsParagraph = container.kind === 'paragraph' || lazy;
+    const condition =
+      HTML_BLOCK_START.findIndex(
+        (start, index) =>
+          start.test(rest) && (index < HTML_BLOCK_START.length - 1 || !interruptsParagraph),
+      ) + 1;
+    if (condition === 0) {
+      return BlockStart.None;
+    }
+    this.closeUnmatchedBlocks();
+    this.addChild<HtmlBlockBuilder>({
+      kind: 'htmlBlock',
+      condition,
+      lines: [],
+      start: cursor.offset,
+      end: cursor.lineEnd,
+    });
+    return BlockStart.Leaf;
+  }
+
   private startIndentedCode(): BlockStart {
     const cursor = this.cursor;
     if (!cursor.indented || this.tip.kind === 'paragraph' || cursor.blank) {
@@ -576,6 +620,12 @@ export class BlockParser {
     this.closeUnmatchedBlocks();
     if (acceptsLines(container)) {
       this.addLine(container);
+      if (
+        container.kind === 'htmlBlock' &&
+        HTML_BLOCK_END[container.condition - 1]?.test(container.lines.at(-1) ?? '') === true
+      ) {
+        this.finalize(container);
+      }
     } else if (cursor.offset < cursor.lineEnd && !cursor.blank) {
       cursor.advanceNextNonspace();
       const paragraph = this.addChild<ParagraphBuilder>({
@@ -607,6 +657,10 @@ export class BlockParser {
         break;
       case 'indentedCode':
         block.lines.push({ text: cursor.restOfLineForCode(), end: cursor.lineEnd });
+        break;
+      case 'htmlBlock':
+        block.lines.push(cursor.restOfLineForCode());
+        block.end = cursor.lineEnd;
         break;
     }
   }
@@ -706,6 +760,8 @@ export class BlockParser {
             .join(''),
           span: spanOf(block),
         };
+      case 'htmlBlock':
+        return { type: 'htmlBlock', value: block.lines.join('\n'), span: spanOf(block) };
       case 'indentedCode':
         return {
           type: 'codeBlock',

@@ -127,13 +127,8 @@ describe('Knowledge Syntax Parser — wiki-link extraction (syntax §3.4)', () =
     expect(links(content)).toEqual([expected(content, '[[b]]', { target: 'b' })]);
   });
 
-  it('currently extracts wiki-like text inside HTML comments and HTML tags, which stay ordinary text (D-018, open)', () => {
-    const content = '<!-- [[InComment]] -->\n\n<div>[[InHtml]]</div>';
-
-    expect(links(content)).toEqual([
-      expected(content, '[[InComment]]', { target: 'InComment' }),
-      expected(content, '[[InHtml]]', { target: 'InHtml' }),
-    ]);
+  it('AC-02.6: ignores wiki-like text inside an HTML comment block and an HTML block (extension x2, D-033)', () => {
+    expect(links('<!-- [[InComment]] -->\n\n<div>[[InHtml]]</div>')).toEqual([]);
   });
 
   it.each([
@@ -257,5 +252,93 @@ describe('Knowledge Syntax Parser — block quotes, callouts, thematic breaks an
 
     expect(links(quotes)).toEqual([expected(quotes, '[[Deep]]', { target: 'Deep' })]);
     expect(links(mixed)).toEqual([expected(mixed, '[[Mixed]]', { target: 'Mixed' })]);
+  });
+});
+
+describe('Knowledge Syntax Parser — HTML blocks and raw inline HTML (extension x2, feedback §14)', () => {
+  it.each([
+    ['an HTML comment', '<!-- [[x]] -->'],
+    ['a <pre> block', '<pre>[[x]]</pre>'],
+    ['a <div> block', '<div>[[y]]</div>'],
+    ['a multi-line comment', '<!--\n[[x]]\n\n[[y]]\n-->'],
+    ['a processing instruction', '<?php [[x]] ?>'],
+    ['a declaration', '<!DOCTYPE [[x]]>'],
+    ['a CDATA section', '<![CDATA[ [[x]] ]]>'],
+    ['a block of a custom tag', '<custom-tag>\n[[x]]'],
+    ['the rest of the line that opens a block', '<!-- c --> [[Same]]'],
+  ])('AC-02.6: ignores a link inside %s, as commonmark.js does', (_name, content) => {
+    expect(referenceWikiLinks(content)).toEqual([]);
+    expect(links(content)).toEqual([]);
+  });
+
+  it.each([
+    ['a comment that closes on its first line', '<!-- [[x]] -->\n[[After]]'],
+    ['a <pre> block', '<pre>\n[[x]]\n</pre>\n[[After]]'],
+    ['a <div> block ended by a blank line', '<div>\n[[x]]\n\n[[After]]'],
+    ['a processing instruction', '<?x\n[[x]]\n?>\n[[After]]'],
+    ['a declaration and a CDATA section', '<!X [[x]]>\n<![CDATA[\n[[x]]\n]]>\n[[After]]'],
+    ['a block of a custom tag', '<custom-tag a="[[x]]">\n\n[[After]]'],
+  ])(
+    'AC-02.2, AC-02.6: extracts the link on the line right after %s, with its exact span',
+    (_name, content) => {
+      expect(referenceWikiLinks(content).map((link) => link.target)).toEqual(['After']);
+      expect(links(content)).toEqual([expected(content, '[[After]]', { target: 'After' })]);
+    },
+  );
+
+  it('AC-02.2, AC-02.6: extracts text between inline tags but not links inside tags, attributes or inline comments', () => {
+    const content =
+      'Text <span>[[In]]</span> <!-- [[Hidden]] --> <a title="[[Attr]]">[[Linked]]</a>';
+
+    expect(referenceWikiLinks(content).map((link) => link.target)).toEqual(['In', 'Linked']);
+    expect(links(content)).toEqual([
+      expected(content, '[[In]]', { target: 'In' }),
+      expected(content, '[[Linked]]', { target: 'Linked' }),
+    ]);
+  });
+
+  it('AC-02.6: lets a custom tag (condition 7) continue a paragraph instead of starting a block', () => {
+    const content = 'Text\n<custom>\n[[Kept]]';
+
+    expect(referenceWikiLinks(content).map((link) => link.target)).toEqual(['Kept']);
+    expect(links(content)).toEqual([expected(content, '[[Kept]]', { target: 'Kept' })]);
+  });
+
+  it('AC-02.6: hides links in HTML blocks inside block quotes, callouts and list items, and finds the links after them', () => {
+    const content = [
+      '> <!--',
+      '> [[x]]',
+      '> -->',
+      '> [[Quote]]',
+      '',
+      '> [!note]',
+      '> <pre>',
+      '> [[x]]',
+      '> </pre>',
+      '> [[Callout]]',
+      '',
+      '- <div>',
+      '  [[x]]',
+      '',
+      '  [[Item]]',
+      '',
+      '> <!-- unclosed',
+      '> [[x]]',
+      '',
+      '[[After]]',
+    ].join('\n');
+
+    expect(referenceWikiLinks(content).map((link) => link.target)).toEqual([
+      'Quote',
+      'Callout',
+      'Item',
+      'After',
+    ]);
+    expect(links(content)).toEqual([
+      expected(content, '[[Quote]]', { target: 'Quote' }),
+      expected(content, '[[Callout]]', { target: 'Callout' }),
+      expected(content, '[[Item]]', { target: 'Item' }),
+      expected(content, '[[After]]', { target: 'After' }),
+    ]);
   });
 });

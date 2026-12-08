@@ -85,6 +85,7 @@ class WikiLinkCollector {
           }
           break;
         case 'codeBlock':
+        case 'htmlBlock':
         case 'thematicBreak':
           break;
         default:
@@ -116,6 +117,7 @@ class WikiLinkCollector {
           break;
         case 'softBreak':
         case 'inlineCode':
+        case 'htmlInline':
           this.collectFromRun(run);
           run = [];
           break;

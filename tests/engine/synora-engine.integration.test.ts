@@ -467,6 +467,36 @@ describe('SynoraEngine.build() — negative scenarios (AC-01.4, syntax §3.4)', 
     expect(engine.getIncoming('Code.md')).toEqual([]);
   });
 
+  it('AC-02.6, AC-03.2: links in HTML blocks, comments and tag attributes create no edge; links after a block and between inline tags do', async () => {
+    const folder = await directoryWith({
+      'A.md': '',
+      'B.md': '',
+      'C.md': '',
+      'Hidden.md': '',
+      'Index.md': [
+        '<!-- [[Hidden]] -->',
+        '[[A]]',
+        '',
+        '<div>',
+        '[[Hidden]]',
+        '</div>',
+        '',
+        '> <pre>',
+        '> [[Hidden]]',
+        '> </pre>',
+        '> [[B]]',
+        '',
+        'Text <span title="[[Hidden]]">[[C]]</span> <!-- [[Hidden]] -->',
+      ].join('\n'),
+    });
+
+    await engine.build(folder);
+
+    expect(engine.getLinks().map((link) => link.text)).toEqual(['[[A]]', '[[B]]', '[[C]]']);
+    expect(engine.getOutgoing('Index.md')).toEqual(['A.md', 'B.md', 'C.md']);
+    expect(engine.getIncoming('Hidden.md')).toEqual([]);
+  });
+
   async function expectRejectedRebuild(path: string, reason: string): Promise<void> {
     const before = snapshot(engine);
 

@@ -32,7 +32,7 @@ export interface GeneratedLink {
   target: string;
   heading: string | null;
   label: string | null;
-  kind: 'paragraph' | 'item' | 'heading' | 'quote' | 'callout' | 'setext';
+  kind: 'paragraph' | 'item' | 'heading' | 'quote' | 'callout' | 'setext' | 'html';
   before: string;
 }
 
@@ -40,7 +40,7 @@ export const generatedLink: fc.Arbitrary<GeneratedLink> = fc.record({
   target: name,
   heading: fc.option(name, { nil: null }),
   label: fc.option(name, { nil: null }),
-  kind: fc.constantFrom('paragraph', 'item', 'heading', 'quote', 'callout', 'setext'),
+  kind: fc.constantFrom('paragraph', 'item', 'heading', 'quote', 'callout', 'setext', 'html'),
   before: fc.array(nameCharacter, { maxLength: 4, size: 'max' }).map((chars) => chars.join('')),
 });
 
@@ -62,6 +62,9 @@ export function renderLink(link: GeneratedLink): string {
   if (link.kind === 'quote') return `> > see ${link.before}${rawOf(link)} end`;
   if (link.kind === 'callout') return `> [!note]- see ${link.before}${rawOf(link)} end\n> body`;
   if (link.kind === 'setext') return `Title ${link.before}${rawOf(link)} end\n---`;
+  if (link.kind === 'html') {
+    return `<!-- [[hidden]] -->\nNext <span title="[[x]]">${link.before}${rawOf(link)}</span> end`;
+  }
   return `Text ${link.before}${rawOf(link)} here.`;
 }
 
@@ -87,6 +90,12 @@ const wikiToken = fc.constantFrom(
   'T\n\n***\n    [[k]]',
   'T\n---\n    [[s]]',
   'T [[s]]\n===',
+  '<!-- [[h]] -->',
+  '<div>[[d]]</div>',
+  '<pre>\n[[p]]\n</pre>\n[[after]]',
+  'a <span>[[s]]</span> <!-- [[c]] -->',
+  '<a title="[[t]]">',
+  '> <!--\n> [[q]]\n> -->',
 );
 
 export const wikiMarkdown = fc
@@ -180,6 +189,10 @@ const shortBlock = fc
       'quoted indented code',
       'break then indented',
       'setext then indented',
+      'html comment',
+      'html block then link',
+      'inline html',
+      'quoted html',
     ),
     robustTarget,
     lineEnding,
@@ -218,6 +231,18 @@ const shortBlock = fc
         return block(`End.${ending}${ending}***${ending}    [[${target}]]`, []);
       case 'setext then indented':
         return block(`Title [[${target}]]${ending}---${ending}    [[${target}]]`, [target]);
+      case 'html comment':
+        return block(['<!--', `[[${target}]]`, '-->'].join(ending), []);
+      case 'html block then link':
+        return block(['<pre>', `[[${target}]]`, '</pre>', `After [[${target}]]`].join(ending), [
+          target,
+        ]);
+      case 'inline html':
+        return block(`Text <span>[[${target}]]</span> <!-- [[${target}]] -->`, [target]);
+      case 'quoted html':
+        return block(['> <div>', `> [[${target}]]`, '>', `> after [[${target}]]`].join(ending), [
+          target,
+        ]);
       default:
         return block(`Text [[${target}]] and more.`, [target]);
     }

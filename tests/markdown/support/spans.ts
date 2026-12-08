@@ -30,6 +30,9 @@ export function expectWellFormedSpans(source: string, node: Node, parent: Source
     case 'link':
       expect(slice.startsWith('[') && slice.endsWith(')')).toBe(true);
       break;
+    case 'htmlInline':
+      expect(slice.startsWith('<') && slice.endsWith('>')).toBe(true);
+      break;
   }
   let previousEnd = start;
   for (const child of childrenOf(node)) {
