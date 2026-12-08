@@ -11,6 +11,7 @@ import {
 } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { UnknownNoteError } from '../graph/errors.js';
+import type { PageRankOptions, PageRankResult } from '../graph/page-rank.js';
 import { parseNote } from '../knowledge/knowledge-parser.js';
 import type { Diagnostic, KnowledgeNote } from '../knowledge/types.js';
 import { RenameError } from '../rename/errors.js';
@@ -371,6 +372,10 @@ export class SynoraEngine implements SynoraApi {
 
   iterateElementaryCycles(): Generator<NoteId[], void, undefined> {
     return this.state.analysis.iterateElementaryCycles();
+  }
+
+  getPageRank(options?: PageRankOptions): PageRankResult {
+    return this.state.analysis.getPageRank(options);
   }
 
   getDiagnostics(): NoteDiagnostic[] {

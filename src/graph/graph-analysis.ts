@@ -1,5 +1,6 @@
 import type { NoteId } from '../types/index.js';
 import { elementaryCycles, stronglyConnectedComponents } from './cycle-analysis.js';
+import { type PageRankOptions, type PageRankResult, pageRank } from './page-rank.js';
 import { UnknownNoteError } from './errors.js';
 import type { GraphModel } from './graph-model.js';
 
@@ -96,6 +97,10 @@ export class GraphAnalysis {
 
   iterateElementaryCycles(): Generator<NoteId[], void, undefined> {
     return elementaryCycles(this.adjacency());
+  }
+
+  getPageRank(options?: PageRankOptions): PageRankResult {
+    return pageRank(this.adjacency(), options);
   }
 
   private adjacency(): Map<NoteId, NoteId[]> {

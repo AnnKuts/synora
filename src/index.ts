@@ -9,4 +9,10 @@ export {
 export { RenameError, type RenameErrorReason } from './rename/errors.js';
 export type { RewrittenLink } from './rename/note-rename.js';
 export { UnknownNoteError } from './graph/errors.js';
+export {
+  PAGE_RANK_DEFAULTS,
+  type NoteRank,
+  type PageRankOptions,
+  type PageRankResult,
+} from './graph/page-rank.js';
 export { ScanError, type ScanErrorReason } from './scanner/markdown-scanner.js';
