@@ -280,6 +280,21 @@ describe('SynoraEngine.renameNote() — a link that cannot address the new path'
 
 const runsAsRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 
+describe('SynoraEngine.renameNote() — permission bits', () => {
+  it('keeps the permission bits of the renamed note: 0600 stays 0600', async () => {
+    const { root, engine } = await built({ 'A.md': 'Private [[A]]\n', 'Link.md': '[[A]]\n' });
+    await chmod(join(root, 'A.md'), 0o600);
+
+    await engine.renameNote('A.md', 'B.md');
+
+    expect((await stat(join(root, 'B.md'))).mode & 0o7777).toBe(0o600);
+    expect(textOf(await filesOf(root))).toEqual({
+      'B.md': 'Private [[B]]\n',
+      'Link.md': '[[B]]\n',
+    });
+  });
+});
+
 describe('SynoraEngine.renameNote() — a failed write is rolled back', () => {
   async function expectRolledBack(
     files: Record<string, string>,

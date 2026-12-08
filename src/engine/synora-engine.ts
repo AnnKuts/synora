@@ -107,12 +107,13 @@ class RenameJournal {
     }
   }
 
-  async createFile(relativePath: string, content: string): Promise<void> {
+  async createFile(relativePath: string, content: string, mode: number): Promise<void> {
     const path = join(this.root, relativePath);
-    const handle = await open(path, 'wx');
+    const handle = await open(path, 'wx', mode);
     this.undo.push({ path: relativePath, run: () => unlink(path) });
     try {
       await handle.writeFile(content);
+      await handle.chmod(mode);
     } finally {
       await handle.close();
     }
@@ -289,7 +290,7 @@ export class SynoraEngine implements SynoraApi {
     let failedPath: string = to;
     try {
       await journal.createFolders(dirname(to));
-      await journal.createFile(to, renamed.byteOrderMark + (moved?.content ?? ''));
+      await journal.createFile(to, renamed.byteOrderMark + (moved?.content ?? ''), renamed.mode);
       for (const file of changed) {
         const original = originals.get(file.relativePath) as OriginalFile;
         failedPath = file.relativePath;
