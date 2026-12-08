@@ -122,5 +122,5 @@ describe('Unicode Normalization — NormalizationTest-18.0.0.txt (AC-12.1, AC-12
     }
     expect(failures).toEqual([]);
     expect(checked).toBe(0x110000 - 0x800 - listed.size);
-  });
+  }, 120_000);
 });

@@ -1,6 +1,7 @@
 import { chmod, mkdir, mkdtemp, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isMainThread } from 'node:worker_threads';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type FileChanges,
@@ -251,31 +252,34 @@ async function rebuilt(): Promise<ReturnType<typeof comparable>> {
 }
 
 describe('SynoraEngine.update() — same notes root and file selection as build()', () => {
-  it('keeps reading the vault that build() resolved, even after the working directory changes', async () => {
-    const parent = await mkdtemp(join(tmpdir(), 'synora-cwd-'));
-    const original = process.cwd();
-    try {
-      for (const [folder, target] of [
-        ['first', 'First'],
-        ['second', 'Second'],
-      ] as const) {
-        await mkdir(join(parent, folder, 'vault'), { recursive: true });
-        await writeFile(join(parent, folder, 'vault', 'A.md'), `[[${target}]]\n`);
+  it.skipIf(!isMainThread)(
+    'keeps reading the vault that build() resolved, even after the working directory changes',
+    async () => {
+      const parent = await mkdtemp(join(tmpdir(), 'synora-cwd-'));
+      const original = process.cwd();
+      try {
+        for (const [folder, target] of [
+          ['first', 'First'],
+          ['second', 'Second'],
+        ] as const) {
+          await mkdir(join(parent, folder, 'vault'), { recursive: true });
+          await writeFile(join(parent, folder, 'vault', 'A.md'), `[[${target}]]\n`);
+        }
+        const relative = new SynoraEngine();
+        process.chdir(join(parent, 'first'));
+        await relative.build('vault');
+        await writeFile(join(parent, 'first', 'vault', 'A.md'), '[[First changed]]\n');
+        process.chdir(join(parent, 'second'));
+
+        await relative.update(changes({ modified: ['A.md'] }));
+
+        expect(relative.getLinks().map((link) => link.text)).toEqual(['[[First changed]]']);
+      } finally {
+        process.chdir(original);
+        await rm(parent, { recursive: true, force: true });
       }
-      const relative = new SynoraEngine();
-      process.chdir(join(parent, 'first'));
-      await relative.build('vault');
-      await writeFile(join(parent, 'first', 'vault', 'A.md'), '[[First changed]]\n');
-      process.chdir(join(parent, 'second'));
-
-      await relative.update(changes({ modified: ['A.md'] }));
-
-      expect(relative.getLinks().map((link) => link.text)).toEqual(['[[First changed]]']);
-    } finally {
-      process.chdir(original);
-      await rm(parent, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 
   it('keeps the previous root when a later build() fails', async () => {
     await expect(engine.build(join(root, 'missing'))).rejects.toBeInstanceOf(ScanError);
