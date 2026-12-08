@@ -1,5 +1,15 @@
-import { lstat, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import {
+  chmod,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  rmdir,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
+import { dirname, join, relative, resolve } from 'node:path';
 import { UnknownNoteError } from '../graph/errors.js';
 import { parseNote } from '../knowledge/knowledge-parser.js';
 import type { Diagnostic, KnowledgeNote } from '../knowledge/types.js';
@@ -46,13 +56,17 @@ const BYTE_ORDER_MARK = '\uFEFF';
 interface OriginalFile {
   file: ScannedFile;
   byteOrderMark: string;
+  bytes: Buffer;
+  mode: number;
 }
 
 async function readOriginal(root: string, relativePath: NoteId): Promise<OriginalFile> {
   const path = join(root, relativePath);
   let bytes: Buffer;
+  let mode: number;
   try {
     bytes = await readFile(path);
+    mode = (await stat(path)).mode & 0o7777;
   } catch (error) {
     throw new ScanError(path, 'unreadable', error);
   }
@@ -68,7 +82,78 @@ async function readOriginal(root: string, relativePath: NoteId): Promise<Origina
       content: text.slice(byteOrderMark.length),
     },
     byteOrderMark,
+    bytes,
+    mode,
   };
+}
+
+class RenameJournal {
+  private readonly undo: Array<{ path: string; run: () => Promise<void> }> = [];
+
+  constructor(private readonly root: string) {}
+
+  async createFolders(relativeFolder: string): Promise<void> {
+    const folder = join(this.root, relativeFolder);
+    const first = await mkdir(folder, { recursive: true });
+    if (first === undefined) {
+      return;
+    }
+    const created: string[] = [];
+    for (let current = folder; current.length >= first.length; current = dirname(current)) {
+      created.unshift(current);
+    }
+    for (const path of created) {
+      this.undo.push({ path: relative(this.root, path), run: () => rmdir(path) });
+    }
+  }
+
+  async createFile(relativePath: string, content: string): Promise<void> {
+    const path = join(this.root, relativePath);
+    const handle = await open(path, 'wx');
+    this.undo.push({ path: relativePath, run: () => unlink(path) });
+    try {
+      await handle.writeFile(content);
+    } finally {
+      await handle.close();
+    }
+  }
+
+  async rewriteFile(original: OriginalFile, content: string): Promise<void> {
+    const path = join(this.root, original.file.relativePath);
+    this.undo.push({
+      path: original.file.relativePath,
+      run: async () => {
+        if (!(await readFile(path)).equals(original.bytes)) {
+          await writeFile(path, original.bytes);
+        }
+      },
+    });
+    await writeFile(path, content);
+  }
+
+  async deleteFile(original: OriginalFile): Promise<void> {
+    const path = join(this.root, original.file.relativePath);
+    await unlink(path);
+    this.undo.push({
+      path: original.file.relativePath,
+      run: async () => {
+        await writeFile(path, original.bytes, { flag: 'wx', mode: original.mode });
+        await chmod(path, original.mode);
+      },
+    });
+  }
+
+  async rollback(): Promise<string[]> {
+    const failures: string[] = [];
+    for (const step of this.undo.reverse()) {
+      try {
+        await step.run();
+      } catch (error) {
+        failures.push(`${step.path}: ${(error as Error).message}`);
+      }
+    }
+    return failures;
+  }
 }
 
 async function checkDestination(root: string, to: NoteId): Promise<void> {
@@ -198,26 +283,33 @@ export class SynoraEngine implements SynoraApi {
       to,
       parse: this.parse,
     }).plan();
-    const marks = new Map(
-      [renamed, ...sources].map((original) => [original.file.relativePath, original.byteOrderMark]),
-    );
+    const originals = new Map(sources.map((source) => [source.file.relativePath, source]));
     const [moved, ...changed] = plan.files;
-    await mkdir(dirname(join(root, to)), { recursive: true });
-    await writeFile(join(root, to), renamed.byteOrderMark + (moved?.content ?? ''), {
-      flag: 'wx',
-    });
-    for (const file of changed) {
-      await writeFile(
-        join(root, file.relativePath),
-        (marks.get(file.relativePath) ?? '') + file.content,
-      );
+    const journal = new RenameJournal(root);
+    let failedPath: string = to;
+    try {
+      await journal.createFolders(dirname(to));
+      await journal.createFile(to, renamed.byteOrderMark + (moved?.content ?? ''));
+      for (const file of changed) {
+        const original = originals.get(file.relativePath) as OriginalFile;
+        failedPath = file.relativePath;
+        await journal.rewriteFile(original, original.byteOrderMark + file.content);
+      }
+      failedPath = from;
+      await journal.deleteFile(renamed);
+      failedPath = to;
+      await this.update({
+        added: [to],
+        modified: changed.map((file) => file.relativePath),
+        deleted: [from],
+      });
+    } catch (error) {
+      const failures = await journal.rollback();
+      if (failures.length > 0) {
+        throw new RenameError('rollback-failed', failures, { cause: error });
+      }
+      throw new RenameError('write-failed', [failedPath], { cause: error });
     }
-    await unlink(join(root, from));
-    await this.update({
-      added: [to],
-      modified: changed.map((file) => file.relativePath),
-      deleted: [from],
-    });
     return { from, to, rewritten: plan.rewritten };
   }
 

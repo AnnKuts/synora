@@ -40,7 +40,6 @@ function bySource(resolutions: readonly LinkResolution[]): Map<NoteId, LinkResol
   return grouped;
 }
 
-// End of the target inside a link's raw text: the first unescaped "#", "|" or "]" after "[[".
 function targetEnd(raw: string): number {
   let index = 2;
   while (index < raw.length) {
@@ -139,8 +138,6 @@ export class NoteRename {
     return content;
   }
 
-  // Keep the written target if it now resolves to the new path; otherwise the new file name for a
-  // bare name, then the new path. The first option that resolves to exactly the renamed note wins.
   private chooseTarget(provisional: LinkResolver, occurrence: WikiLinkOccurrence): string | null {
     const to = this.request.to;
     const path = to.replace(MARKDOWN_EXTENSION, '');

@@ -7,14 +7,19 @@ export type RenameErrorReason =
   | 'not-utf8'
   | 'unaddressable'
   | 'unrepresentable'
-  | 'meaning-changed';
+  | 'meaning-changed'
+  | 'write-failed'
+  | 'rollback-failed';
 
 export class RenameError extends Error {
   readonly reason: RenameErrorReason;
   readonly details: readonly string[];
 
-  constructor(reason: RenameErrorReason, details: readonly string[]) {
-    super(`Cannot rename: ${reason}${details.length > 0 ? ` (${details.join('; ')})` : ''}`);
+  constructor(reason: RenameErrorReason, details: readonly string[], options?: ErrorOptions) {
+    super(
+      `Cannot rename: ${reason}${details.length > 0 ? ` (${details.join('; ')})` : ''}`,
+      options,
+    );
     this.name = 'RenameError';
     this.reason = reason;
     this.details = details;

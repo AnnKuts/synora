@@ -52,7 +52,6 @@ export interface BlockQuoteNode {
   children: BlockNode[];
 }
 
-/** A block quote whose first line starts with `[!type]`; the marker stays in the first paragraph. */
 export interface CalloutNode {
   type: 'callout';
   calloutType: string;
@@ -112,7 +111,6 @@ export interface EscapeNode {
   span: SourceSpan;
 }
 
-/** Raw inline HTML: a tag, comment, processing instruction, declaration or CDATA section. */
 export interface HtmlInlineNode {
   type: 'htmlInline';
   value: string;
