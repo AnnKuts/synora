@@ -49,6 +49,10 @@ function linkParts(inner: readonly RunCharacter[]): LinkParts | null {
   };
 }
 
+function unreachable(node: never): never {
+  throw new Error(`Unhandled Markdown node: ${JSON.stringify(node)}`);
+}
+
 function isPair(characters: readonly RunCharacter[], index: number, char: string): boolean {
   const first = characters[index];
   const second = characters[index + 1];
@@ -65,7 +69,8 @@ class WikiLinkCollector {
   ) {}
 
   visitBlocks(blocks: readonly BlockNode[]): void {
-    for (const block of blocks) {
+    const pending = [...blocks].reverse();
+    for (let block = pending.pop(); block !== undefined; block = pending.pop()) {
       switch (block.type) {
         case 'paragraph':
         case 'heading':
@@ -73,10 +78,18 @@ class WikiLinkCollector {
           break;
         case 'list':
         case 'listItem':
-          this.visitBlocks(block.children);
+        case 'blockQuote':
+        case 'callout':
+          for (const child of [...block.children].reverse()) {
+            pending.push(child);
+          }
           break;
         case 'codeBlock':
+        case 'htmlBlock':
+        case 'thematicBreak':
           break;
+        default:
+          unreachable(block);
       }
     }
   }
@@ -84,24 +97,32 @@ class WikiLinkCollector {
   private visitInlines(nodes: readonly InlineNode[]): void {
     let run: RunCharacter[] = [];
     for (const node of nodes) {
-      if (node.type === 'text') {
-        for (let index = 0; index < node.value.length; index++) {
-          run.push({
-            char: node.value[index] as string,
-            offset: node.span.start + index,
-            escaped: false,
-          });
-        }
-        continue;
-      }
-      if (node.type === 'escape') {
-        run.push({ char: node.value, offset: node.span.start + 1, escaped: true });
-        continue;
-      }
-      this.collectFromRun(run);
-      run = [];
-      if (node.type === 'link') {
-        this.visitInlines(node.children);
+      switch (node.type) {
+        case 'text':
+          for (let index = 0; index < node.value.length; index++) {
+            run.push({
+              char: node.value[index] as string,
+              offset: node.span.start + index,
+              escaped: false,
+            });
+          }
+          break;
+        case 'escape':
+          run.push({ char: node.value, offset: node.span.start + 1, escaped: true });
+          break;
+        case 'link':
+          this.collectFromRun(run);
+          run = [];
+          this.visitInlines(node.children);
+          break;
+        case 'softBreak':
+        case 'inlineCode':
+        case 'htmlInline':
+          this.collectFromRun(run);
+          run = [];
+          break;
+        default:
+          unreachable(node);
       }
     }
     this.collectFromRun(run);

@@ -16,8 +16,8 @@ import {
   UNREACHABLE,
   weakPartition,
 } from './support/oracles.js';
+import { runs } from '../support/property.js';
 
-const RUNS = { numRuns: 300 };
 const POOL = ['a', 'b', 'c', 'd', 'a,b', '"q"'] as const;
 
 type Operation =
@@ -102,7 +102,7 @@ function applyToModel(
 describe('GraphModel — model-based property test against a reference multiset of links', () => {
   it('AC-03.4, AC-03.6, AC-03.7, AC-06.1 … AC-06.4: every operation sequence keeps notes, edges, support counts, adjacency and degrees consistent', () => {
     fc.assert(
-      fc.property(fc.array(operation, { maxLength: 40 }), (operations) => {
+      fc.property(fc.array(operation, { maxLength: 40, size: 'max' }), (operations) => {
         const graph = new GraphModel<null>();
         const reference = new ReferenceGraph();
         for (const op of operations) {
@@ -131,7 +131,7 @@ describe('GraphModel — model-based property test against a reference multiset 
           }
         }
       }),
-      RUNS,
+      runs(20261210, 300),
     );
   });
 });
@@ -159,7 +159,7 @@ describe('GraphAnalysis — properties against independent oracles on arbitrary 
           expect(followsEdges(path as string[], input.edges)).toBe(true);
         },
       ),
-      RUNS,
+      runs(20261211, 300),
     );
   });
 
@@ -172,7 +172,7 @@ describe('GraphAnalysis — properties against independent oracles on arbitrary 
           expect(isClosedSimpleCycle(cycle, input.edges)).toBe(true);
         }
       }),
-      RUNS,
+      runs(20261212, 300),
     );
   });
 
@@ -184,7 +184,7 @@ describe('GraphAnalysis — properties against independent oracles on arbitrary 
         expect(components.every((component) => component.length > 0)).toBe(true);
         expect(canonicalPartition(components)).toEqual(canonicalPartition(weakPartition(input)));
       }),
-      RUNS,
+      runs(20261213, 300),
     );
   });
 
@@ -195,7 +195,7 @@ describe('GraphAnalysis — properties against independent oracles on arbitrary 
         expect(new Set(isolated)).toEqual(new Set(isolatedNotes(input)));
         expect(isolated).toHaveLength(new Set(isolated).size);
       }),
-      RUNS,
+      runs(20261214, 300),
     );
   });
 });

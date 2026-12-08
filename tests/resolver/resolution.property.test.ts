@@ -8,6 +8,7 @@ import {
   type LookupTier,
 } from '../../src/resolver/link-resolver.js';
 import { sortedEdgeKeys } from '../graph/support/oracles.js';
+import { runs } from '../support/property.js';
 import { ambiguous, note, resolved, unresolved } from './fixtures.js';
 
 const SEED = 20261111;
@@ -102,7 +103,7 @@ describe('Link Resolver and Graph Builder — properties (fast-check, seed 20261
       fc.property(vault, (notes) => {
         expect(new LinkResolver(notes).resolveAll()).toEqual(referenceResolveAll(notes));
       }),
-      { seed: SEED, numRuns: 500 },
+      runs(SEED, 500),
     );
   });
 
@@ -118,7 +119,7 @@ describe('Link Resolver and Graph Builder — properties (fast-check, seed 20261
         expect(new Set(permutedGraph.getNoteIds())).toEqual(new Set(graph.getNoteIds()));
         expect(sortedEdgeKeys(permutedGraph.getEdges())).toEqual(sortedEdgeKeys(graph.getEdges()));
       }),
-      { seed: SEED, numRuns: 300 },
+      runs(SEED, 300),
     );
   });
 
@@ -151,7 +152,7 @@ describe('Link Resolver and Graph Builder — properties (fast-check, seed 20261
           expect(repeatedGraph.getDegree(id)).toEqual(graph.getDegree(id));
         }
       }),
-      { seed: SEED, numRuns: 300 },
+      runs(SEED, 300),
     );
   });
 });

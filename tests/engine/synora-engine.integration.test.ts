@@ -1,14 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  type LinkInfo,
-  ScanError,
-  SynoraEngine,
-  UnknownNoteError,
-  UnsupportedOperationError,
-} from '../../src/index.js';
+import { type LinkInfo, ScanError, SynoraEngine, UnknownNoteError } from '../../src/index.js';
 import {
   canonicalPartition,
   type Edge,
@@ -280,6 +274,25 @@ describe('SynoraEngine build lifecycle', () => {
     expect(fresh.findCycle()).toBeNull();
   });
 
+  it('AC-02.6, AC-03.1: builds the graph when one note nests a list 3,000 levels deep', async () => {
+    const deep = `${'- '.repeat(3000)}see [[Target]]\n`;
+    const folder = await directoryWith({ 'Deep.md': deep, 'Target.md': 'Back to [[Deep]].\n' });
+
+    await engine.build(folder);
+
+    expect(engine.getNotes().map((note) => note.id)).toEqual(['Deep.md', 'Target.md']);
+    expect(engine.getLinks()).toEqual([
+      { status: 'resolved', text: '[[Target]]', source: 'Deep.md', target: 'Target.md' },
+      { status: 'resolved', text: '[[Deep]]', source: 'Target.md', target: 'Deep.md' },
+    ]);
+    expect(sortedEdgeKeys(engine.getEdges())).toEqual(
+      sortedEdgeKeys([
+        { from: 'Deep.md', to: 'Target.md' },
+        { from: 'Target.md', to: 'Deep.md' },
+      ]),
+    );
+  });
+
   it('AC-01.4: builds an empty graph from an empty directory', async () => {
     const empty = await directoryWith({});
 
@@ -330,17 +343,197 @@ describe('SynoraEngine build lifecycle', () => {
 
     expect(snapshot(engine)).toEqual(before);
   });
+});
 
-  it('US-11 deferred: update() rejects with UnsupportedOperationError and leaves the graph unchanged', async () => {
+describe('SynoraEngine — Unicode names (syntax §3.5)', () => {
+  const composed = 'Caf\u00E9';
+  const decomposed = 'Cafe\u0301';
+
+  it('AC-04.5, AC-12.3 … AC-12.6: resolves canonically equivalent names on real files and keeps the originals', async () => {
+    const folder = await directoryWith({
+      [`${composed}.md`]: '# Café\n',
+      'Index.md': `[[${decomposed}]] [[cafe\u0301]] [[R\u00E9]]\n`,
+      'a/R\u00E9.md': '',
+      'b/Re\u0301.md': '',
+    });
+
+    await engine.build(folder);
+
+    expect(engine.getNotes().map((note) => [note.id, note.title])).toEqual([
+      ['Caf\u00E9.md', composed],
+      ['Index.md', 'Index'],
+      ['a/R\u00E9.md', 'R\u00E9'],
+      ['b/Re\u0301.md', 'Re\u0301'],
+    ]);
+    expect(engine.getLinks()).toEqual([
+      {
+        status: 'resolved',
+        text: `[[${decomposed}]]`,
+        source: 'Index.md',
+        target: `${composed}.md`,
+      },
+      { status: 'unresolved', text: '[[cafe\u0301]]', source: 'Index.md' },
+      {
+        status: 'ambiguous',
+        text: '[[R\u00E9]]',
+        source: 'Index.md',
+        candidates: ['a/R\u00E9.md', 'b/Re\u0301.md'],
+      },
+    ]);
+    expect(engine.getEdges()).toEqual([{ from: 'Index.md', to: `${composed}.md` }]);
+  });
+});
+
+const runsAsRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+
+describe('SynoraEngine.build() — negative scenarios (AC-01.4, syntax §3.4)', () => {
+  it('resolves by name when only the label or the heading contains "/"', async () => {
+    const folder = await directoryWith({
+      'CS/Algorithms.md': '',
+      'Index.md': '[[Algorithms|either/or]] [[Algorithms#A/B]]\n',
+    });
+
+    await engine.build(folder);
+
+    expect(engine.getLinks()).toEqual([
+      {
+        status: 'resolved',
+        text: '[[Algorithms|either/or]]',
+        source: 'Index.md',
+        target: 'CS/Algorithms.md',
+      },
+      {
+        status: 'resolved',
+        text: '[[Algorithms#A/B]]',
+        source: 'Index.md',
+        target: 'CS/Algorithms.md',
+      },
+    ]);
+  });
+
+  it('applies the documented "/" rule to targets, titles, aliases, labels and headings on real files', async () => {
+    const folder = await directoryWith({
+      'docs/Net.md': '---\ntitle: TCP/IP\naliases: [either/or, Protocols]\n---\n',
+      'Index.md':
+        '[[docs/Net]] [[TCP/IP]] [[either/or]] [[x/Net]] [[Net|a/b]] [[Net#x/y]] [[Protocols]]\n',
+    });
+
+    await engine.build(folder);
+
+    expect(
+      engine
+        .getLinks()
+        .map((link) => [link.text, link.status, link.status === 'resolved' ? link.target : null]),
+    ).toEqual([
+      ['[[docs/Net]]', 'resolved', 'docs/Net.md'],
+      ['[[TCP/IP]]', 'unresolved', null],
+      ['[[either/or]]', 'unresolved', null],
+      ['[[x/Net]]', 'unresolved', null],
+      ['[[Net|a/b]]', 'resolved', 'docs/Net.md'],
+      ['[[Net#x/y]]', 'resolved', 'docs/Net.md'],
+      ['[[Protocols]]', 'resolved', 'docs/Net.md'],
+    ]);
+  });
+
+  it('AC-02.6, AC-03.2: links in quote and callout text become edges; links in code inside quotes, after a thematic break or after a setext heading do not', async () => {
+    const folder = await directoryWith({
+      'A.md': '',
+      'B.md': '',
+      'C.md': '',
+      'Code.md': '',
+      'Index.md': [
+        '> Quote [[A]]',
+        '',
+        '> [!note] Callout [[B]]',
+        '> ~~~',
+        '> [[Code]]',
+        '> ~~~',
+        '',
+        'Setext [[C]]',
+        '---',
+        '    [[Code]]',
+        '',
+        '***',
+        '    [[Code]]',
+        '',
+        '>     [[Code]]',
+      ].join('\n'),
+    });
+
+    await engine.build(folder);
+
+    expect(engine.getLinks().map((link) => link.text)).toEqual(['[[A]]', '[[B]]', '[[C]]']);
+    expect(engine.getOutgoing('Index.md')).toEqual(['A.md', 'B.md', 'C.md']);
+    expect(engine.getIncoming('Code.md')).toEqual([]);
+  });
+
+  it('AC-02.6, AC-03.2: links in HTML blocks, comments and tag attributes create no edge; links after a block and between inline tags do', async () => {
+    const folder = await directoryWith({
+      'A.md': '',
+      'B.md': '',
+      'C.md': '',
+      'Hidden.md': '',
+      'Index.md': [
+        '<!-- [[Hidden]] -->',
+        '[[A]]',
+        '',
+        '<div>',
+        '[[Hidden]]',
+        '</div>',
+        '',
+        '> <pre>',
+        '> [[Hidden]]',
+        '> </pre>',
+        '> [[B]]',
+        '',
+        'Text <span title="[[Hidden]]">[[C]]</span> <!-- [[Hidden]] -->',
+      ].join('\n'),
+    });
+
+    await engine.build(folder);
+
+    expect(engine.getLinks().map((link) => link.text)).toEqual(['[[A]]', '[[B]]', '[[C]]']);
+    expect(engine.getOutgoing('Index.md')).toEqual(['A.md', 'B.md', 'C.md']);
+    expect(engine.getIncoming('Hidden.md')).toEqual([]);
+  });
+
+  async function expectRejectedRebuild(path: string, reason: string): Promise<void> {
     const before = snapshot(engine);
 
-    const result = engine.update({ added: ['New.md'], modified: [], deleted: ['Index.md'] });
+    const result = engine.build(path);
 
-    await expect(result).rejects.toBeInstanceOf(UnsupportedOperationError);
-    await expect(engine.update({ added: [], modified: [], deleted: [] })).rejects.toMatchObject({
-      name: 'UnsupportedOperationError',
-      operation: 'update',
-    });
+    await expect(result).rejects.toBeInstanceOf(ScanError);
+    await expect(result).rejects.toMatchObject({ reason });
     expect(snapshot(engine)).toEqual(before);
+  }
+
+  it('AC-01.4: rejects a file instead of a folder with not-a-directory and keeps the previous graph', async () => {
+    const folder = await directoryWith({ 'note.md': 'Text.\n' });
+
+    await expectRejectedRebuild(join(folder, 'note.md'), 'not-a-directory');
   });
+
+  it.skipIf(runsAsRoot)(
+    'AC-01.4: rejects an unreadable folder, an unreadable nested folder and an unreadable file and keeps the previous graph',
+    async () => {
+      const folder = await directoryWith({
+        'Top.md': '',
+        'nested/Inner.md': '',
+        'file/Locked.md': '',
+      });
+      const cases: Array<[string, string]> = [
+        [folder, folder],
+        [join(folder, 'nested'), folder],
+        [join(folder, 'file', 'Locked.md'), folder],
+      ];
+      for (const [locked, root] of cases) {
+        await chmod(locked, 0o000);
+        try {
+          await expectRejectedRebuild(root, 'unreadable');
+        } finally {
+          await chmod(locked, locked.endsWith('.md') ? 0o644 : 0o755);
+        }
+      }
+    },
+  );
 });

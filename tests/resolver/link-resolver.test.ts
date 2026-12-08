@@ -129,6 +129,23 @@ describe('Link Resolver — name tiers: file name > title > aliases (syntax §3.
   });
 });
 
+describe('Link Resolver — "/" only in the label or the heading (syntax §3.4)', () => {
+  it('resolves by name when only the label or the heading contains "/"', () => {
+    const index = note('Index.md', {
+      links: [
+        { target: 'Algorithms', label: 'either/or' },
+        { target: 'Algorithms', heading: 'A/B' },
+        { target: 'Algorithms', heading: 'x/y', label: 'p/q' },
+      ],
+    });
+    const resolver = new LinkResolver([index, note('CS/Algorithms.md')]);
+
+    expect(index.wikiLinks.map((occurrence) => resolver.resolve(occurrence))).toEqual(
+      index.wikiLinks.map((occurrence) => resolved(occurrence, 'CS/Algorithms.md', 'fileName')),
+    );
+  });
+});
+
 describe('Link Resolver — ambiguity (AC-04.4, AC-05.3)', () => {
   it('marks two files with the same stem as ambiguous with both candidates', () => {
     const index = note('Index.md', { links: ['Graph'] });
@@ -254,24 +271,95 @@ describe('Link Resolver — occurrences and problem links (AC-05.1 … AC-05.6)'
   });
 });
 
-describe('Link Resolver — key normalisation boundary (AC-04.5 pending, task 06)', () => {
-  const composed = 'Café';
-  const decomposed = 'Café';
+describe('Link Resolver — Unicode normalisation of keys (syntax §3.5)', () => {
+  const composed = 'Caf\u00E9';
+  const decomposed = 'Cafe\u0301';
 
-  it('AC-04.5 pending: does not yet match canonically equivalent names written with different code points', () => {
+  it('AC-04.5, AC-12.3: matches a file name written with other code points of the same characters', () => {
     const index = note('Index.md', { links: [decomposed] });
+
+    expect(resolveOnly(index, note(`${composed}.md`))).toEqual(
+      resolved(firstLink(index), `${composed}.md`, 'fileName'),
+    );
+  });
+
+  it('AC-12.3: normalises relative paths, titles and aliases as well as link targets', () => {
+    const index = note('Index.md', {
+      links: [`CS/${decomposed}`, `Title ${composed}`, `Alias ${decomposed}`],
+    });
+    const notes = [
+      index,
+      note(`CS/${composed}.md`),
+      note('Titled.md', { title: `Title ${decomposed}` }),
+      note('Aliased.md', { aliases: [`Alias ${composed}`] }),
+    ];
+    const resolver = new LinkResolver(notes);
+
+    expect(index.wikiLinks.map((occurrence) => resolver.resolve(occurrence))).toEqual([
+      resolved(firstLink(index, 0), `CS/${composed}.md`, 'path'),
+      resolved(firstLink(index, 1), 'Titled.md', 'title'),
+      resolved(firstLink(index, 2), 'Aliased.md', 'alias'),
+    ]);
+  });
+
+  it('AC-04.2: keeps the tier order after normalisation', () => {
+    const index = note('Index.md', { links: [composed] });
+    const notes = [index, note(`${decomposed}.md`), note('Titled.md', { title: composed })];
+
+    expect(new LinkResolver(notes).resolve(firstLink(index))).toEqual(
+      resolved(firstLink(index), `${decomposed}.md`, 'fileName'),
+    );
+  });
+
+  it('AC-12.4: still distinguishes names that differ only in case', () => {
+    const index = note('Index.md', { links: ['cafe\u0301'] });
 
     expect(resolveOnly(index, note(`${composed}.md`))).toEqual(unresolved(firstLink(index)));
   });
 
-  it('applies the injected key normaliser to indexed keys and to link targets alike', () => {
+  it('AC-12.5: reports notes whose names collide after normalisation as ambiguous, with both original ids', () => {
+    const index = note('Index.md', { links: [composed, `CS/${composed}`] });
+    const notes = [
+      index,
+      note(`a/${composed}.md`),
+      note(`b/${decomposed}.md`),
+      note(`CS/${composed}.md`),
+      note(`CS/${decomposed}.md`),
+    ];
+    const resolver = new LinkResolver(notes);
+
+    expect(index.wikiLinks.map((occurrence) => resolver.resolve(occurrence))).toEqual([
+      ambiguous(
+        firstLink(index, 0),
+        [`CS/${decomposed}.md`, `CS/${composed}.md`, `a/${composed}.md`, `b/${decomposed}.md`],
+        'fileName',
+      ),
+      ambiguous(firstLink(index, 1), [`CS/${decomposed}.md`, `CS/${composed}.md`], 'path'),
+    ]);
+  });
+
+  it('AC-12.6: keeps the original names, metadata and link text unchanged', () => {
     const index = note('Index.md', { links: [decomposed] });
-    const testOnlyNfc = (key: string): string => key.normalize('NFC');
+    const target = note(`${composed}.md`, { title: decomposed, aliases: [composed] });
+    const snapshot = structuredClone([index, target]);
 
-    const result = new LinkResolver([index, note(`${composed}.md`)], testOnlyNfc).resolve(
-      firstLink(index),
-    );
+    const [result] = new LinkResolver([index, target]).resolveAll();
 
-    expect(result).toEqual(resolved(firstLink(index), `${composed}.md`, 'fileName'));
+    expect([index, target]).toEqual(snapshot);
+    expect(result?.link).toEqual({
+      text: `[[${decomposed}]]`,
+      source: 'Index.md',
+      status: 'resolved',
+      target: `${composed}.md`,
+    });
+  });
+
+  it('applies an injected key normaliser to indexed keys and to link targets alike', () => {
+    const index = note('Index.md', { links: ['CAFE'] });
+    const upperCase = (key: string): string => key.toUpperCase();
+
+    const result = new LinkResolver([index, note('cafe.md')], upperCase).resolve(firstLink(index));
+
+    expect(result).toEqual(resolved(firstLink(index), 'cafe.md', 'fileName'));
   });
 });

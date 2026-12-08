@@ -223,3 +223,64 @@ describe('Knowledge Syntax Parser — YAML frontmatter (syntax §3.3)', () => {
     });
   });
 });
+
+describe('Knowledge Syntax Parser — frontmatter edge cases (syntax §3.3, D-020)', () => {
+  it('AC-02.4: does not extract links from a frontmatter block with a YAML syntax error', () => {
+    const content = '---\ntitle: [unclosed\nsee: "[[InYaml]]"\n---\nBody [[Kept]]\n';
+
+    expect(note(content).wikiLinks).toEqual([link(content, '[[Kept]]', 'Kept')]);
+    expect(note(content).diagnostics.map((diagnostic) => diagnostic.kind)).toEqual([
+      'yaml-syntax-error',
+    ]);
+  });
+
+  it('reports a block that is a single scalar as not a mapping and ignores it', () => {
+    expect(metadata('---\njust text\n---\nBody\n')).toEqual({
+      title: 'Graph Theory',
+      aliases: [],
+      tags: [],
+      diagnostics: [
+        {
+          kind: 'metadata-not-a-mapping',
+          message: 'Frontmatter must be a YAML mapping',
+          span: { start: 4, end: 14 },
+        },
+      ],
+    });
+  });
+
+  it('closes the block at a "---" line followed by spaces and tabs', () => {
+    const content = '---\ntitle: T\n--- \t\nBody [[B]]\n';
+
+    expect(note(content)).toMatchObject({
+      title: 'T',
+      diagnostics: [],
+      wikiLinks: [link(content, '[[B]]', 'B')],
+    });
+  });
+
+  it('does not close the block at a "----" line', () => {
+    const content = '---\ntitle: T\n----\nBody [[B]]\n';
+
+    expect(note(content)).toMatchObject({
+      title: 'Graph Theory',
+      wikiLinks: [link(content, '[[B]]', 'B')],
+      diagnostics: [
+        {
+          kind: 'unterminated-frontmatter',
+          message: 'Frontmatter opened with "---" has no closing "---" line',
+          span: { start: 0, end: 3 },
+        },
+      ],
+    });
+  });
+
+  it('does not close the block at a line that only ends with "---"', () => {
+    expect(metadata('---\ntitle: a---\n---\nBody\n')).toEqual({
+      title: 'a---',
+      aliases: [],
+      tags: [],
+      diagnostics: [],
+    });
+  });
+});

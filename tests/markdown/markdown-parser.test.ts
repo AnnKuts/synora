@@ -292,7 +292,7 @@ describe('Markdown Parser — links', () => {
     ]);
   });
 
-  it('leaves brackets as text when no valid destination follows', () => {
+  it('leaves brackets as text when no valid destination follows (raw HTML such as <c> stays HTML)', () => {
     for (const source of [
       '[a] (b)',
       '[a](b c)',
@@ -302,8 +302,9 @@ describe('Markdown Parser — links', () => {
       '[a](b (t(x)))',
       '[a](b "t)',
     ]) {
-      expect(inlines(source).every((node) => node.type === 'text')).toBe(true);
-      expect(textValues(source).join('')).toBe(source);
+      const nodes = inlines(source);
+      expect(nodes.every((node) => node.type === 'text' || node.type === 'htmlInline')).toBe(true);
+      expect(nodes.map((node) => ('value' in node ? node.value : '')).join('')).toBe(source);
     }
   });
 });
@@ -413,6 +414,46 @@ describe('Markdown Parser — source spans', () => {
     ]);
   });
 
+  it('treats a lone CR as a line ending: soft break, blank line, heading and list item', () => {
+    const source = 'Line one\rLine two\r\r# Head\r- item';
+
+    expect(blocks(source)).toEqual([
+      {
+        type: 'paragraph',
+        span: { start: 0, end: 17 },
+        children: [
+          { type: 'text', value: 'Line one', span: { start: 0, end: 8 } },
+          { type: 'softBreak', span: { start: 8, end: 9 } },
+          { type: 'text', value: 'Line two', span: { start: 9, end: 17 } },
+        ],
+      },
+      {
+        type: 'heading',
+        level: 1,
+        span: { start: 19, end: 25 },
+        children: [{ type: 'text', value: 'Head', span: { start: 21, end: 25 } }],
+      },
+      {
+        type: 'list',
+        ordered: false,
+        span: { start: 26, end: 32 },
+        children: [
+          {
+            type: 'listItem',
+            span: { start: 26, end: 32 },
+            children: [
+              {
+                type: 'paragraph',
+                span: { start: 28, end: 32 },
+                children: [{ type: 'text', value: 'item', span: { start: 28, end: 32 } }],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
   it('measures spans in UTF-16 code units of the input string', () => {
     const source = 'é 😀 [[Café]]';
 
@@ -420,5 +461,305 @@ describe('Markdown Parser — source spans', () => {
       { type: 'text', value: source, span: { start: 0, end: source.length } },
     ]);
     expect(source.length).toBe(13);
+  });
+});
+
+describe('Markdown Parser — deep nesting', () => {
+  it('AC-02.5: parses a list nested 3,000 levels on one line into 3,000 nested lists without overflowing the stack', () => {
+    const depth = 3000;
+    const source = `${'- '.repeat(depth)}see [[Deep]]\n`;
+    const lineEnd = source.length - 1;
+
+    const document = parseMarkdown(source);
+
+    expect(document.span).toEqual({ start: 0, end: source.length });
+    let level: BlockNode[] = document.children;
+    for (let index = 0; index < depth; index++) {
+      expect(level.map((block) => block.type)).toEqual(['list']);
+      const list = level[0] as ListNode;
+      expect([list.ordered, list.span, list.children.length]).toEqual([
+        false,
+        { start: 2 * index, end: lineEnd },
+        1,
+      ]);
+      const item = list.children[0] as ListItemNode;
+      expect([item.type, item.span]).toEqual(['listItem', { start: 2 * index, end: lineEnd }]);
+      level = item.children;
+    }
+    const span = { start: 2 * depth, end: lineEnd };
+    expect(level).toEqual([
+      { type: 'paragraph', span, children: [{ type: 'text', value: 'see [[Deep]]', span }] },
+    ]);
+  });
+});
+
+function text(value: string, start: number): InlineNode {
+  return { type: 'text', value, span: { start, end: start + value.length } };
+}
+
+function paragraph(value: string, start: number): ParagraphNode {
+  return {
+    type: 'paragraph',
+    span: { start, end: start + value.length },
+    children: [text(value, start)],
+  };
+}
+
+describe('Markdown Parser — block quotes and callouts (extension x1, CommonMark 0.31.2 §5.1)', () => {
+  it('parses a block quote as a container whose lines may omit the space after ">"', () => {
+    expect(blocks('> one\n>two\n\nafter')).toEqual([
+      {
+        type: 'blockQuote',
+        span: { start: 0, end: 10 },
+        children: [
+          {
+            type: 'paragraph',
+            span: { start: 2, end: 10 },
+            children: [
+              text('one', 2),
+              { type: 'softBreak', span: { start: 5, end: 6 } },
+              text('two', 7),
+            ],
+          },
+        ],
+      },
+      paragraph('after', 12),
+    ]);
+  });
+
+  it('continues the paragraph of a quote on a lazy line, but not a list or a fence', () => {
+    expect(blocks('> quoted\nlazy').map((block) => block.type)).toEqual(['blockQuote']);
+    expect(textValues('> quoted\nlazy')).toEqual(['quoted', 'lazy']);
+    expect(blocks('> quoted\n- item').map((block) => block.type)).toEqual(['blockQuote', 'list']);
+    expect(blocks('> ~~~\ncode').map((block) => block.type)).toEqual(['blockQuote', 'paragraph']);
+  });
+
+  it('ends a quote at a blank line, nests headings, quotes and lists in it, and keeps fenced and indented code inside quotes', () => {
+    expect(blocks('> a\n\n> b').map((block) => block.type)).toEqual(['blockQuote', 'blockQuote']);
+    const [outer] = blocks('> # H\n> > inner\n> - item\n>     code') as [BlockNode];
+
+    expect(outer.type).toBe('blockQuote');
+    expect('children' in outer && outer.children.map((block) => block.type)).toEqual([
+      'heading',
+      'blockQuote',
+      'list',
+    ]);
+    expect(codeValues('> # H\n> > inner\n> - item\n>     code')).toEqual([]);
+    expect(codeValues('> ~~~\n> [[x]]\n> ~~~\n>     [[y]]')).toEqual(['[[x]]\n', '[[y]]\n']);
+  });
+
+  it('reads an Obsidian callout as a callout node with its type and fold marker; the marker stays in the first paragraph', () => {
+    const source = '> [!warning]- Careful [[A]]\n> body';
+
+    expect(blocks(source)).toEqual([
+      {
+        type: 'callout',
+        calloutType: 'warning',
+        fold: '-',
+        span: { start: 0, end: 34 },
+        children: [
+          {
+            type: 'paragraph',
+            span: { start: 2, end: 34 },
+            children: [
+              text('[!warning]- Careful [[A]]', 2),
+              { type: 'softBreak', span: { start: 27, end: 28 } },
+              text('body', 30),
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(only('> [!note]', 'callout')).toMatchObject({ calloutType: 'note', fold: null });
+    expect(only('>> [!tip]+', 'blockQuote')).toMatchObject({
+      children: [{ type: 'callout', calloutType: 'tip', fold: '+' }],
+    });
+  });
+
+  it('does not read a callout marker that is escaped, not on the first line, or followed by other text', () => {
+    for (const source of [
+      '> \\[!note]',
+      '>\n> [!note]',
+      '> [!note]x',
+      '> [!no te]',
+      '> text [!note]',
+    ]) {
+      expect([source, blocks(source)[0]?.type]).toEqual([source, 'blockQuote']);
+    }
+  });
+});
+
+describe('Markdown Parser — thematic breaks and setext headings (extension x1, CommonMark 0.31.2 §4.1, §4.3)', () => {
+  it('reads three or more "*", "-" or "_", optionally spaced, as a thematic break that ends a paragraph', () => {
+    expect(blocks('Text\n***\n- - -\n _ _ _ \n**')).toEqual([
+      paragraph('Text', 0),
+      { type: 'thematicBreak', span: { start: 5, end: 8 } },
+      { type: 'thematicBreak', span: { start: 9, end: 14 } },
+      { type: 'thematicBreak', span: { start: 16, end: 21 } },
+      paragraph('**', 23),
+    ]);
+  });
+
+  it('prefers a thematic break over a list item and keeps a four-space indent as code', () => {
+    expect(blocks('* * *').map((block) => block.type)).toEqual(['thematicBreak']);
+    expect(blocks('- a\n---').map((block) => block.type)).toEqual(['list', 'thematicBreak']);
+    expect(blocks('    ***').map((block) => block.type)).toEqual(['codeBlock']);
+  });
+
+  it('turns a paragraph followed by "=" or "-" underlines into a level 1 or 2 heading over all its lines', () => {
+    expect(blocks('Title [[A]]\n===\n\nTwo\nlines  \n--- ')).toEqual([
+      {
+        type: 'heading',
+        level: 1,
+        span: { start: 0, end: 15 },
+        children: [text('Title [[A]]', 0)],
+      },
+      {
+        type: 'heading',
+        level: 2,
+        span: { start: 17, end: 32 },
+        children: [
+          text('Two', 17),
+          { type: 'softBreak', span: { start: 20, end: 21 } },
+          text('lines', 21),
+        ],
+      },
+    ]);
+  });
+
+  it('does not make a setext heading from a lazy quote line, an indented underline or an underline without a paragraph', () => {
+    expect(blocks('> Text\n===').map((block) => block.type)).toEqual(['blockQuote']);
+    expect(blocks('Text\n    ===').map((block) => block.type)).toEqual(['paragraph']);
+    expect(blocks('===').map((block) => block.type)).toEqual(['paragraph']);
+    expect(blocks('> Text\n---').map((block) => block.type)).toEqual([
+      'blockQuote',
+      'thematicBreak',
+    ]);
+  });
+
+  it('feedback §14: a thematic break or a setext underline ends a paragraph, so the next indented line is code', () => {
+    expect(codeValues('Text\n\n***\n    [[InCode]]')).toEqual(['[[InCode]]\n']);
+    expect(codeValues('Title\n---\n    [[InCode]]')).toEqual(['[[InCode]]\n']);
+  });
+});
+
+describe('Markdown Parser — deep block quotes', () => {
+  it('parses block quotes nested 10,000 levels on one line without overflowing the stack', () => {
+    const depth = 10_000;
+    const source = `${'> '.repeat(depth)}see [[Deep]]`;
+
+    let level: BlockNode[] = parseMarkdown(source).children;
+    for (let index = 0; index < depth; index++) {
+      const [quote] = level;
+      expect([level.length, quote?.type, quote?.span]).toEqual([
+        1,
+        'blockQuote',
+        { start: 2 * index, end: source.length },
+      ]);
+      level = quote !== undefined && 'children' in quote ? (quote.children as BlockNode[]) : [];
+    }
+    expect(level).toEqual([paragraph('see [[Deep]]', 2 * depth)]);
+  });
+});
+
+describe('Markdown Parser — HTML blocks (extension x2, CommonMark 0.31.2 §4.6)', () => {
+  it('starts a block for each of the seven start conditions and keeps its lines, indentation included, as the value', () => {
+    const cases: Array<[string, string]> = [
+      ['<pre class="x">\n  code\n</pre>', 'condition 1'],
+      ['<!-- a\n\nb -->', 'condition 2'],
+      ['<?php\n\necho 1; ?>', 'condition 3'],
+      ['<!DOCTYPE html>', 'condition 4'],
+      ['<![CDATA[\n\nx]]>', 'condition 5'],
+      ['  <DIV class="a">\n*b*', 'condition 6'],
+      ['<custom-tag a="1" />', 'condition 7'],
+    ];
+    for (const [source, condition] of cases) {
+      expect([condition, blocks(source)]).toEqual([
+        condition,
+        [{ type: 'htmlBlock', value: source, span: { start: 0, end: source.length } }],
+      ]);
+    }
+  });
+
+  it('ends conditions 1-5 at the line containing their end marker and conditions 6-7 at a blank line', () => {
+    expect(blocks('<!-- c -->\nafter').map((block) => block.type)).toEqual([
+      'htmlBlock',
+      'paragraph',
+    ]);
+    expect(blocks('<script>\n\nx\n</SCRIPT> tail\nafter').map((block) => block.type)).toEqual([
+      'htmlBlock',
+      'paragraph',
+    ]);
+    expect(blocks('<div>\nstill html\n\nafter').map((block) => block.type)).toEqual([
+      'htmlBlock',
+      'paragraph',
+    ]);
+    expect(blocks('<!--\nnever closed\n\n# not a heading')).toEqual([
+      {
+        type: 'htmlBlock',
+        value: '<!--\nnever closed\n\n# not a heading',
+        span: { start: 0, end: 34 },
+      },
+    ]);
+  });
+
+  it('lets conditions 1-6 interrupt a paragraph but not condition 7, and keeps four-space indentation as code', () => {
+    expect(blocks('Text\n<div>').map((block) => block.type)).toEqual(['paragraph', 'htmlBlock']);
+    expect(blocks('Text\n<custom>').map((block) => block.type)).toEqual(['paragraph']);
+    expect(blocks('    <div>').map((block) => block.type)).toEqual(['codeBlock']);
+  });
+
+  it('does not start a block for a self-closing <pre/> (condition 7 excludes the name; commonmark.js differs, D-033)', () => {
+    expect(inlines('<pre/>')).toEqual([
+      { type: 'htmlInline', value: '<pre/>', span: { start: 0, end: 6 } },
+    ]);
+  });
+
+  it('places HTML blocks inside block quotes and list items with spans in the whole source', () => {
+    expect(blocks('> <!--\n> x\n> -->\n> after')).toEqual([
+      {
+        type: 'blockQuote',
+        span: { start: 0, end: 24 },
+        children: [
+          { type: 'htmlBlock', value: '<!--\nx\n-->', span: { start: 2, end: 16 } },
+          paragraph('after', 19),
+        ],
+      },
+    ]);
+    const [list] = blocks('- <div>\n  x\n\n  after') as [ListNode];
+    expect(list.children[0]?.children.map((block) => block.type)).toEqual([
+      'htmlBlock',
+      'paragraph',
+    ]);
+  });
+});
+
+describe('Markdown Parser — raw inline HTML (extension x2, CommonMark 0.31.2 §6.6)', () => {
+  it('reads open and closing tags, comments, processing instructions, declarations and CDATA as HTML nodes', () => {
+    const source = 'a <b c="d" e=f g /></b> <!-- x --> <?p?> <!X y> <![CDATA[z]]> h';
+
+    expect(inlines(source).filter((node) => node.type === 'htmlInline')).toEqual(
+      ['<b c="d" e=f g />', '</b>', '<!-- x -->', '<?p?>', '<!X y>', '<![CDATA[z]]>'].map(
+        (value) => {
+          const start = source.indexOf(value);
+          return { type: 'htmlInline', value, span: { start, end: start + value.length } };
+        },
+      ),
+    );
+  });
+
+  it('lets a tag span a line break and keeps malformed tags, autolinks and escaped "<" as text', () => {
+    expect(inlines('x <a\nhref="y">').map((node) => node.type)).toEqual(['text', 'htmlInline']);
+    for (const source of ['<a b=">', '<1a>', '< a>', '<http://x.y>', '\\<b>', '<a b="c"d>']) {
+      expect([source, inlines(source).some((node) => node.type === 'htmlInline')]).toEqual([
+        source,
+        false,
+      ]);
+    }
+  });
+
+  it('gives a code span that starts first precedence over a tag, and a tag that starts first precedence over a code span', () => {
+    expect(inlines('`<a>`').map((node) => node.type)).toEqual(['inlineCode']);
+    expect(inlines('<a href="`">`').map((node) => node.type)).toEqual(['htmlInline', 'text']);
   });
 });

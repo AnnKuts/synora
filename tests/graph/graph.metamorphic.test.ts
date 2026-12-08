@@ -8,8 +8,7 @@ import {
   type EdgeListGraph,
   sortedEdgeKeys,
 } from './support/oracles.js';
-
-const RUNS = { numRuns: 200 };
+import { runs } from '../support/property.js';
 
 interface Observation {
   edges: string[];
@@ -64,7 +63,7 @@ describe('Graph Model and Graph Analysis — metamorphic relations', () => {
       fc.property(graphWithShuffle, ({ input, shuffled }) => {
         expect(observe(shuffled)).toEqual(observe(input));
       }),
-      RUNS,
+      runs(20261220, 200),
     );
   });
 
@@ -78,7 +77,7 @@ describe('Graph Model and Graph Analysis — metamorphic relations', () => {
         };
         expect(observe(renamed)).toEqual(observe(input, rename));
       }),
-      RUNS,
+      runs(20261221, 200),
     );
   });
 
@@ -93,7 +92,7 @@ describe('Graph Model and Graph Analysis — metamorphic relations', () => {
           expect(observe(withRepeats)).toEqual(observe(input));
         },
       ),
-      RUNS,
+      runs(20261222, 200),
     );
   });
 
@@ -121,7 +120,7 @@ describe('Graph Model and Graph Analysis — metamorphic relations', () => {
           }
         }
       }),
-      RUNS,
+      runs(20261223, 200),
     );
   });
 
@@ -144,7 +143,7 @@ describe('Graph Model and Graph Analysis — metamorphic relations', () => {
         }
         expect(after.pathLengths[JSON.stringify([extra, extra])]).toBe(0);
       }),
-      RUNS,
+      runs(20261224, 200),
     );
   });
 
@@ -174,7 +173,7 @@ describe('Graph Model and Graph Analysis — metamorphic relations', () => {
           expect(analysis.findCycle() !== null).toBe(cycleBefore);
         },
       ),
-      RUNS,
+      runs(20261225, 200),
     );
   });
 });

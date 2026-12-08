@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export interface ScannedFile {
@@ -39,6 +39,34 @@ async function attempt<T>(path: string, operation: () => Promise<T>): Promise<T>
   }
 }
 
+export async function readMarkdownFile(root: string, relativePath: string): Promise<ScannedFile> {
+  const path = join(root, relativePath);
+  const content = await attempt(path, () => readFile(path, 'utf8'));
+  return {
+    fileName: relativePath.slice(relativePath.lastIndexOf('/') + 1),
+    relativePath,
+    content: content.startsWith(BYTE_ORDER_MARK) ? content.slice(1) : content,
+  };
+}
+
+export async function readSelectedMarkdownFile(
+  root: string,
+  relativePath: string,
+): Promise<ScannedFile | null> {
+  const segments = relativePath.split('/');
+  let path = root;
+  for (const [index, segment] of segments.entries()) {
+    path = join(path, segment);
+    const current = path;
+    const stats = await attempt(current, () => lstat(current));
+    const included = index === segments.length - 1 ? stats.isFile() : stats.isDirectory();
+    if (!included) {
+      return null;
+    }
+  }
+  return readMarkdownFile(root, relativePath);
+}
+
 async function collect(
   root: string,
   relativeDirectory: string,
@@ -52,13 +80,7 @@ async function collect(
     if (entry.isDirectory()) {
       await collect(root, relativePath, files);
     } else if (entry.isFile() && entry.name.endsWith(MARKDOWN_EXTENSION)) {
-      const path = join(root, relativePath);
-      const content = await attempt(path, () => readFile(path, 'utf8'));
-      files.push({
-        fileName: entry.name,
-        relativePath,
-        content: content.startsWith(BYTE_ORDER_MARK) ? content.slice(1) : content,
-      });
+      files.push(await readMarkdownFile(root, relativePath));
     }
   }
 }

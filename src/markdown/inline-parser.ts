@@ -1,4 +1,5 @@
 import type { InlineNode, SourceSpan, TextNode } from './ast.js';
+import { HTML_INLINE } from './html.js';
 
 export interface InlineSegment {
   start: number;
@@ -77,6 +78,7 @@ class InlineParser {
   private readonly brackets: Bracket[] = [];
   private position = 0;
   private textStart = 0;
+  private readonly lastTerminator = new Map<string, number>();
 
   constructor(private readonly text: SegmentedText) {}
 
@@ -98,6 +100,9 @@ class InlineParser {
           break;
         case ']':
           this.closeBracket();
+          break;
+        case '<':
+          this.rawHtml();
           break;
         default:
           this.position += 1;
@@ -171,6 +176,46 @@ class InlineParser {
       search += closingLength;
     }
     this.position = contentStart;
+  }
+
+  private rawHtml(): void {
+    if (!this.htmlCanEnd()) {
+      this.position += 1;
+      return;
+    }
+    HTML_INLINE.lastIndex = this.position;
+    const match = HTML_INLINE.exec(this.text.value);
+    if (match === null) {
+      this.position += 1;
+      return;
+    }
+    const end = this.position + match[0].length;
+    this.flushText(this.position);
+    this.nodes.push({
+      type: 'htmlInline',
+      value: match[0],
+      span: this.text.span(this.position, end),
+    });
+    this.continueAfter(end);
+  }
+
+  // Every raw HTML form ends with one of four terminators; checking that the right one occurs later at
+  // all keeps a paragraph of unclosed "<!--" or "<!x" linear instead of rescanning it at each "<".
+  private htmlCanEnd(): boolean {
+    const value = this.text.value;
+    const terminator = value.startsWith('<!--', this.position)
+      ? '-->'
+      : value.startsWith('<?', this.position)
+        ? '?>'
+        : value.startsWith('<![CDATA[', this.position)
+          ? ']]>'
+          : '>';
+    let last = this.lastTerminator.get(terminator);
+    if (last === undefined) {
+      last = value.lastIndexOf(terminator);
+      this.lastTerminator.set(terminator, last);
+    }
+    return last > this.position;
   }
 
   private runLength(from: number): number {

@@ -9,7 +9,16 @@ export interface DocumentNode {
   children: BlockNode[];
 }
 
-export type BlockNode = ParagraphNode | HeadingNode | ListNode | ListItemNode | CodeBlockNode;
+export type BlockNode =
+  | ParagraphNode
+  | HeadingNode
+  | ListNode
+  | ListItemNode
+  | BlockQuoteNode
+  | CalloutNode
+  | ThematicBreakNode
+  | CodeBlockNode
+  | HtmlBlockNode;
 
 export interface ParagraphNode {
   type: 'paragraph';
@@ -37,6 +46,26 @@ export interface ListItemNode {
   children: BlockNode[];
 }
 
+export interface BlockQuoteNode {
+  type: 'blockQuote';
+  span: SourceSpan;
+  children: BlockNode[];
+}
+
+/** A block quote whose first line starts with `[!type]`; the marker stays in the first paragraph. */
+export interface CalloutNode {
+  type: 'callout';
+  calloutType: string;
+  fold: '+' | '-' | null;
+  span: SourceSpan;
+  children: BlockNode[];
+}
+
+export interface ThematicBreakNode {
+  type: 'thematicBreak';
+  span: SourceSpan;
+}
+
 export interface CodeBlockNode {
   type: 'codeBlock';
   fenced: boolean;
@@ -44,7 +73,14 @@ export interface CodeBlockNode {
   span: SourceSpan;
 }
 
-export type InlineNode = TextNode | SoftBreakNode | InlineCodeNode | LinkNode | EscapeNode;
+export interface HtmlBlockNode {
+  type: 'htmlBlock';
+  value: string;
+  span: SourceSpan;
+}
+
+export type InlineNode =
+  TextNode | SoftBreakNode | InlineCodeNode | LinkNode | EscapeNode | HtmlInlineNode;
 
 export interface TextNode {
   type: 'text';
@@ -72,6 +108,13 @@ export interface LinkNode {
 
 export interface EscapeNode {
   type: 'escape';
+  value: string;
+  span: SourceSpan;
+}
+
+/** Raw inline HTML: a tag, comment, processing instruction, declaration or CDATA section. */
+export interface HtmlInlineNode {
+  type: 'htmlInline';
   value: string;
   span: SourceSpan;
 }

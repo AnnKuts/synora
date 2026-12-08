@@ -18,6 +18,7 @@ export default defineConfig({
         'src/resolver/**/*.ts',
         'src/engine/**/*.ts',
         'src/cli/**/*.ts',
+        'src/unicode/**/*.ts',
         'tools/graph-viewer/synora-graph.ts',
         'tools/graph-viewer/electron/protocol.ts',
         'tools/graph-viewer/src/**/*.{ts,tsx}',
