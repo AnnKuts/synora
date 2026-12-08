@@ -199,8 +199,6 @@ class InlineParser {
     this.continueAfter(end);
   }
 
-  // Every raw HTML form ends with one of four terminators; checking that the right one occurs later at
-  // all keeps a paragraph of unclosed "<!--" or "<!x" linear instead of rescanning it at each "<".
   private htmlCanEnd(): boolean {
     const value = this.text.value;
     const terminator = value.startsWith('<!--', this.position)

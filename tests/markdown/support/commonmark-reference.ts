@@ -51,8 +51,6 @@ const specLinkWhitespaceParser = new Parser();
   return true;
 };
 
-// Synora drops the indentation of continuation lines of a paragraph before inline parsing; commonmark.js
-// keeps it inside raw inline HTML that spans lines. Both are the same HTML.
 function htmlValue(value: string): string {
   return value.replace(/\n[ \t]*/g, '\n');
 }

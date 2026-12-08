@@ -413,8 +413,6 @@ export class BlockParser {
     return BlockStart.Leaf;
   }
 
-  // Start of the longest line suffix made of one marker character and spaces or tabs, found once per
-  // line, so that a deeply nested line is not rescanned by THEMATIC_BREAK at every nesting level.
   private thematicBreakTail(): number {
     const cursor = this.cursor;
     if (this.breakTailLine !== cursor.lineStart) {

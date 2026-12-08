@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -276,4 +276,73 @@ describe('SynoraEngine.renameNote() — a link that cannot address the new path'
 
     expect(error.details).toEqual(['Index.md: [[Old]]']);
   });
+});
+
+const runsAsRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+
+describe('SynoraEngine.renameNote() — permission bits', () => {
+  it('keeps the permission bits of the renamed note: 0600 stays 0600', async () => {
+    const { root, engine } = await built({ 'A.md': 'Private [[A]]\n', 'Link.md': '[[A]]\n' });
+    await chmod(join(root, 'A.md'), 0o600);
+
+    await engine.renameNote('A.md', 'B.md');
+
+    expect((await stat(join(root, 'B.md'))).mode & 0o7777).toBe(0o600);
+    expect(textOf(await filesOf(root))).toEqual({
+      'B.md': 'Private [[B]]\n',
+      'Link.md': '[[B]]\n',
+    });
+  });
+});
+
+describe('SynoraEngine.renameNote() — a failed write is rolled back', () => {
+  async function expectRolledBack(
+    files: Record<string, string>,
+    readOnly: string,
+    to: string,
+  ): Promise<RenameError> {
+    const { root, engine } = await built(files);
+    await chmod(join(root, readOnly), 0o444);
+    const bytes = await filesOf(root);
+    const entries = (await readdir(root)).sort();
+    const state = stateOf(engine);
+
+    const error: unknown = await engine.renameNote('A.md', to).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(RenameError);
+    expect([(error as RenameError).reason, (error as RenameError).details]).toEqual([
+      'write-failed',
+      [readOnly],
+    ]);
+    expect((error as RenameError).cause).toMatchObject({ code: 'EACCES' });
+    expect(await filesOf(root)).toEqual(bytes);
+    expect((await readdir(root)).sort()).toEqual(entries);
+    expect((await stat(join(root, readOnly))).mode & 0o777).toBe(0o444);
+    expect(stateOf(engine)).toEqual(state);
+    await expectRebuildEqual(root, engine);
+    return error as RenameError;
+  }
+
+  it.skipIf(runsAsRoot)(
+    'removes the new file when a read-only referencing file cannot be rewritten',
+    async () => {
+      await expectRolledBack({ 'A.md': 'Note A\n', 'Link.md': 'See [[A]].\n' }, 'Link.md', 'B.md');
+    },
+  );
+
+  it.skipIf(runsAsRoot)(
+    'restores a referencing file that was already rewritten and removes created folders',
+    async () => {
+      await expectRolledBack(
+        {
+          'A.md': '[[A]] self\n',
+          'Link1.md': 'First [[A]] and [[A|again]].\n',
+          'Link2.md': 'Second [[A#H]].\n',
+          'Other.md': '[[Link1]]\n',
+        },
+        'Link2.md',
+        'new/deep/B.md',
+      );
+    },
+  );
 });

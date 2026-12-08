@@ -21,7 +21,6 @@ export const HTML_INLINE = new RegExp(
   'y',
 );
 
-// CommonMark 0.31.2 §4.6: start conditions 1-7, indexed by condition number minus one.
 export const HTML_BLOCK_START: readonly RegExp[] = [
   /^<(?:pre|script|style|textarea)(?:[ \t>]|$)/i,
   /^<!--/,
@@ -35,7 +34,6 @@ export const HTML_BLOCK_START: readonly RegExp[] = [
   ),
 ];
 
-// End conditions 1-5; conditions 6 and 7 end at a blank line.
 export const HTML_BLOCK_END: readonly RegExp[] = [
   /<\/(?:pre|script|style|textarea)>/i,
   /-->/,

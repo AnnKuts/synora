@@ -2,13 +2,34 @@
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "testRunner": "vitest",
   "vitest": {
-    "configFile": "vitest.config.ts"
+    "configFile": "vitest.stryker.config.ts"
   },
-  "mutate": ["src/graph/**/*.ts"],
+  "checkers": ["typescript"],
+  "tsconfigFile": "tsconfig.json",
+  "mutate": [
+    "src/markdown/**/*.ts",
+    "src/knowledge/**/*.ts",
+    "src/resolver/**/*.ts",
+    "src/graph/graph-model.ts",
+    "src/graph/graph-analysis.ts",
+    "src/graph/graph-builder.ts",
+    "src/unicode/**/*.ts",
+    "src/engine/knowledge-graph.ts",
+    "src/rename/note-rename.ts",
+    "src/scanner/**/*.ts"
+  ],
   "coverageAnalysis": "perTest",
   "reporters": ["clear-text", "progress", "html", "json"],
-  "htmlReporter": { "fileName": "reports/mutation/mutation.html" },
-  "jsonReporter": { "fileName": "reports/mutation/mutation.json" },
+  "htmlReporter": {
+    "fileName": "reports/mutation/mutation.html"
+  },
+  "jsonReporter": {
+    "fileName": "reports/mutation/mutation.json"
+  },
   "tempDirName": ".stryker-tmp",
-  "thresholds": { "high": 90, "low": 80, "break": null }
+  "thresholds": {
+    "high": 90,
+    "low": 80,
+    "break": null
+  }
 }
