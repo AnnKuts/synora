@@ -1,9 +1,14 @@
+import { lstat, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { UnknownNoteError } from '../graph/errors.js';
 import { parseNote } from '../knowledge/knowledge-parser.js';
 import type { Diagnostic, KnowledgeNote } from '../knowledge/types.js';
+import { RenameError } from '../rename/errors.js';
+import { NoteRename, type RewrittenLink } from '../rename/note-rename.js';
 import { problemLinks } from '../resolver/link-resolver.js';
-import { resolve } from 'node:path';
 import {
   readSelectedMarkdownFile,
+  ScanError,
   type ScannedFile,
   scanMarkdownFiles,
 } from '../scanner/markdown-scanner.js';
@@ -27,6 +32,65 @@ export class UnsupportedOperationError extends Error {
     super(`${operation} is not supported: ${reason}`);
     this.name = 'UnsupportedOperationError';
     this.operation = operation;
+  }
+}
+
+export interface RenameResult {
+  from: NoteId;
+  to: NoteId;
+  rewritten: RewrittenLink[];
+}
+
+const BYTE_ORDER_MARK = '\uFEFF';
+
+interface OriginalFile {
+  file: ScannedFile;
+  byteOrderMark: string;
+}
+
+async function readOriginal(root: string, relativePath: NoteId): Promise<OriginalFile> {
+  const path = join(root, relativePath);
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(path);
+  } catch (error) {
+    throw new ScanError(path, 'unreadable', error);
+  }
+  const text = bytes.toString('utf8');
+  if (!Buffer.from(text, 'utf8').equals(bytes)) {
+    throw new RenameError('not-utf8', [relativePath]);
+  }
+  const byteOrderMark = text.startsWith(BYTE_ORDER_MARK) ? BYTE_ORDER_MARK : '';
+  return {
+    file: {
+      relativePath,
+      fileName: relativePath.slice(relativePath.lastIndexOf('/') + 1),
+      content: text.slice(byteOrderMark.length),
+    },
+    byteOrderMark,
+  };
+}
+
+async function checkDestination(root: string, to: NoteId): Promise<void> {
+  const segments = to.split('/');
+  let path = root;
+  for (const [index, segment] of segments.entries()) {
+    path = join(path, segment);
+    let isDirectory: boolean;
+    try {
+      isDirectory = (await lstat(path)).isDirectory();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return;
+      }
+      throw new ScanError(path, 'unreadable', error);
+    }
+    if (index === segments.length - 1) {
+      throw new RenameError('destination-exists', [to]);
+    }
+    if (!isDirectory) {
+      throw new RenameError('destination-excluded', [to]);
+    }
   }
 }
 
@@ -97,6 +161,64 @@ export class SynoraEngine implements SynoraApi {
       }
     }
     this.state.apply(notes, [...deleted, ...excluded]);
+  }
+
+  async renameNote(from: NoteId, to: NoteId): Promise<RenameResult> {
+    const root = this.root;
+    if (root === null) {
+      throw new UnsupportedOperationError('renameNote', 'build() must succeed before renameNote()');
+    }
+    const notes = this.state.notes();
+    if (!notes.some((note) => note.relativePath === from)) {
+      throw new UnknownNoteError(from);
+    }
+    if (!validChangePath(to) || /[\r\n]/.test(to)) {
+      throw new RenameError('invalid-path', [to]);
+    }
+    if (to === from) {
+      throw new RenameError('same-path', [to]);
+    }
+    if (notes.some((note) => note.relativePath === to)) {
+      throw new RenameError('destination-exists', [to]);
+    }
+    await checkDestination(root, to);
+    const sourcePaths = new Set(
+      this.state
+        .links()
+        .filter(({ link }) => link.status === 'resolved' && link.target === from)
+        .map(({ occurrence }) => occurrence.source)
+        .filter((source) => source !== from),
+    );
+    const renamed = await readOriginal(root, from);
+    const sources = await Promise.all([...sourcePaths].map((path) => readOriginal(root, path)));
+    const plan = new NoteRename({
+      notes,
+      renamed: renamed.file,
+      sources: sources.map((source) => source.file),
+      to,
+      parse: this.parse,
+    }).plan();
+    const marks = new Map(
+      [renamed, ...sources].map((original) => [original.file.relativePath, original.byteOrderMark]),
+    );
+    const [moved, ...changed] = plan.files;
+    await mkdir(dirname(join(root, to)), { recursive: true });
+    await writeFile(join(root, to), renamed.byteOrderMark + (moved?.content ?? ''), {
+      flag: 'wx',
+    });
+    for (const file of changed) {
+      await writeFile(
+        join(root, file.relativePath),
+        (marks.get(file.relativePath) ?? '') + file.content,
+      );
+    }
+    await unlink(join(root, from));
+    await this.update({
+      added: [to],
+      modified: changed.map((file) => file.relativePath),
+      deleted: [from],
+    });
+    return { from, to, rewritten: plan.rewritten };
   }
 
   getNotes(): NoteInfo[] {
