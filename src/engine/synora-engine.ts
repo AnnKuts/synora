@@ -365,6 +365,14 @@ export class SynoraEngine implements SynoraApi {
     return this.state.analysis.findCycle();
   }
 
+  getStronglyConnectedComponents(): NoteId[][] {
+    return this.state.analysis.getStronglyConnectedComponents();
+  }
+
+  iterateElementaryCycles(): Generator<NoteId[], void, undefined> {
+    return this.state.analysis.iterateElementaryCycles();
+  }
+
   getDiagnostics(): NoteDiagnostic[] {
     return this.state.notes().flatMap((note) =>
       note.diagnostics.map((diagnostic) => ({

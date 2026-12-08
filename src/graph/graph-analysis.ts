@@ -1,4 +1,5 @@
 import type { NoteId } from '../types/index.js';
+import { elementaryCycles, stronglyConnectedComponents } from './cycle-analysis.js';
 import { UnknownNoteError } from './errors.js';
 import type { GraphModel } from './graph-model.js';
 
@@ -89,6 +90,22 @@ export class GraphAnalysis {
     return null;
   }
 
+  getStronglyConnectedComponents(): NoteId[][] {
+    return stronglyConnectedComponents(this.adjacency());
+  }
+
+  iterateElementaryCycles(): Generator<NoteId[], void, undefined> {
+    return elementaryCycles(this.adjacency());
+  }
+
+  private adjacency(): Map<NoteId, NoteId[]> {
+    return new Map(
+      [...this.graph.getNoteIds()]
+        .sort(byCodeUnits)
+        .map((id) => [id, this.graph.getOutgoing(id).sort(byCodeUnits)]),
+    );
+  }
+
   private searchCycleFrom(root: NoteId, finished: Set<NoteId>): NoteId[] | null {
     const path: NoteId[] = [];
     const positionOnPath = new Map<NoteId, number>();
@@ -130,4 +147,8 @@ export class GraphAnalysis {
     }
     return path.reverse();
   }
+}
+
+function byCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
