@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseNote } from '../../src/knowledge/knowledge-parser.js';
 import type { WikiLinkOccurrence } from '../../src/knowledge/types.js';
+import { referenceWikiLinks } from '../markdown/support/commonmark-reference.js';
 
 const SOURCE = 'dir/Source.md';
 
@@ -202,5 +203,59 @@ describe('Knowledge Syntax Parser — wiki-link edge cases (syntax §3.4, D-021)
 
   it('extracts no link when a closing bracket stands inside the target', () => {
     expect(links('[[a]b]] then [[x]y|z]]')).toEqual([]);
+  });
+});
+
+describe('Knowledge Syntax Parser — block quotes, callouts, thematic breaks and setext headings (extension x1, feedback §14)', () => {
+  it.each([
+    ['a thematic break, then an indented line', 'Text\n\n***\n    [[InCode]]'],
+    ['a setext underline, then an indented line', 'Title\n---\n    [[InCode]]'],
+    ['a fence inside a callout', '> [!note]\n> ~~~\n> [[InCode]]\n> ~~~'],
+    ['">" followed by five spaces', '>     [[InCode]]'],
+  ])('AC-02.6: ignores a link in code after %s, as commonmark.js does', (_name, content) => {
+    expect(referenceWikiLinks(content)).toEqual([]);
+    expect(links(content)).toEqual([]);
+  });
+
+  it('AC-02.2, AC-02.6: extracts links from quote text, lazy lines, nested quotes, lists in quotes and setext headings, with exact spans', () => {
+    const content = [
+      '---',
+      'title: T',
+      '---',
+      '> Quote [[A]]',
+      'lazy [[B|Label]]',
+      '',
+      '> > nested [[C#Part]]',
+      '> - item [[D]]',
+      '',
+      'Setext [[E]]',
+      '===',
+    ].join('\n');
+
+    expect(links(content)).toEqual([
+      expected(content, '[[A]]', { target: 'A' }),
+      expected(content, '[[B|Label]]', { target: 'B', label: 'Label' }),
+      expected(content, '[[C#Part]]', { target: 'C', heading: 'Part' }),
+      expected(content, '[[D]]', { target: 'D' }),
+      expected(content, '[[E]]', { target: 'E' }),
+    ]);
+  });
+
+  it('AC-02.2, AC-02.6: extracts links from the title line and the body of a callout, but not from its code', () => {
+    const content =
+      '> [!tip]+ See [[Title]]\n> Body [[Body]] and `[[Inline]]`\n>\n>     [[Indented]]';
+
+    expect(links(content)).toEqual([
+      expected(content, '[[Title]]', { target: 'Title' }),
+      expected(content, '[[Body]]', { target: 'Body' }),
+    ]);
+  });
+
+  it('AC-02.6: extracts a link from quotes nested 10,000 levels and from quotes and lists alternating 3,000 levels', () => {
+    const quotes = `${'> '.repeat(10_000)}see [[Deep]]`;
+    const mixed = `${'> - '.repeat(3000)}see [[Mixed]]`;
+
+    expect(links(quotes)).toEqual([expected(quotes, '[[Deep]]', { target: 'Deep' })]);
+    expect(links(mixed)).toEqual([expected(mixed, '[[Mixed]]', { target: 'Mixed' })]);
   });
 });

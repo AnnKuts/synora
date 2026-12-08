@@ -32,7 +32,7 @@ export interface GeneratedLink {
   target: string;
   heading: string | null;
   label: string | null;
-  kind: 'paragraph' | 'item' | 'heading';
+  kind: 'paragraph' | 'item' | 'heading' | 'quote' | 'callout' | 'setext';
   before: string;
 }
 
@@ -40,7 +40,7 @@ export const generatedLink: fc.Arbitrary<GeneratedLink> = fc.record({
   target: name,
   heading: fc.option(name, { nil: null }),
   label: fc.option(name, { nil: null }),
-  kind: fc.constantFrom('paragraph', 'item', 'heading'),
+  kind: fc.constantFrom('paragraph', 'item', 'heading', 'quote', 'callout', 'setext'),
   before: fc.array(nameCharacter, { maxLength: 4, size: 'max' }).map((chars) => chars.join('')),
 });
 
@@ -59,6 +59,9 @@ export function rawOf(link: GeneratedLink): string {
 export function renderLink(link: GeneratedLink): string {
   if (link.kind === 'item') return `- see ${link.before}${rawOf(link)} end`;
   if (link.kind === 'heading') return `## ${link.before}${rawOf(link)} end`;
+  if (link.kind === 'quote') return `> > see ${link.before}${rawOf(link)} end`;
+  if (link.kind === 'callout') return `> [!note]- see ${link.before}${rawOf(link)} end\n> body`;
+  if (link.kind === 'setext') return `Title ${link.before}${rawOf(link)} end\n---`;
   return `Text ${link.before}${rawOf(link)} here.`;
 }
 
@@ -77,6 +80,13 @@ const wikiToken = fc.constantFrom(
   '[x](y "[[t]]")',
   '[x [[in]] y](z)',
   '```\n[[f]]\n```',
+  '> [[q]]',
+  '> [!note] [[c]]\n> body [[b]]',
+  '> ~~~\n> [[f]]\n> ~~~',
+  '>     [[i]]',
+  'T\n\n***\n    [[k]]',
+  'T\n---\n    [[s]]',
+  'T [[s]]\n===',
 );
 
 export const wikiMarkdown = fc
@@ -105,6 +115,19 @@ const deepSingleLine = fc
       markdown,
       links: [target],
       kind: 'deep list (one line)',
+      depth,
+      longestLine: markdown.length,
+    };
+  });
+
+const deepQuote = fc
+  .tuple(fc.integer({ min: 100, max: 12_000 }), robustTarget, fc.boolean())
+  .map(([depth, target, callout]): RobustBlock => {
+    const markdown = `${'> '.repeat(depth)}${callout ? '[!note] ' : ''}see [[${target}]]`;
+    return {
+      markdown,
+      links: [target],
+      kind: callout ? 'deep callout' : 'deep block quote',
       depth,
       longestLine: markdown.length,
     };
@@ -144,7 +167,20 @@ const longParagraph = fc
 
 const shortBlock = fc
   .tuple(
-    fc.constantFrom('heading', 'item', 'paragraph', 'fence', 'indented', 'inline code'),
+    fc.constantFrom(
+      'heading',
+      'item',
+      'paragraph',
+      'fence',
+      'indented',
+      'inline code',
+      'quote',
+      'callout',
+      'quoted fence',
+      'quoted indented code',
+      'break then indented',
+      'setext then indented',
+    ),
     robustTarget,
     lineEnding,
   )
@@ -167,6 +203,21 @@ const shortBlock = fc
         return block(`End.${ending}${ending}    [[${target}]]`, []);
       case 'inline code':
         return block(`Code \`[[${target}]]\` and [[${target}]]`, [target]);
+      case 'quote':
+        return block(`> Quote [[${target}]]${ending}lazy [[${target}]]`, [target, target]);
+      case 'callout':
+        return block(`> [!tip]+ Title [[${target}]]${ending}> body [[${target}]]`, [
+          target,
+          target,
+        ]);
+      case 'quoted fence':
+        return block(['> [!note]', '> ~~~', `> [[${target}]]`, '> ~~~'].join(ending), []);
+      case 'quoted indented code':
+        return block(`>     [[${target}]]`, []);
+      case 'break then indented':
+        return block(`End.${ending}${ending}***${ending}    [[${target}]]`, []);
+      case 'setext then indented':
+        return block(`Title [[${target}]]${ending}---${ending}    [[${target}]]`, [target]);
       default:
         return block(`Text [[${target}]] and more.`, [target]);
     }
@@ -178,6 +229,7 @@ export const robustDocument = fc
       fc.oneof(
         { weight: 1, arbitrary: deepSingleLine },
         { weight: 1, arbitrary: deepMultiLine },
+        { weight: 1, arbitrary: deepQuote },
         { weight: 1, arbitrary: longParagraph },
         { weight: 4, arbitrary: shortBlock },
       ),

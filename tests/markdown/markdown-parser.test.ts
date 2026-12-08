@@ -491,3 +491,172 @@ describe('Markdown Parser — deep nesting', () => {
     ]);
   });
 });
+
+function text(value: string, start: number): InlineNode {
+  return { type: 'text', value, span: { start, end: start + value.length } };
+}
+
+function paragraph(value: string, start: number): ParagraphNode {
+  return {
+    type: 'paragraph',
+    span: { start, end: start + value.length },
+    children: [text(value, start)],
+  };
+}
+
+describe('Markdown Parser — block quotes and callouts (extension x1, CommonMark 0.31.2 §5.1)', () => {
+  it('parses a block quote as a container whose lines may omit the space after ">"', () => {
+    expect(blocks('> one\n>two\n\nafter')).toEqual([
+      {
+        type: 'blockQuote',
+        span: { start: 0, end: 10 },
+        children: [
+          {
+            type: 'paragraph',
+            span: { start: 2, end: 10 },
+            children: [
+              text('one', 2),
+              { type: 'softBreak', span: { start: 5, end: 6 } },
+              text('two', 7),
+            ],
+          },
+        ],
+      },
+      paragraph('after', 12),
+    ]);
+  });
+
+  it('continues the paragraph of a quote on a lazy line, but not a list or a fence', () => {
+    expect(blocks('> quoted\nlazy').map((block) => block.type)).toEqual(['blockQuote']);
+    expect(textValues('> quoted\nlazy')).toEqual(['quoted', 'lazy']);
+    expect(blocks('> quoted\n- item').map((block) => block.type)).toEqual(['blockQuote', 'list']);
+    expect(blocks('> ~~~\ncode').map((block) => block.type)).toEqual(['blockQuote', 'paragraph']);
+  });
+
+  it('ends a quote at a blank line, nests headings, quotes and lists in it, and keeps fenced and indented code inside quotes', () => {
+    expect(blocks('> a\n\n> b').map((block) => block.type)).toEqual(['blockQuote', 'blockQuote']);
+    const [outer] = blocks('> # H\n> > inner\n> - item\n>     code') as [BlockNode];
+
+    expect(outer.type).toBe('blockQuote');
+    expect('children' in outer && outer.children.map((block) => block.type)).toEqual([
+      'heading',
+      'blockQuote',
+      'list',
+    ]);
+    expect(codeValues('> # H\n> > inner\n> - item\n>     code')).toEqual([]);
+    expect(codeValues('> ~~~\n> [[x]]\n> ~~~\n>     [[y]]')).toEqual(['[[x]]\n', '[[y]]\n']);
+  });
+
+  it('reads an Obsidian callout as a callout node with its type and fold marker; the marker stays in the first paragraph', () => {
+    const source = '> [!warning]- Careful [[A]]\n> body';
+
+    expect(blocks(source)).toEqual([
+      {
+        type: 'callout',
+        calloutType: 'warning',
+        fold: '-',
+        span: { start: 0, end: 34 },
+        children: [
+          {
+            type: 'paragraph',
+            span: { start: 2, end: 34 },
+            children: [
+              text('[!warning]- Careful [[A]]', 2),
+              { type: 'softBreak', span: { start: 27, end: 28 } },
+              text('body', 30),
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(only('> [!note]', 'callout')).toMatchObject({ calloutType: 'note', fold: null });
+    expect(only('>> [!tip]+', 'blockQuote')).toMatchObject({
+      children: [{ type: 'callout', calloutType: 'tip', fold: '+' }],
+    });
+  });
+
+  it('does not read a callout marker that is escaped, not on the first line, or followed by other text', () => {
+    for (const source of [
+      '> \\[!note]',
+      '>\n> [!note]',
+      '> [!note]x',
+      '> [!no te]',
+      '> text [!note]',
+    ]) {
+      expect([source, blocks(source)[0]?.type]).toEqual([source, 'blockQuote']);
+    }
+  });
+});
+
+describe('Markdown Parser — thematic breaks and setext headings (extension x1, CommonMark 0.31.2 §4.1, §4.3)', () => {
+  it('reads three or more "*", "-" or "_", optionally spaced, as a thematic break that ends a paragraph', () => {
+    expect(blocks('Text\n***\n- - -\n _ _ _ \n**')).toEqual([
+      paragraph('Text', 0),
+      { type: 'thematicBreak', span: { start: 5, end: 8 } },
+      { type: 'thematicBreak', span: { start: 9, end: 14 } },
+      { type: 'thematicBreak', span: { start: 16, end: 21 } },
+      paragraph('**', 23),
+    ]);
+  });
+
+  it('prefers a thematic break over a list item and keeps a four-space indent as code', () => {
+    expect(blocks('* * *').map((block) => block.type)).toEqual(['thematicBreak']);
+    expect(blocks('- a\n---').map((block) => block.type)).toEqual(['list', 'thematicBreak']);
+    expect(blocks('    ***').map((block) => block.type)).toEqual(['codeBlock']);
+  });
+
+  it('turns a paragraph followed by "=" or "-" underlines into a level 1 or 2 heading over all its lines', () => {
+    expect(blocks('Title [[A]]\n===\n\nTwo\nlines  \n--- ')).toEqual([
+      {
+        type: 'heading',
+        level: 1,
+        span: { start: 0, end: 15 },
+        children: [text('Title [[A]]', 0)],
+      },
+      {
+        type: 'heading',
+        level: 2,
+        span: { start: 17, end: 32 },
+        children: [
+          text('Two', 17),
+          { type: 'softBreak', span: { start: 20, end: 21 } },
+          text('lines', 21),
+        ],
+      },
+    ]);
+  });
+
+  it('does not make a setext heading from a lazy quote line, an indented underline or an underline without a paragraph', () => {
+    expect(blocks('> Text\n===').map((block) => block.type)).toEqual(['blockQuote']);
+    expect(blocks('Text\n    ===').map((block) => block.type)).toEqual(['paragraph']);
+    expect(blocks('===').map((block) => block.type)).toEqual(['paragraph']);
+    expect(blocks('> Text\n---').map((block) => block.type)).toEqual([
+      'blockQuote',
+      'thematicBreak',
+    ]);
+  });
+
+  it('feedback §14: a thematic break or a setext underline ends a paragraph, so the next indented line is code', () => {
+    expect(codeValues('Text\n\n***\n    [[InCode]]')).toEqual(['[[InCode]]\n']);
+    expect(codeValues('Title\n---\n    [[InCode]]')).toEqual(['[[InCode]]\n']);
+  });
+});
+
+describe('Markdown Parser — deep block quotes', () => {
+  it('parses block quotes nested 10,000 levels on one line without overflowing the stack', () => {
+    const depth = 10_000;
+    const source = `${'> '.repeat(depth)}see [[Deep]]`;
+
+    let level: BlockNode[] = parseMarkdown(source).children;
+    for (let index = 0; index < depth; index++) {
+      const [quote] = level;
+      expect([level.length, quote?.type, quote?.span]).toEqual([
+        1,
+        'blockQuote',
+        { start: 2 * index, end: source.length },
+      ]);
+      level = quote !== undefined && 'children' in quote ? (quote.children as BlockNode[]) : [];
+    }
+    expect(level).toEqual([paragraph('see [[Deep]]', 2 * depth)]);
+  });
+});

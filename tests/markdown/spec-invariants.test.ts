@@ -36,7 +36,11 @@ function walk(blocks: readonly BlockNode[]): Walk {
         pending.push(...block.children);
         break;
       case 'listItem':
+      case 'blockQuote':
+      case 'callout':
         pending.push(...block.children);
+        break;
+      case 'thematicBreak':
         break;
       case 'codeBlock':
         result.code.push(block.span);

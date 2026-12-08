@@ -435,6 +435,38 @@ describe('SynoraEngine.build() — negative scenarios (AC-01.4, syntax §3.4)', 
     ]);
   });
 
+  it('AC-02.6, AC-03.2: links in quote and callout text become edges; links in code inside quotes, after a thematic break or after a setext heading do not', async () => {
+    const folder = await directoryWith({
+      'A.md': '',
+      'B.md': '',
+      'C.md': '',
+      'Code.md': '',
+      'Index.md': [
+        '> Quote [[A]]',
+        '',
+        '> [!note] Callout [[B]]',
+        '> ~~~',
+        '> [[Code]]',
+        '> ~~~',
+        '',
+        'Setext [[C]]',
+        '---',
+        '    [[Code]]',
+        '',
+        '***',
+        '    [[Code]]',
+        '',
+        '>     [[Code]]',
+      ].join('\n'),
+    });
+
+    await engine.build(folder);
+
+    expect(engine.getLinks().map((link) => link.text)).toEqual(['[[A]]', '[[B]]', '[[C]]']);
+    expect(engine.getOutgoing('Index.md')).toEqual(['A.md', 'B.md', 'C.md']);
+    expect(engine.getIncoming('Code.md')).toEqual([]);
+  });
+
   async function expectRejectedRebuild(path: string, reason: string): Promise<void> {
     const before = snapshot(engine);
 

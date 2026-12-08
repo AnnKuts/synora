@@ -9,7 +9,15 @@ export interface DocumentNode {
   children: BlockNode[];
 }
 
-export type BlockNode = ParagraphNode | HeadingNode | ListNode | ListItemNode | CodeBlockNode;
+export type BlockNode =
+  | ParagraphNode
+  | HeadingNode
+  | ListNode
+  | ListItemNode
+  | BlockQuoteNode
+  | CalloutNode
+  | ThematicBreakNode
+  | CodeBlockNode;
 
 export interface ParagraphNode {
   type: 'paragraph';
@@ -35,6 +43,26 @@ export interface ListItemNode {
   type: 'listItem';
   span: SourceSpan;
   children: BlockNode[];
+}
+
+export interface BlockQuoteNode {
+  type: 'blockQuote';
+  span: SourceSpan;
+  children: BlockNode[];
+}
+
+/** A block quote whose first line starts with `[!type]`; the marker stays in the first paragraph. */
+export interface CalloutNode {
+  type: 'callout';
+  calloutType: string;
+  fold: '+' | '-' | null;
+  span: SourceSpan;
+  children: BlockNode[];
+}
+
+export interface ThematicBreakNode {
+  type: 'thematicBreak';
+  span: SourceSpan;
 }
 
 export interface CodeBlockNode {

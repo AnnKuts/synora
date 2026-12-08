@@ -27,6 +27,8 @@ const SUPPORTED_REFERENCE_TYPES = new Set([
   'heading',
   'list',
   'item',
+  'block_quote',
+  'thematic_break',
   'code_block',
   'text',
   'softbreak',
@@ -99,19 +101,12 @@ function referenceShape(node: Node): Shape {
   }
 }
 
-function usesOnlySupportedTypes(node: Node, markdown: string): boolean {
+function usesOnlySupportedTypes(node: Node): boolean {
   if (!SUPPORTED_REFERENCE_TYPES.has(node.type)) {
     return false;
   }
-  if (node.type === 'heading') {
-    const [[startLine], [endLine]] = node.sourcepos;
-    const sourceLine = markdown.split(/\r\n|\n|\r/)[startLine - 1] ?? '';
-    if (startLine !== endLine || !/^ {0,3}#{1,6}(?:[ \t]|$)/.test(sourceLine)) {
-      return false;
-    }
-  }
   for (let child = node.firstChild; child !== null; child = child.next) {
-    if (!usesOnlySupportedTypes(child, markdown)) {
+    if (!usesOnlySupportedTypes(child)) {
       return false;
     }
   }
@@ -184,8 +179,8 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
   {
     name: 'construct outside the supported subset',
     reason:
-      'syntax 3.2 and D-018: block quotes, thematic breaks, setext headings, emphasis, HTML, images and hard breaks are text in Synora',
-    applies: (markdown) => !usesOnlySupportedTypes(referenceDocument(markdown), markdown),
+      'syntax 3.2 and D-018: emphasis, HTML, images and hard breaks are text in Synora (block quotes, callouts, thematic breaks and setext headings are parsed since extension x1, D-031)',
+    applies: (markdown) => !usesOnlySupportedTypes(referenceDocument(markdown)),
   },
 ];
 
@@ -302,6 +297,11 @@ function blockShape(node: BlockNode): Shape {
       return { type: 'list', ordered: node.ordered, children: node.children.map(blockShape) };
     case 'listItem':
       return { type: 'item', children: node.children.map(blockShape) };
+    case 'blockQuote':
+    case 'callout':
+      return { type: 'block_quote', children: node.children.map(blockShape) };
+    case 'thematicBreak':
+      return { type: 'thematic_break', children: [] };
     case 'codeBlock':
       return { type: 'code_block', fenced: node.fenced, value: node.value };
   }
