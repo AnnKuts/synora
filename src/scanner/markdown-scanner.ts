@@ -49,10 +49,7 @@ export async function readMarkdownFile(root: string, relativePath: string): Prom
   };
 }
 
-export async function readSelectedMarkdownFile(
-  root: string,
-  relativePath: string,
-): Promise<ScannedFile | null> {
+export async function isSelectedFile(root: string, relativePath: string): Promise<boolean> {
   const segments = relativePath.split('/');
   let path = root;
   for (const [index, segment] of segments.entries()) {
@@ -61,10 +58,17 @@ export async function readSelectedMarkdownFile(
     const stats = await attempt(current, () => lstat(current));
     const included = index === segments.length - 1 ? stats.isFile() : stats.isDirectory();
     if (!included) {
-      return null;
+      return false;
     }
   }
-  return readMarkdownFile(root, relativePath);
+  return true;
+}
+
+export async function readSelectedMarkdownFile(
+  root: string,
+  relativePath: string,
+): Promise<ScannedFile | null> {
+  return (await isSelectedFile(root, relativePath)) ? readMarkdownFile(root, relativePath) : null;
 }
 
 async function collect(
