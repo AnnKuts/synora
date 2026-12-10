@@ -1,4 +1,5 @@
 import { isAbsolute, relative, resolve } from 'node:path';
+import type { NoteService } from '../note-service.js';
 import type { GraphSnapshot } from '../src/snapshot.js';
 
 export const APP_SCHEME = 'synora';
@@ -54,17 +55,48 @@ export interface GraphRequest {
   senderFrame?: { url: string } | null;
 }
 
+function checkSender(event: GraphRequest, developmentUrl: string | undefined, what: string): void {
+  if (!isTrustedSender(event.senderFrame?.url, developmentUrl)) {
+    throw new Error(`${what} requested by an untrusted page`);
+  }
+}
+
 export function graphRequestHandler(
-  snapshot: GraphSnapshot,
+  snapshot: () => GraphSnapshot,
   developmentUrl: string | undefined,
 ): (event: GraphRequest, ...args: unknown[]) => GraphSnapshot {
   return (event, ...args) => {
-    if (!isTrustedSender(event.senderFrame?.url, developmentUrl)) {
-      throw new Error('Graph requested by an untrusted page');
-    }
+    checkSender(event, developmentUrl, 'Graph');
     if (args.length !== 0) {
       throw new Error('The graph request takes no arguments');
     }
-    return snapshot;
+    return snapshot();
+  };
+}
+
+function strings(args: unknown[], count: number): args is string[] {
+  return args.length === count && args.every((arg) => typeof arg === 'string');
+}
+
+export function noteRequestHandlers(
+  service: Pick<NoteService, 'read' | 'save'>,
+  developmentUrl: string | undefined,
+) {
+  return {
+    read: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'Note');
+      if (!strings(args, 1)) {
+        throw new Error('The note request takes one note id');
+      }
+      return service.read(args[0] as string);
+    },
+    save: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'Save');
+      if (!strings(args, 3)) {
+        throw new Error('The save request takes a note id, a text and a baseline');
+      }
+      const [id, text, baseline] = args as [string, string, string];
+      return service.save(id, text, baseline);
+    },
   };
 }

@@ -15,6 +15,7 @@ const hostile: SnapshotNote = {
   outDegree: 2,
   incoming: ['Index.md'],
   outgoing: ['Index.md', 'Missing.md'],
+  links: [],
 };
 
 const index: SnapshotNote = {
@@ -27,6 +28,7 @@ const index: SnapshotNote = {
   outDegree: 1,
   incoming: ['<script>x.md'],
   outgoing: ['<script>x.md'],
+  links: [],
 };
 
 const notesById = new Map([

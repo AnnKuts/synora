@@ -1,13 +1,14 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, ipcMain, net, protocol } from 'electron';
-import { loadSnapshot } from '../synora-graph.js';
-import { GET_GRAPH_CHANNEL } from './ipc.js';
+import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron';
+import { openVault } from '../note-service.js';
+import { GET_GRAPH_CHANNEL, READ_NOTE_CHANNEL, SAVE_NOTE_CHANNEL } from './ipc.js';
 import {
   APP_SCHEME,
   CONTENT_SECURITY_POLICY,
   directoryArgument,
   graphRequestHandler,
+  noteRequestHandlers,
   RENDERER_ENTRY,
   rendererFile,
 } from './protocol.js';
@@ -36,13 +37,20 @@ async function start(): Promise<void> {
   if (directory === null) {
     throw new Error('Missing notes directory: pass --dir <directory>');
   }
-  const snapshot = await loadSnapshot(directory);
+  const vault = await openVault(directory);
+  const snapshot = vault.snapshot();
   process.stdout.write(
     `Synora: ${snapshot.notes.length} notes, ${snapshot.edges.length} edges from ${directory}\n`,
   );
 
   protocol.handle(APP_SCHEME, serveRenderer);
-  ipcMain.handle(GET_GRAPH_CHANNEL, graphRequestHandler(snapshot, developmentUrl));
+  const notes = noteRequestHandlers(vault, developmentUrl);
+  ipcMain.handle(
+    GET_GRAPH_CHANNEL,
+    graphRequestHandler(() => vault.snapshot(), developmentUrl),
+  );
+  ipcMain.handle(READ_NOTE_CHANNEL, notes.read);
+  ipcMain.handle(SAVE_NOTE_CHANNEL, notes.save);
 
   const window = new BrowserWindow({
     width: 1280,
@@ -59,6 +67,18 @@ async function start(): Promise<void> {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
+  window.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(window, {
+      type: 'question',
+      buttons: ['Keep editing', 'Discard changes'],
+      defaultId: 0,
+      cancelId: 0,
+      message: 'This note has unsaved changes.',
+    });
+    if (choice === 1) {
+      event.preventDefault();
+    }
+  });
   window.webContents.on('did-fail-load', (_event, code, description, url) => {
     process.stderr.write(`Error: cannot load ${url} (${code} ${description})\n`);
   });

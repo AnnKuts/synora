@@ -6,6 +6,7 @@ import {
   directoryArgument,
   graphRequestHandler,
   isTrustedSender,
+  noteRequestHandlers,
   RENDERER_ENTRY,
   rendererFile,
 } from '../electron/protocol.js';
@@ -58,15 +59,60 @@ describe('graph IPC', () => {
   });
 
   it('returns the snapshot to the trusted page', () => {
-    const handle = graphRequestHandler(SNAPSHOT, undefined);
+    const handle = graphRequestHandler(() => SNAPSHOT, undefined);
     expect(handle({ senderFrame: { url: RENDERER_ENTRY } })).toBe(SNAPSHOT);
   });
 
   it('refuses untrusted senders and unexpected arguments', () => {
-    const handle = graphRequestHandler(SNAPSHOT, undefined);
+    const handle = graphRequestHandler(() => SNAPSHOT, undefined);
     expect(() => handle({ senderFrame: { url: 'https://example.com/' } })).toThrow('untrusted');
     expect(() => handle({ senderFrame: null })).toThrow('untrusted');
     expect(() => handle({ senderFrame: { url: RENDERER_ENTRY } }, '/etc')).toThrow('no arguments');
+  });
+});
+
+describe('note IPC (P-6, E-2)', () => {
+  const calls: unknown[][] = [];
+  const service = {
+    read: async (id: string) => {
+      calls.push(['read', id]);
+      return { ok: false as const, message: 'read' };
+    },
+    save: async (id: string, text: string, baseline: string) => {
+      calls.push(['save', id, text, baseline]);
+      return { ok: false as const, message: 'save' };
+    },
+  };
+  const trusted = { senderFrame: { url: RENDERER_ENTRY } };
+
+  it('passes a note id, or a note id, text and baseline, to the service for the trusted page', async () => {
+    const handlers = noteRequestHandlers(service, undefined);
+    calls.length = 0;
+
+    expect(await handlers.read(trusted, 'A.md')).toEqual({ ok: false, message: 'read' });
+    expect(await handlers.save(trusted, 'A.md', 'text', 'hash')).toEqual({
+      ok: false,
+      message: 'save',
+    });
+    expect(calls).toEqual([
+      ['read', 'A.md'],
+      ['save', 'A.md', 'text', 'hash'],
+    ]);
+  });
+
+  it('refuses untrusted senders and unexpected arguments before calling the service', () => {
+    const handlers = noteRequestHandlers(service, undefined);
+    calls.length = 0;
+    const untrusted = { senderFrame: { url: 'https://example.com/' } };
+
+    expect(() => handlers.read(untrusted, 'A.md')).toThrow('untrusted');
+    expect(() => handlers.save({ senderFrame: null }, 'A.md', 't', 'h')).toThrow('untrusted');
+    expect(() => handlers.read(trusted)).toThrow('one note id');
+    expect(() => handlers.read(trusted, 'A.md', 'B.md')).toThrow('one note id');
+    expect(() => handlers.read(trusted, { path: '/etc/passwd' })).toThrow('one note id');
+    expect(() => handlers.save(trusted, 'A.md', 't')).toThrow('a text and a baseline');
+    expect(() => handlers.save(trusted, 'A.md', 42, 'h')).toThrow('a text and a baseline');
+    expect(calls).toEqual([]);
   });
 });
 

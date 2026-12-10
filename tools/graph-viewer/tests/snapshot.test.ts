@@ -58,6 +58,16 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
         outDegree: 1,
         incoming: ['B.md', 'C.md'],
         outgoing: ['B.md'],
+        links: [
+          { text: '[[B]]', source: 'A.md', status: 'resolved', target: 'B.md' },
+          {
+            text: '[[Graph]]',
+            source: 'A.md',
+            status: 'ambiguous',
+            candidates: ['x/Graph.md', 'y/Graph.md'],
+          },
+          { text: '[[Missing]]', source: 'A.md', status: 'unresolved' },
+        ],
       },
       {
         id: 'Alone.md',
@@ -69,6 +79,7 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
         outDegree: 0,
         incoming: [],
         outgoing: [],
+        links: [],
       },
       {
         id: 'B.md',
@@ -80,6 +91,10 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
         outDegree: 2,
         incoming: ['A.md', 'B.md'],
         outgoing: ['A.md', 'B.md'],
+        links: [
+          { text: '[[A]]', source: 'B.md', status: 'resolved', target: 'A.md' },
+          { text: '[[B]]', source: 'B.md', status: 'resolved', target: 'B.md' },
+        ],
       },
       {
         id: 'C.md',
@@ -91,6 +106,7 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
         outDegree: 1,
         incoming: [],
         outgoing: ['A.md'],
+        links: [{ text: '[[A]]', source: 'C.md', status: 'resolved', target: 'A.md' }],
       },
       {
         id: 'x/Graph.md',
@@ -102,6 +118,7 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
         outDegree: 0,
         incoming: [],
         outgoing: [],
+        links: [],
       },
       {
         id: 'y/Graph.md',
@@ -113,6 +130,7 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
         outDegree: 0,
         incoming: [],
         outgoing: [],
+        links: [],
       },
     ]);
   });

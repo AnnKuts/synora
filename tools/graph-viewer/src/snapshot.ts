@@ -1,4 +1,4 @@
-import type { NoteId, SynoraEngine } from '../../../src/index.js';
+import type { LinkInfo, NoteId, SynoraEngine } from '../../../src/index.js';
 
 export interface SnapshotNote {
   id: NoteId;
@@ -10,6 +10,7 @@ export interface SnapshotNote {
   outDegree: number;
   incoming: NoteId[];
   outgoing: NoteId[];
+  links: LinkInfo[];
 }
 
 export interface SnapshotEdge {
@@ -24,6 +25,7 @@ export interface GraphSnapshot {
 }
 
 export function createSnapshot(engine: SynoraEngine, vaultName: string): GraphSnapshot {
+  const links = engine.getLinks();
   return {
     vaultName,
     notes: engine.getNotes().map((note) => {
@@ -38,6 +40,7 @@ export function createSnapshot(engine: SynoraEngine, vaultName: string): GraphSn
         outDegree,
         incoming: engine.getIncoming(note.id),
         outgoing: engine.getOutgoing(note.id),
+        links: links.filter((link) => link.source === note.id),
       };
     }),
     edges: engine.getEdges().map((edge) => ({ source: edge.from, target: edge.to })),
