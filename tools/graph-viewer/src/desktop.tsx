@@ -10,7 +10,7 @@ window.synora.getGraph().then(
   (snapshot) => {
     root.render(
       <StrictMode>
-        <App snapshot={snapshot} />
+        <App snapshot={snapshot} source={window.synora} />
       </StrictMode>,
     );
   },

@@ -17,7 +17,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { SynoraEngine } from '../../../src/index.js';
 import { parseNote } from '../../../src/knowledge/knowledge-parser.js';
 import type { ScannedFile } from '../../../src/scanner/markdown-scanner.js';
-import { NoteService } from '../note-service.js';
+import { NoteService, openVault } from '../note-service.js';
+import { renderedWikiLinks } from '../src/components/MarkdownView.js';
+import { parseMarkdown } from '../../../src/markdown/markdown-parser.js';
 import type { NoteContent } from '../src/note-source.js';
 import type { GraphSnapshot, SnapshotNote } from '../src/snapshot.js';
 import { loadSnapshot, synoraGraph } from '../synora-graph.js';
@@ -364,5 +366,28 @@ describe('browser preview endpoint (P-7)', () => {
       message: '../A.md is not a note of this vault',
     });
     expect(post).toEqual({ status: 405, body: '' });
+  });
+});
+
+describe('wiki links in View mode against the real engine (W-1 … W-4)', () => {
+  it('gives every link of examples/notes the status the engine resolved, in document order', async () => {
+    const service = await openVault(
+      join(import.meta.dirname, '..', '..', '..', 'examples', 'notes'),
+    );
+    const snapshot = service.snapshot();
+    const shown: string[] = [];
+    for (const note of snapshot.notes) {
+      const content = await opened(service, note.id);
+      const body = content.content.slice(content.bodyStart);
+      const links = renderedWikiLinks(parseMarkdown(body), body, note.id, note.links);
+      expect(links.map((link) => link.state.status)).toEqual(note.links.map((link) => link.status));
+      shown.push(...links.map((link) => `${note.id}: ${link.text} (${link.state.status})`));
+    }
+
+    expect(shown).toContain('Index.md: Missing Note (unresolved)');
+    expect(shown).toContain('Index.md: quicksort (ambiguous)');
+    expect(shown).toContain('Index.md: Graph Theory (resolved)');
+    expect(shown.some((line) => line.includes('Ignored inside code'))).toBe(false);
+    expect(shown.some((line) => line.includes('[['))).toBe(false);
   });
 });

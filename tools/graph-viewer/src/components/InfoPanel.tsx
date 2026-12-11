@@ -1,0 +1,166 @@
+import type { LinkInfo } from '../../../../src/index.js';
+import type { GraphSnapshot, SnapshotNote } from '../snapshot.js';
+import { NoteButton, NoteDetails } from './NoteDetails.js';
+
+export interface GraphStatistics {
+  notes: number;
+  edges: number;
+  isolated: number;
+  links: number;
+  problemLinks: number;
+}
+
+export interface EdgeSelection {
+  source: string;
+  target: string;
+  mutual: boolean;
+}
+
+export type Selection = { kind: 'node'; id: string } | { kind: 'edge'; edge: EdgeSelection } | null;
+
+export function graphStatistics(snapshot: GraphSnapshot): GraphStatistics {
+  const links = snapshot.notes.flatMap((note) => note.links);
+  return {
+    notes: snapshot.notes.length,
+    edges: snapshot.edges.length,
+    isolated: snapshot.notes.filter((note) => note.inDegree + note.outDegree === 0).length,
+    links: links.length,
+    problemLinks: links.filter((link) => link.status !== 'resolved').length,
+  };
+}
+
+/** The wiki-link occurrences behind one direction of an edge, as the engine resolved them. */
+export function edgeLinks(
+  notesById: ReadonlyMap<string, SnapshotNote>,
+  source: string,
+  target: string,
+): LinkInfo[] {
+  return (notesById.get(source)?.links ?? []).filter(
+    (link) => link.status === 'resolved' && link.target === target,
+  );
+}
+
+interface InfoPanelProps {
+  snapshot: GraphSnapshot;
+  selection: Selection;
+  notesById: ReadonlyMap<string, SnapshotNote>;
+  onSelect: (id: string) => void;
+  tagMatch?: { tag: string; count: number } | null;
+}
+
+function GraphStats({ snapshot }: { snapshot: GraphSnapshot }) {
+  const stats = graphStatistics(snapshot);
+  return (
+    <section className="graph-stats" aria-label="Graph statistics">
+      <h2 className="section-title">Graph</h2>
+      <dl className="properties">
+        <dt>Notes</dt>
+        <dd>{stats.notes}</dd>
+        <dt>Edges</dt>
+        <dd>{stats.edges}</dd>
+        <dt>Isolated notes</dt>
+        <dd>{stats.isolated}</dd>
+        <dt>Wiki links</dt>
+        <dd>{stats.links}</dd>
+        <dt>Unresolved or ambiguous</dt>
+        <dd>{stats.problemLinks}</dd>
+      </dl>
+    </section>
+  );
+}
+
+function LinkTexts({ links }: { links: LinkInfo[] }) {
+  return (
+    <ul className="note-list">
+      {links.map((link, index) => (
+        <li key={index} className="mono">
+          {link.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function EdgeDetails({
+  edge,
+  notesById,
+  onSelect,
+}: { edge: EdgeSelection } & Omit<InfoPanelProps, 'snapshot' | 'selection'>) {
+  const { source, target, mutual } = edge;
+  const title = (id: string) => notesById.get(id)?.title ?? id;
+  const forward = edgeLinks(notesById, source, target);
+  const backward = mutual ? edgeLinks(notesById, target, source) : [];
+  const direction = mutual
+    ? 'Both ways: each note links to the other'
+    : source === target
+      ? 'The note links to itself'
+      : `From ${title(source)} to ${title(target)}`;
+  return (
+    <section className="details" aria-label="Selected edge">
+      <h2 className="details-title">
+        {mutual ? 'Mutual link' : source === target ? 'Self-link' : 'Link'}
+      </h2>
+      <dl className="properties">
+        <dt>Source</dt>
+        <dd>
+          <NoteButton id={source} notesById={notesById} onSelect={onSelect} />
+        </dd>
+        <dt>Target</dt>
+        <dd>
+          <NoteButton id={target} notesById={notesById} onSelect={onSelect} />
+        </dd>
+        <dt>Direction</dt>
+        <dd>{direction}</dd>
+        <dt>Wiki links</dt>
+        <dd>{forward.length + backward.length}</dd>
+      </dl>
+      <h3 className="section-title">
+        Links in {title(source)} ({forward.length})
+      </h3>
+      <LinkTexts links={forward} />
+      {mutual && (
+        <>
+          <h3 className="section-title">
+            Links in {title(target)} ({backward.length})
+          </h3>
+          <LinkTexts links={backward} />
+        </>
+      )}
+    </section>
+  );
+}
+
+export function InfoPanel({
+  snapshot,
+  selection,
+  notesById,
+  onSelect,
+  tagMatch = null,
+}: InfoPanelProps) {
+  if (selection === null) {
+    return (
+      <div className="info-panel">
+        <p className="muted info-empty">Select a node or edge to view details.</p>
+        {tagMatch !== null && (
+          <p className="muted info-empty">
+            {tagMatch.count} of {snapshot.notes.length} notes have the tag {tagMatch.tag}.
+          </p>
+        )}
+        <GraphStats snapshot={snapshot} />
+      </div>
+    );
+  }
+  return (
+    <div className="info-panel">
+      {selection.kind === 'edge' ? (
+        <EdgeDetails edge={selection.edge} notesById={notesById} onSelect={onSelect} />
+      ) : (
+        <NoteDetails
+          note={notesById.get(selection.id) ?? null}
+          notesById={notesById}
+          onSelect={onSelect}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,44 +1,333 @@
-import { useMemo, useState } from 'react';
-import { GraphCanvas } from './components/GraphCanvas.js';
-import { NoteDetails } from './components/NoteDetails.js';
+import { faCrosshairs } from '@fortawesome/free-solid-svg-icons';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { FileExplorer } from './components/FileExplorer.js';
+import { GraphCanvas, type GraphMemory } from './components/GraphCanvas.js';
+import { Icon } from './components/Icon.js';
+import { NoteContent } from './components/NoteContent.js';
+import { type EdgeSelection, InfoPanel, type Selection } from './components/InfoPanel.js';
+import { Sidebar } from './components/Sidebar.js';
+import { Splitter } from './components/Splitter.js';
+import { TagBrowser } from './components/TagBrowser.js';
+import { ActiveTagChip } from './components/TagChips.js';
 import { Toolbar } from './components/Toolbar.js';
+import {
+  fittedWidths,
+  type Layout,
+  loadLayout,
+  sideColumnShown,
+  storeLayout,
+  withDetailsHeight,
+  withExplorerWidth,
+  withGraphWidth,
+} from './layout.js';
+import type { NoteSource } from './note-source.js';
+import { INITIAL_SESSION, isDirty, type Navigation, noteSession } from './note-session.js';
 import type { GraphSnapshot } from './snapshot.js';
+import { tagIndex } from './tags.js';
 
-export function App({ snapshot }: { snapshot: GraphSnapshot }) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+const SAVE_KEY = 's';
+
+export function App({
+  snapshot: initial,
+  source,
+  initialLayout,
+}: {
+  snapshot: GraphSnapshot;
+  source: NoteSource;
+  initialLayout?: Layout;
+}) {
+  const [snapshot, setSnapshot] = useState(initial);
+  const [session, dispatch] = useReducer(noteSession, INITIAL_SESSION);
+  const [layout, setLayout] = useState<Layout>(() => initialLayout ?? loadLayout());
+  const [windowWidth, setWindowWidth] = useState(() =>
+    typeof window === 'undefined' ? Number.POSITIVE_INFINITY : window.innerWidth,
+  );
   const [fitRequest, setFitRequest] = useState(0);
+  const memory = useRef<GraphMemory>({ positions: new Map(), viewport: null });
   const notesById = useMemo(
     () => new Map(snapshot.notes.map((note) => [note.id, note])),
     [snapshot],
   );
   const isEmpty = snapshot.notes.length === 0;
+  const { panel, selectedId } = session;
+  const mode = layout.graphMode;
+  const navigate = useCallback(
+    (navigation: Navigation) => dispatch({ type: 'navigate', navigation }),
+    [],
+  );
+  const open = useCallback((id: string) => navigate({ kind: 'open', id }), [navigate]);
+  const [selectedEdge, setSelectedEdge] = useState<EdgeSelection | null>(null);
+  const [activeTag, setActiveTag] = useState<string | null>(null);
+  const tags = useMemo(() => tagIndex(snapshot.notes), [snapshot]);
+  const activeEntry = tags.find((entry) => entry.tag === activeTag);
+  const matching = useMemo(
+    () => (activeEntry === undefined ? null : new Set(activeEntry.noteIds)),
+    [activeEntry],
+  );
+  const toggleTagFromNote = (tag: string) => {
+    if (tag === activeTag) {
+      setActiveTag(null);
+      return;
+    }
+    setActiveTag(tag);
+    setLayout((current) => ({ ...current, explorerOpen: true, sidebarTab: 'tags' }));
+  };
+  const openFromGraph = useCallback(
+    (id: string) => {
+      setSelectedEdge(null);
+      setLayout((current) =>
+        current.graphMode === 'graph' ? { ...current, graphMode: 'split' } : current,
+      );
+      open(id);
+    },
+    [open],
+  );
+
+  useEffect(() => setSelectedEdge(null), [selectedId, snapshot]);
+  useEffect(() => {
+    if (activeTag !== null && activeEntry === undefined) {
+      setActiveTag(null);
+    }
+  }, [activeTag, activeEntry]);
+  useEffect(() => storeLayout(layout), [layout]);
+  useEffect(() => {
+    const onResize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const loadingId = panel.kind === 'loading' ? panel.id : null;
+  useEffect(() => {
+    if (loadingId === null) {
+      return;
+    }
+    source.readNote(loadingId).then(
+      (result) => dispatch({ type: 'loaded', id: loadingId, result }),
+      (error: unknown) =>
+        dispatch({ type: 'loaded', id: loadingId, result: { ok: false, message: String(error) } }),
+    );
+  }, [loadingId, source]);
+
+  const dirty = isDirty(panel);
+  useEffect(() => {
+    if (!dirty) {
+      return undefined;
+    }
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  const save = () => {
+    if (panel.kind !== 'editing' || panel.saving || !dirty || source.saveNote === undefined) {
+      return;
+    }
+    dispatch({ type: 'saveStarted' });
+    source.saveNote(panel.note.id, panel.text, panel.note.baseline).then(
+      (result) => {
+        if (result.ok) {
+          setSnapshot(result.snapshot);
+          dispatch({ type: 'saved', note: result.note });
+        } else {
+          dispatch({ type: 'saveFailed', message: result.message, baseline: result.baseline });
+        }
+      },
+      (error: unknown) => dispatch({ type: 'saveFailed', message: String(error) }),
+    );
+  };
+  const latestSave = useRef(save);
+  useEffect(() => {
+    latestSave.current = save;
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === SAVE_KEY) {
+        event.preventDefault();
+        latestSave.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const widths = fittedWidths(layout, windowWidth);
+  const selectedNote = selectedId === null ? null : (notesById.get(selectedId) ?? null);
+  const selection: Selection =
+    selectedEdge !== null
+      ? { kind: 'edge', edge: selectedEdge }
+      : selectedId !== null
+        ? { kind: 'node', id: selectedId }
+        : null;
+  const sideShown = sideColumnShown(layout);
+  const columnShown = mode === 'graph' || sideShown;
+  const canvasShown = mode !== 'notes';
+  const detailsShown = layout.infoOpen;
+  const details = (
+    <aside className="details-panel" aria-label="Details">
+      <InfoPanel
+        snapshot={snapshot}
+        selection={selection}
+        notesById={notesById}
+        onSelect={open}
+        tagMatch={
+          activeEntry === undefined
+            ? null
+            : { tag: activeEntry.tag, count: activeEntry.noteIds.length }
+        }
+      />
+    </aside>
+  );
 
   return (
     <div className="app">
       <Toolbar
-        vaultName={snapshot.vaultName}
-        noteCount={snapshot.notes.length}
-        edgeCount={snapshot.edges.length}
-        canFit={!isEmpty}
-        onFit={() => setFitRequest((count) => count + 1)}
+        explorerOpen={layout.explorerOpen}
+        onToggleExplorer={() =>
+          setLayout((current) => ({ ...current, explorerOpen: !current.explorerOpen }))
+        }
+        graphMode={mode}
+        onGraphMode={(graphMode) => setLayout((current) => ({ ...current, graphMode }))}
+        infoOpen={layout.infoOpen}
+        onToggleInfo={() => setLayout((current) => ({ ...current, infoOpen: !current.infoOpen }))}
       />
-      <main className="workspace">
-        {isEmpty ? (
-          <p className="empty-state">This vault has no Markdown notes.</p>
-        ) : (
-          <GraphCanvas
-            notes={snapshot.notes}
-            edges={snapshot.edges}
-            selectedId={selectedId}
-            onSelect={setSelectedId}
-            fitRequest={fitRequest}
+      <main
+        className="layout"
+        style={{
+          gridTemplateColumns: [
+            `${widths.explorer}px`,
+            layout.explorerOpen ? 'var(--splitter)' : '0',
+            'minmax(0, 1fr)',
+            sideShown ? 'var(--splitter)' : '0',
+            `${widths.side}px`,
+          ].join(' '),
+        }}
+      >
+        {layout.explorerOpen && (
+          <>
+            <Sidebar
+              vaultName={snapshot.vaultName}
+              tab={layout.sidebarTab}
+              onTab={(sidebarTab) => setLayout((current) => ({ ...current, sidebarTab }))}
+              files={
+                <FileExplorer
+                  notes={snapshot.notes}
+                  activeId={selectedId}
+                  dirty={dirty}
+                  onOpen={open}
+                />
+              }
+              tags={
+                <TagBrowser
+                  entries={tags}
+                  notesById={notesById}
+                  activeTag={activeEntry?.tag ?? null}
+                  activeNoteId={selectedId}
+                  sort={layout.tagSort}
+                  onSort={(tagSort) => setLayout((current) => ({ ...current, tagSort }))}
+                  onTag={setActiveTag}
+                  onOpen={open}
+                />
+              }
+            />
+            <Splitter
+              label="Resize the file explorer"
+              area="s1"
+              width={widths.explorer}
+              direction={1}
+              onResize={(width) => setLayout((current) => withExplorerWidth(current, width))}
+            />
+          </>
+        )}
+        {mode !== 'graph' &&
+          (isEmpty ? (
+            <section className="workspace" aria-label="Note">
+              <p className="empty-state">This vault has no Markdown notes.</p>
+            </section>
+          ) : (
+            <NoteContent
+              panel={panel}
+              title={selectedNote?.title ?? null}
+              tags={selectedNote?.tags}
+              activeTag={activeEntry?.tag ?? null}
+              onTag={toggleTagFromNote}
+              links={selectedNote?.links}
+              onOpenLink={open}
+              pending={session.pending}
+              canEdit={source.saveNote !== undefined}
+              onBack={session.history.length > 0 ? () => navigate({ kind: 'back' }) : undefined}
+              onEdit={() => dispatch({ type: 'edit' })}
+              onView={() => navigate({ kind: 'view' })}
+              onChange={(text) => dispatch({ type: 'change', text })}
+              onSave={save}
+              onDiscard={() => dispatch({ type: 'discard' })}
+              onKeepEditing={() => dispatch({ type: 'keepEditing' })}
+            />
+          ))}
+        {sideShown && (
+          <Splitter
+            label="Resize the right column"
+            area="s3"
+            width={widths.side}
+            direction={-1}
+            onResize={(width) => setLayout((current) => withGraphWidth(current, width))}
           />
         )}
-        <NoteDetails
-          note={selectedId === null ? null : (notesById.get(selectedId) ?? null)}
-          notesById={notesById}
-          onSelect={setSelectedId}
-        />
+        {columnShown && (
+          <section
+            className={mode === 'graph' ? 'graph-column' : 'graph-column side'}
+            style={{
+              gridArea: mode === 'graph' ? 'center' : 'side',
+              gridTemplateRows:
+                canvasShown && detailsShown
+                  ? `minmax(160px, 1fr) var(--splitter) minmax(96px, ${layout.detailsHeight}px)`
+                  : 'minmax(0, 1fr)',
+            }}
+            aria-label={canvasShown ? 'Graph' : 'Details'}
+          >
+            {canvasShown &&
+              (isEmpty ? (
+                <p className="empty-state">No notes to show.</p>
+              ) : (
+                <div className="graph-view">
+                  <GraphCanvas
+                    notes={snapshot.notes}
+                    edges={snapshot.edges}
+                    selectedId={selectedId}
+                    selectedEdge={selectedEdge}
+                    matching={matching}
+                    onSelect={openFromGraph}
+                    onSelectEdge={setSelectedEdge}
+                    fitRequest={fitRequest}
+                    memory={memory}
+                  />
+                  <div className="graph-controls">
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="Fit the graph to the view"
+                      title="Fit the graph to the view"
+                      onClick={() => setFitRequest((count) => count + 1)}
+                    >
+                      <Icon icon={faCrosshairs} />
+                    </button>
+                    {activeEntry !== undefined && (
+                      <ActiveTagChip tag={activeEntry.tag} onClear={() => setActiveTag(null)} />
+                    )}
+                  </div>
+                </div>
+              ))}
+            {canvasShown && detailsShown && (
+              <Splitter
+                label="Resize the details panel"
+                horizontal
+                width={layout.detailsHeight}
+                direction={-1}
+                onResize={(height) => setLayout((current) => withDetailsHeight(current, height))}
+              />
+            )}
+            {detailsShown && details}
+          </section>
+        )}
       </main>
     </div>
   );

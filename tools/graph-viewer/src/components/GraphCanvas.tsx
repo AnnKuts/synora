@@ -1,82 +1,154 @@
 import cytoscape, { type Core } from 'cytoscape';
-import { useEffect, useRef } from 'react';
+import { type MutableRefObject, useEffect, useMemo, useRef } from 'react';
+import {
+  FOCUS,
+  filteredOutIds,
+  fitZoom,
+  focusExtent,
+  focusZoom,
+  GRAPH_PADDING,
+  GRAPH_TOKENS,
+  type GraphColors,
+  graphElements,
+  graphStyle,
+  LAYOUT_OPTIONS,
+} from '../graph-style.js';
 import type { SnapshotEdge, SnapshotNote } from '../snapshot.js';
+import type { EdgeSelection } from './InfoPanel.js';
+
+export interface GraphMemory {
+  positions: Map<string, cytoscape.Position>;
+  viewport: { zoom: number; pan: cytoscape.Position } | null;
+}
 
 interface GraphCanvasProps {
   notes: SnapshotNote[];
   edges: SnapshotEdge[];
   selectedId: string | null;
-  onSelect: (id: string | null) => void;
+  selectedEdge: EdgeSelection | null;
+  matching: ReadonlySet<string> | null;
+  onSelect: (id: string) => void;
+  onSelectEdge: (edge: EdgeSelection) => void;
   fitRequest: number;
+  memory: MutableRefObject<GraphMemory>;
 }
 
-const PADDING = 48;
+function readColors(element: Element): GraphColors {
+  const style = getComputedStyle(element);
+  const entries = Object.entries(GRAPH_TOKENS).map(([name, [property, fallback]]) => [
+    name,
+    style.getPropertyValue(property).trim() || fallback,
+  ]);
+  return Object.fromEntries(entries) as unknown as GraphColors;
+}
 
-const GRAPH_STYLE: cytoscape.StylesheetJson = [
-  {
-    selector: 'node',
-    style: {
-      'background-color': '#7aa2d6',
-      width: 12,
-      height: 12,
-      label: 'data(label)',
-      color: '#c9ced6',
-      'font-size': 10,
-      'text-valign': 'bottom',
-      'text-margin-y': 5,
-      'text-wrap': 'ellipsis',
-      'text-max-width': '140px',
-    },
-  },
-  {
-    selector: 'edge',
-    style: {
-      width: 1.2,
-      'line-color': '#3d4450',
-      'target-arrow-color': '#3d4450',
-      'target-arrow-shape': 'triangle',
-      'arrow-scale': 0.8,
-      'curve-style': 'bezier',
-    },
-  },
-  { selector: '.faded', style: { opacity: 0.18 } },
-  {
-    selector: 'edge.neighbour',
-    style: { 'line-color': '#7aa2d6', 'target-arrow-color': '#7aa2d6' },
-  },
-  { selector: 'node.selected', style: { 'background-color': '#e4b363', width: 16, height: 16 } },
-];
+const fitted = new WeakMap<Core, string>();
 
-export function GraphCanvas({ notes, edges, selectedId, onSelect, fitRequest }: GraphCanvasProps) {
+function viewportKey(cy: Core): string {
+  const { x, y } = cy.pan();
+  return `${cy.zoom()}:${x}:${y}`;
+}
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
+
+/** Moves the camera to the node with its neighbours in view; positions and layout stay as they are. */
+function focus(cy: Core, node: cytoscape.NodeSingular): void {
+  const neighbourhood = node.closedNeighborhood();
+  const extent = focusExtent(node.position(), neighbourhood.boundingBox({}));
+  const zoom = focusZoom(
+    extent,
+    { width: cy.width(), height: cy.height() },
+    neighbourhood.length > 1,
+  );
+  cy.stop(true);
+  cy.animate(
+    { zoom, center: { eles: node } },
+    { duration: prefersReducedMotion() ? 0 : FOCUS.duration, easing: 'ease-in-out-cubic' },
+  );
+}
+
+function fit(cy: Core): void {
+  cy.stop(true);
+  cy.fit(undefined, GRAPH_PADDING);
+  const zoom = fitZoom(cy.zoom());
+  if (zoom !== cy.zoom()) {
+    cy.zoom(zoom);
+    cy.center();
+  }
+  fitted.set(cy, viewportKey(cy));
+}
+
+/** After the panel changes size, refit unless the user has moved or zoomed the graph since the last fit. */
+function refitAfterResize(cy: Core): void {
+  const untouched = fitted.get(cy) === viewportKey(cy);
+  cy.resize();
+  if (untouched) {
+    fit(cy);
+  }
+}
+
+export function GraphCanvas({
+  notes,
+  edges,
+  selectedId,
+  selectedEdge,
+  matching,
+  onSelect,
+  onSelectEdge,
+  fitRequest,
+  memory,
+}: GraphCanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const graph = useRef<Core | null>(null);
+  const focused = useRef<string | null>(null);
+  const elements = useMemo(() => graphElements(notes, edges), [notes, edges]);
 
   useEffect(() => {
     if (container.current === null) {
       return undefined;
     }
+    const { positions: known, viewport } = memory.current;
+    const keep = notes.length > 0 && notes.every((note) => known.has(note.id));
     const cy = cytoscape({
       container: container.current,
-      elements: [
-        ...notes.map((note) => ({ data: { id: note.id, label: note.title } })),
-        ...edges.map((edge, index) => ({
-          data: { id: `edge-${index}`, source: edge.source, target: edge.target },
-        })),
-      ],
-      style: GRAPH_STYLE,
-      layout: { name: 'cose', animate: false, padding: PADDING },
+      elements,
+      style: graphStyle(readColors(container.current)),
+      layout: { name: 'preset', positions: keep ? Object.fromEntries(known) : {}, fit: false },
       wheelSensitivity: 0.25,
     });
+    if (!keep) {
+      const layout = cy.layout(LAYOUT_OPTIONS);
+      layout.one('layoutstop', () => fit(cy));
+      layout.run();
+    } else if (viewport === null) {
+      fit(cy);
+    } else {
+      cy.viewport(viewport);
+    }
     cy.on('tap', 'node', (event) => onSelect(event.target.id() as string));
-    cy.on('tap', (event) => {
-      if (event.target === cy) onSelect(null);
+    cy.on('tap', 'edge', (event) => {
+      const edge = event.target as cytoscape.EdgeSingular;
+      onSelectEdge({
+        source: edge.data('source') as string,
+        target: edge.data('target') as string,
+        mutual: edge.hasClass('mutual'),
+      });
     });
     graph.current = cy;
+    const resize = new ResizeObserver(() => refitAfterResize(cy));
+    resize.observe(container.current);
     return () => {
+      resize.disconnect();
+      memory.current = {
+        positions: new Map(cy.nodes().map((node) => [node.id(), { ...node.position() }])),
+        viewport: { zoom: cy.zoom(), pan: { ...cy.pan() } },
+      };
       cy.destroy();
       graph.current = null;
     };
-  }, [notes, edges, onSelect]);
+  }, [elements, notes, onSelect, onSelectEdge, memory]);
 
   useEffect(() => {
     const cy = graph.current;
@@ -84,19 +156,51 @@ export function GraphCanvas({ notes, edges, selectedId, onSelect, fitRequest }: 
       return;
     }
     cy.elements().removeClass('faded neighbour selected');
+    if (selectedEdge !== null) {
+      const { source, target, mutual } = selectedEdge;
+      const edge = cy.edges().filter((candidate) => {
+        const [from, to] = [candidate.data('source'), candidate.data('target')];
+        return (from === source && to === target) || (mutual && from === target && to === source);
+      });
+      cy.elements().not(edge.union(edge.connectedNodes())).addClass('faded');
+      edge.connectedNodes().addClass('neighbour');
+      edge.addClass('selected');
+      return;
+    }
     if (selectedId === null) {
+      focused.current = null;
       return;
     }
     const node = cy.getElementById(selectedId);
     const neighbourhood = node.closedNeighborhood();
+    if (selectedId !== focused.current && node.nonempty()) {
+      focus(cy, node);
+    }
+    focused.current = selectedId;
     cy.elements().not(neighbourhood).addClass('faded');
     neighbourhood.addClass('neighbour');
     node.addClass('selected');
-  }, [selectedId]);
+  }, [selectedId, selectedEdge, notes, edges]);
 
   useEffect(() => {
-    if (fitRequest > 0) {
-      graph.current?.fit(undefined, PADDING);
+    const cy = graph.current;
+    if (cy === null) {
+      return;
+    }
+    cy.batch(() => {
+      cy.elements().removeClass('filtered-out');
+      if (matching !== null) {
+        for (const id of filteredOutIds(elements, matching)) {
+          cy.getElementById(id).addClass('filtered-out');
+        }
+      }
+    });
+  }, [elements, matching]);
+
+  useEffect(() => {
+    const cy = graph.current;
+    if (fitRequest > 0 && cy !== null) {
+      fit(cy);
     }
   }, [fitRequest]);
 
