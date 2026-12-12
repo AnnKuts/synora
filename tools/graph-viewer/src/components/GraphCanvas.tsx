@@ -56,7 +56,15 @@ function prefersReducedMotion(): boolean {
 }
 
 /** Moves the camera to the node with its neighbours in view; positions and layout stay as they are. */
-function focus(cy: Core, node: cytoscape.NodeSingular): void {
+const focusedOn = new WeakMap<Core, { id: string; key: string | null }>();
+
+/**
+ * Moves the camera to the node with its neighbours in view; positions and layout stay as they are. The canvas
+ * size is refreshed first: the panel may have just changed (Graph -> Split on a node click), and centring on the
+ * old size would leave the node off-centre in the narrower panel.
+ */
+function focus(cy: Core, node: cytoscape.NodeSingular, animate = true): void {
+  cy.resize();
   const neighbourhood = node.closedNeighborhood();
   const extent = focusExtent(node.position(), neighbourhood.boundingBox({}));
   const zoom = focusZoom(
@@ -65,14 +73,20 @@ function focus(cy: Core, node: cytoscape.NodeSingular): void {
     neighbourhood.length > 1,
   );
   cy.stop(true);
+  focusedOn.set(cy, { id: node.id(), key: null });
   cy.animate(
     { zoom, center: { eles: node } },
-    { duration: prefersReducedMotion() ? 0 : FOCUS.duration, easing: 'ease-in-out-cubic' },
+    {
+      duration: animate && !prefersReducedMotion() ? FOCUS.duration : 0,
+      easing: 'ease-in-out-cubic',
+      complete: () => focusedOn.set(cy, { id: node.id(), key: viewportKey(cy) }),
+    },
   );
 }
 
 function fit(cy: Core): void {
   cy.stop(true);
+  focusedOn.delete(cy);
   cy.fit(undefined, GRAPH_PADDING);
   const zoom = fitZoom(cy.zoom());
   if (zoom !== cy.zoom()) {
@@ -82,12 +96,22 @@ function fit(cy: Core): void {
   fitted.set(cy, viewportKey(cy));
 }
 
-/** After the panel changes size, refit unless the user has moved or zoomed the graph since the last fit. */
+/**
+ * After the panel changes size: refit an untouched overview, or centre the focused note again while the user has not
+ * moved or zoomed the graph since the focus.
+ */
 function refitAfterResize(cy: Core): void {
-  const untouched = fitted.get(cy) === viewportKey(cy);
+  const key = viewportKey(cy);
+  const untouched = fitted.get(cy) === key;
+  const focusTarget = focusedOn.get(cy);
   cy.resize();
   if (untouched) {
     fit(cy);
+  } else if (focusTarget !== undefined && (focusTarget.key === null || focusTarget.key === key)) {
+    const node = cy.getElementById(focusTarget.id);
+    if (node.nonempty()) {
+      focus(cy, node, focusTarget.key === null);
+    }
   }
 }
 
