@@ -18,6 +18,8 @@ import { SynoraEngine } from '../../../src/index.js';
 import { parseNote } from '../../../src/knowledge/knowledge-parser.js';
 import type { ScannedFile } from '../../../src/scanner/markdown-scanner.js';
 import { NoteService, openVault } from '../note-service.js';
+import { snippetByAbbreviation } from '../src/snippets/definitions.js';
+import { expandTemplate } from '../src/snippets/template.js';
 import { renderedWikiLinks } from '../src/components/MarkdownView.js';
 import { parseMarkdown } from '../../../src/markdown/markdown-parser.js';
 import type { NoteContent } from '../src/note-source.js';
@@ -389,5 +391,28 @@ describe('wiki links in View mode against the real engine (W-1 … W-4)', () => 
     expect(shown).toContain('Index.md: Graph Theory (resolved)');
     expect(shown.some((line) => line.includes('Ignored inside code'))).toBe(false);
     expect(shown.some((line) => line.includes('[['))).toBe(false);
+  });
+});
+
+describe('a note started from the ;note snippet (x7)', () => {
+  it('saves through the normal path and appears in the snapshot with its title, aliases and tags', async () => {
+    const { service } = await vault({ 'A.md': '', 'B.md': 'b' });
+    const note = await opened(service, 'A.md');
+    const body = snippetByAbbreviation(';note')?.body ?? '';
+    const text = expandTemplate(body)
+      .text.replace('title: "Note title"', 'title: "Alpha"')
+      .replace('aliases: []', 'aliases: ["First"]')
+      .replace('tags: []', 'tags: ["draft", "67"]')
+      .concat('See [[B]].');
+
+    const result = await service.save('A.md', text, note.baseline);
+
+    if (!result.ok) throw new Error(result.message);
+    expect(result.snapshot.notes.find((n) => n.id === 'A.md')).toMatchObject({
+      title: 'Alpha',
+      aliases: ['First'],
+      tags: ['draft', '67'],
+    });
+    expect(result.snapshot.edges).toEqual([{ source: 'A.md', target: 'B.md' }]);
   });
 });

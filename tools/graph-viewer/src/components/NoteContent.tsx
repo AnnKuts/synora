@@ -12,6 +12,7 @@ import type { ReadOnlyReason } from '../note-source.js';
 import { isDirty, type Navigation, type Panel } from '../note-session.js';
 import { Icon } from './Icon.js';
 import { MarkdownView } from './MarkdownView.js';
+import { NoteEditor } from './NoteEditor.js';
 import { TagChips } from './TagChips.js';
 
 const READ_ONLY_TEXT: Record<ReadOnlyReason, string> = {
@@ -188,13 +189,11 @@ export function NoteContent({
               </div>
             )}
             {panel.error !== null && <Message kind="error">{panel.error}</Message>}
-            <textarea
-              className="note-editor"
+            <NoteEditor
               value={panel.text}
-              onChange={(event) => onChange(event.target.value)}
               readOnly={panel.saving}
-              spellCheck={false}
-              aria-label={`Markdown of ${panel.note.path}`}
+              label={`Markdown of ${panel.note.path}`}
+              onChange={onChange}
             />
           </>
         )}

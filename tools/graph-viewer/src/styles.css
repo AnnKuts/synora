@@ -924,6 +924,103 @@ button.wiki-link:hover {
   white-space: nowrap;
 }
 
+/* Snippets in the editor */
+
+.note-editor-frame {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.snippet-menu {
+  position: absolute;
+  z-index: 10;
+  width: 320px;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.snippet-menu .search-field {
+  margin-bottom: var(--space-1);
+}
+
+.snippet-list {
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.snippet-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.snippet-item .icon {
+  color: var(--muted);
+}
+
+.snippet-item.active {
+  background: var(--selected);
+}
+
+.snippet-item.active .icon {
+  color: var(--accent);
+}
+
+.snippet-item[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.snippet-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.snippet-name {
+  font-size: var(--text-sm);
+}
+
+.snippet-description {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snippet-item.active .snippet-description {
+  color: var(--text);
+}
+
+.snippet-abbreviation {
+  color: var(--muted);
+  font: var(--text-xs) / 1 var(--mono);
+}
+
+.snippet-empty {
+  padding: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.snippet-hint {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
 /* Connections of the selected note: colour, arrow and text together */
 
 .relation-in {

@@ -12,7 +12,10 @@ import {
 import { connectionCounts, GraphLegend } from '../src/components/GraphLegend.js';
 import { Icon } from '../src/components/Icon.js';
 import { MarkdownView, renderedWikiLinks } from '../src/components/MarkdownView.js';
+import { NoteEditor } from '../src/components/NoteEditor.js';
 import { Sidebar } from '../src/components/Sidebar.js';
+import { SnippetMenu } from '../src/components/SnippetMenu.js';
+import { SNIPPETS, type Snippet } from '../src/snippets/definitions.js';
 import { TagBrowser } from '../src/components/TagBrowser.js';
 import { ActiveTagChip } from '../src/components/TagChips.js';
 import { tagIndex, type TagSort } from '../src/tags.js';
@@ -509,6 +512,65 @@ describe('Tag navigation (TG-2 … TG-7)', () => {
 
     expect(html).toContain('<div class="tag-browser">');
     expect(html).not.toContain('role="tree"');
+  });
+});
+
+describe('SnippetMenu (x7 S-2)', () => {
+  const render = (refusalOf: (snippet: Snippet) => string | null) =>
+    renderToStaticMarkup(
+      <SnippetMenu
+        snippets={SNIPPETS}
+        refusalOf={refusalOf}
+        position={{ top: 20, left: 40 }}
+        onPick={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+  it('lists every snippet with icon, name, description and abbreviation; the first is active', () => {
+    const html = render(() => null);
+
+    expect(html).toContain(
+      '<div class="snippet-menu" style="top:20px;left:40px" role="dialog" aria-label="Insert a snippet">',
+    );
+    expect(html).toContain('placeholder="Search snippets" aria-label="Search snippets"');
+    expect(html.match(/role="option"/g)).toHaveLength(6);
+    expect(html).toContain(
+      'id="snippet-0" role="option" aria-selected="true" aria-disabled="false" class="snippet-item active"',
+    );
+    expect(html).toContain('<span class="snippet-name">Note template</span>');
+    expect(html).toContain('<span class="snippet-abbreviation">;callout</span>');
+    expect(html).toContain('data-icon="list-check"');
+  });
+
+  it('shows refused snippets disabled with the reason instead of the description', () => {
+    const html = render((snippet) =>
+      snippet.id === 'meta' ? 'The note already has frontmatter.' : null,
+    );
+
+    expect(html).toContain(
+      'aria-disabled="true" class="snippet-item" title="The note already has frontmatter."',
+    );
+    expect(html).toContain(
+      '<span class="snippet-description">The note already has frontmatter.</span>',
+    );
+  });
+});
+
+describe('NoteEditor (x7)', () => {
+  it('keeps the editor textarea markup of x6 and shows no menu or hint by default', () => {
+    const html = renderToStaticMarkup(
+      <NoteEditor
+        value="text"
+        readOnly={false}
+        label="Markdown of A.md"
+        onChange={() => undefined}
+      />,
+    );
+
+    expect(html).toBe(
+      '<div class="note-editor-frame"><textarea class="note-editor" spellCheck="false" aria-label="Markdown of A.md">text</textarea></div>',
+    );
   });
 });
 
