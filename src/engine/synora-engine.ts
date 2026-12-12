@@ -1,4 +1,10 @@
 import {
+  minSharedTags,
+  type TagRelatedNote,
+  type TagRelation,
+  type TagRelationOptions,
+} from '../graph/tag-relations.js';
+import {
   chmod,
   lstat,
   mkdir,
@@ -376,6 +382,29 @@ export class SynoraEngine implements SynoraApi {
 
   getPageRank(options?: PageRankOptions): PageRankResult {
     return this.state.analysis.getPageRank(options);
+  }
+
+  /** Derived, undirected relations between notes sharing tags; separate from the wiki-link graph (EXT-06). */
+  iterateTagRelations(options?: TagRelationOptions): Generator<TagRelation, void, undefined> {
+    return this.state.tags.relations(minSharedTags(options));
+  }
+
+  getTagRelatedNotes(noteId: NoteId, options?: TagRelationOptions): TagRelatedNote[] {
+    const minShared = minSharedTags(options);
+    this.requireNote(noteId);
+    return this.state.tags.related(noteId, minShared);
+  }
+
+  getSharedTags(a: NoteId, b: NoteId): string[] {
+    this.requireNote(a);
+    this.requireNote(b);
+    return a === b ? [] : this.state.tags.shared(a, b);
+  }
+
+  private requireNote(noteId: NoteId): void {
+    if (!this.state.graph.hasNote(noteId)) {
+      throw new UnknownNoteError(noteId);
+    }
   }
 
   getDiagnostics(): NoteDiagnostic[] {

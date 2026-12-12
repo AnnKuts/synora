@@ -15,4 +15,5 @@ export {
   type PageRankOptions,
   type PageRankResult,
 } from './graph/page-rank.js';
+export type { TagRelatedNote, TagRelation, TagRelationOptions } from './graph/tag-relations.js';
 export { ScanError, type ScanErrorReason } from './scanner/markdown-scanner.js';

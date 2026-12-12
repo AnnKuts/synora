@@ -1,6 +1,7 @@
 import { GraphAnalysis } from '../graph/graph-analysis.js';
 import { buildGraph } from '../graph/graph-builder.js';
 import type { GraphModel } from '../graph/graph-model.js';
+import { TagIndex } from '../graph/tag-relations.js';
 import type { KnowledgeNote } from '../knowledge/types.js';
 import { type LinkResolution, LinkResolver } from '../resolver/link-resolver.js';
 import type { NoteId } from '../types/index.js';
@@ -35,6 +36,7 @@ function removeFrom<K, V>(index: Map<K, Set<V>>, key: K, value: V): void {
 export class KnowledgeGraph {
   readonly graph: GraphModel<KnowledgeNote>;
   readonly analysis: GraphAnalysis;
+  readonly tags = new TagIndex();
   private readonly resolver: LinkResolver;
   private readonly resolutions = new Map<LinkId, LinkResolution>();
   private readonly linksBySource = new Map<NoteId, LinkId[]>();
@@ -45,6 +47,9 @@ export class KnowledgeGraph {
     const resolutions = this.resolver.resolveAll();
     this.graph = buildGraph(notes, resolutions);
     this.analysis = new GraphAnalysis(this.graph);
+    for (const note of notes) {
+      this.tags.set(note.relativePath, note.tags);
+    }
     for (const resolution of resolutions) {
       const source = resolution.occurrence.source;
       let links = this.linksBySource.get(source);
@@ -83,6 +88,7 @@ export class KnowledgeGraph {
       this.removeLinksOf(id);
       this.resolver.removeNote(note);
       this.graph.removeNote(id);
+      this.tags.remove(id);
       this.collectNames(changedNames, note, undefined);
     }
     const ordered = [...changed].sort((a, b) => byCodeUnits(a.relativePath, b.relativePath));
@@ -96,6 +102,7 @@ export class KnowledgeGraph {
         this.graph.replaceNote(note.relativePath, note);
       }
       this.resolver.addNote(note);
+      this.tags.set(note.relativePath, note.tags);
       this.collectNames(changedNames, previous, note);
     }
     for (const note of ordered) {
