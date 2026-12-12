@@ -183,13 +183,27 @@ describe('AC-11.6: update() equals a fresh build after every step of a generated
           }
         }
         if (after.notes().some((note) => note.diagnostics.length > 0)) reached.add('broken yaml');
+        for (const [path, text] of files) {
+          if (text.includes('\r\n')) reached.add('crlf');
+          if (/\r(?!\n)/.test(text)) reached.add('cr');
+          if (text.startsWith('\uFEFF')) reached.add('bom');
+          if (text.includes('```')) reached.add('code body');
+          if (text.includes('> quoted')) reached.add('quote body');
+          if (path.startsWith('p/q/r/')) reached.add('deep path');
+        }
         before = after;
       }
     }
     expect(sorted([...reached])).toEqual([
       'becomes ambiguous',
+      'bom',
       'broken yaml',
+      'code body',
+      'cr',
+      'crlf',
+      'deep path',
       'only target deleted',
+      'quote body',
       'rename',
       'tier alias',
       'tier change',

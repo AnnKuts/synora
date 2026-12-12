@@ -8,6 +8,8 @@ export const PATHS = [
   'D.md',
   'y/Café.md',
   'z/Café.md',
+  'p/q/r/Deep note.md',
+  'Gr#aph.md',
 ] as const;
 
 const TITLES = ['Sea', 'Ocean', 'A', 'Café', 'Café'] as const;
@@ -23,6 +25,9 @@ const TARGETS = [
   'Café',
   'y/Café',
   'z/Café',
+  'p/q/r/Deep note',
+  'Deep note',
+  'Gr\\#aph',
   'Missing',
 ] as const;
 
@@ -31,6 +36,9 @@ export interface NoteSpec {
   aliases: string[];
   links: string[];
   brokenYaml: boolean;
+  ending: '\n' | '\r\n' | '\r';
+  bom: boolean;
+  extra: 'none' | 'code' | 'quote';
 }
 
 export type Operation =
@@ -45,6 +53,9 @@ const specWithBrokenYaml: fc.Arbitrary<NoteSpec> = fc.record({
   aliases: fc.subarray([...ALIASES], { maxLength: 2 }),
   links: fc.array(fc.constantFrom(...TARGETS), { maxLength: 5, size: 'max' }),
   brokenYaml: fc.integer({ min: 0, max: 9 }).map((roll) => roll === 0),
+  ending: fc.constantFrom('\n' as const, '\r\n' as const, '\r' as const),
+  bom: fc.integer({ min: 0, max: 5 }).map((roll) => roll === 0),
+  extra: fc.constantFrom('none' as const, 'none' as const, 'code' as const, 'quote' as const),
 });
 
 const operation: fc.Arbitrary<Operation> = fc.oneof(
@@ -77,14 +88,22 @@ export const scenario: fc.Arbitrary<Scenario> = fc.record({
 
 export function render(value: NoteSpec): string {
   const body = value.links.map((target) => `[[${target}]]`).join(' and ');
-  if (value.brokenYaml) {
-    return `---\ntitle: [unclosed\n---\n${body}\n`;
-  }
+  const extra =
+    value.extra === 'code'
+      ? '\n```\n[[A]] [[Missing]]\n```\n'
+      : value.extra === 'quote'
+        ? '\n> quoted [[B]] and `[[Sea]]`\n'
+        : '';
   const fields = [
     ...(value.title === null ? [] : [`title: ${JSON.stringify(value.title)}`]),
     ...(value.aliases.length === 0 ? [] : [`aliases: ${JSON.stringify(value.aliases)}`]),
   ];
-  return fields.length === 0 ? `${body}\n` : `---\n${fields.join('\n')}\n---\n${body}\n`;
+  const text = value.brokenYaml
+    ? `---\ntitle: [unclosed\n---\n${body}\n${extra}`
+    : fields.length === 0
+      ? `${body}\n${extra}`
+      : `---\n${fields.join('\n')}\n---\n${body}\n${extra}`;
+  return (value.bom ? '\uFEFF' : '') + text.replaceAll('\n', value.ending);
 }
 
 export interface Step {

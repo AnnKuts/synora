@@ -7,8 +7,8 @@ import { type LinkInfo, RenameError, SynoraEngine } from '../../src/index.js';
 import { runs } from '../support/property.js';
 import { filesOf, stateOf, vaultWith } from './support/vault-files.js';
 
-const NAMES = ['A', 'B', 'Note', 'Gr#aph', 'Ж', 'x y', 'Dup'];
-const FOLDERS = ['', 'f/', 'g/h/'];
+const NAMES = ['A', 'B', 'Note', 'Gr#aph', 'Ж', 'x y', 'Dup', 'x<b>', 'q`r`', '[s]', '\u00E9'];
+const FOLDERS = ['', 'f/', 'g/h/', 'g/h/i/'];
 
 const path = fc
   .tuple(fc.constantFrom(...FOLDERS), fc.constantFrom(...NAMES))
@@ -25,7 +25,7 @@ const linkText = (paths: readonly string[]) =>
       fc.option(fc.constantFrom('Label', 'x|y'), { nil: null }),
     )
     .map(([target, heading, label]) => {
-      const escaped = target.replace(/[#|]/g, '\\$&');
+      const escaped = target.replace(/[#|<`[\]]/g, '\\$&');
       const tail = `${heading === null ? '' : `#${heading}`}${label === null ? '' : `|${label.replace('|', '\\|')}`}`;
       return `[[${escaped}${tail}]]`;
     });
@@ -46,6 +46,17 @@ const vault = fc.uniqueArray(path, { minLength: 2, maxLength: 6, size: 'max' }).
     to: fc.oneof(
       { weight: 5, arbitrary: path },
       { weight: 1, arbitrary: fc.constantFrom(...paths) },
+      {
+        weight: 1,
+        arbitrary: fc.constantFrom(
+          'bad\u0000.md',
+          'bad\uD800.md',
+          'we\\ird.md',
+          'a/../b.md',
+          'f/.md',
+          'x\ny.md',
+        ),
+      },
     ),
   }),
 );
@@ -182,6 +193,7 @@ describe('SynoraEngine.renameNote() — generated vaults on real folders (extens
     expect(outcomes['renamed']).toBeGreaterThan(30);
     expect(outcomes['destination-exists']).toBeGreaterThan(5);
     expect(outcomes['meaning-changed']).toBeGreaterThan(5);
+    expect(outcomes['invalid-path']).toBeGreaterThan(5);
     expect(rewrittenLinks).toBeGreaterThan(50);
   }, 300_000);
 });
