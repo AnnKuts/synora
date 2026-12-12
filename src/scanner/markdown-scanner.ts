@@ -1,3 +1,4 @@
+import { compareNoteIds, fileNameOf } from '../notes/note-id.js';
 import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -43,7 +44,7 @@ export async function readMarkdownFile(root: string, relativePath: string): Prom
   const path = join(root, relativePath);
   const content = await attempt(path, () => readFile(path, 'utf8'));
   return {
-    fileName: relativePath.slice(relativePath.lastIndexOf('/') + 1),
+    fileName: fileNameOf(relativePath),
     relativePath,
     content: content.startsWith(BYTE_ORDER_MARK) ? content.slice(1) : content,
   };
@@ -96,7 +97,5 @@ export async function scanMarkdownFiles(root: string): Promise<ScannedFile[]> {
   }
   const files: ScannedFile[] = [];
   await collect(root, '', files);
-  return files.sort((a, b) =>
-    a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0,
-  );
+  return files.sort((a, b) => compareNoteIds(a.relativePath, b.relativePath));
 }

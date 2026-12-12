@@ -1,3 +1,4 @@
+import { compareNoteIds } from '../notes/note-id.js';
 import type { NoteId } from '../types/index.js';
 
 export type Adjacency = ReadonlyMap<NoteId, readonly NoteId[]>;
@@ -47,7 +48,7 @@ export function stronglyConnectedComponents(adjacency: Adjacency): NoteId[][] {
               break;
             }
           }
-          components.push(component.sort(byCodeUnits));
+          components.push(component.sort(compareNoteIds));
         }
         const parent = frames.at(-1);
         if (parent !== undefined) {
@@ -60,7 +61,7 @@ export function stronglyConnectedComponents(adjacency: Adjacency): NoteId[][] {
       }
     }
   }
-  return components.sort((a, b) => byCodeUnits(a[0] as NoteId, b[0] as NoteId));
+  return components.sort((a, b) => compareNoteIds(a[0] as NoteId, b[0] as NoteId));
 }
 
 export function* elementaryCycles(adjacency: Adjacency): Generator<NoteId[], void, undefined> {
@@ -146,8 +147,4 @@ function unblock(id: NoteId, blocked: Set<NoteId>, blockedBy: Map<NoteId, Set<No
     pending.push(...(blockedBy.get(current) ?? []));
     blockedBy.delete(current);
   }
-}
-
-function byCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }

@@ -1,3 +1,4 @@
+import { fileNameOf } from '../notes/note-id.js';
 import {
   minSharedTags,
   type TagRelatedNote,
@@ -85,7 +86,7 @@ async function readOriginal(root: string, relativePath: NoteId): Promise<Origina
   return {
     file: {
       relativePath,
-      fileName: relativePath.slice(relativePath.lastIndexOf('/') + 1),
+      fileName: fileNameOf(relativePath),
       content: text.slice(byteOrderMark.length),
     },
     byteOrderMark,

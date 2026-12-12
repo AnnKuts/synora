@@ -1,3 +1,4 @@
+import { compareNoteIds } from '../notes/note-id.js';
 import { GraphAnalysis } from '../graph/graph-analysis.js';
 import { buildGraph } from '../graph/graph-builder.js';
 import type { GraphModel } from '../graph/graph-model.js';
@@ -10,10 +11,6 @@ export type LinkId = string;
 
 export function linkId(source: NoteId, index: number): LinkId {
   return JSON.stringify([source, index]);
-}
-
-function byCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function addTo<K, V>(index: Map<K, Set<V>>, key: K, value: V): void {
@@ -66,14 +63,14 @@ export class KnowledgeGraph {
   notes(): KnowledgeNote[] {
     return this.graph
       .getNoteIds()
-      .sort(byCodeUnits)
+      .sort(compareNoteIds)
       .map((id) => this.requireNote(id));
   }
 
   links(): LinkResolution[] {
     return this.graph
       .getNoteIds()
-      .sort(byCodeUnits)
+      .sort(compareNoteIds)
       .flatMap((id) => (this.linksBySource.get(id) ?? []).map((link) => this.requireLink(link)));
   }
 
@@ -91,7 +88,7 @@ export class KnowledgeGraph {
       this.tags.remove(id);
       this.collectNames(changedNames, note, undefined);
     }
-    const ordered = [...changed].sort((a, b) => byCodeUnits(a.relativePath, b.relativePath));
+    const ordered = [...changed].sort((a, b) => compareNoteIds(a.relativePath, b.relativePath));
     for (const note of ordered) {
       const previous = this.graph.getNote(note.relativePath);
       if (previous === undefined) {
