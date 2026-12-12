@@ -10,6 +10,7 @@ import {
   GRAPH_FONT_FACES,
   filteredOutIds,
   selectionRelations,
+  tagRelationElements,
   GRAPH_PADDING,
   GRAPH_TOKENS,
   graphElements,
@@ -330,5 +331,33 @@ describe('graph label font', () => {
 
   it('preloads exactly the faces the canvas draws with', () => {
     expect(GRAPH_FONT_FACES).toEqual(['400 12px "IBM Plex Sans"', '500 12px "IBM Plex Sans"']);
+  });
+});
+
+describe('tag relation edges (EXT-06.6)', () => {
+  it('are dashed, undirected (no arrowheads), muted amber and curved apart from wiki-link edges', () => {
+    expect(style('edge.tag-relation')).toMatchObject({
+      'line-style': 'dashed',
+      'line-color': '#a8936c',
+      'target-arrow-shape': 'none',
+      'source-arrow-shape': 'none',
+      'curve-style': 'unbundled-bezier',
+    });
+    const rules = (graphStyle(colors) as Array<{ selector: string }>).map((rule) => rule.selector);
+    expect(rules.indexOf('edge.tag-relation')).toBeLessThan(rules.indexOf('edge.selected'));
+  });
+
+  it('become their own elements with the pair and the shared tags, apart from the wiki-link elements', () => {
+    const elements = tagRelationElements([{ notes: ['A', 'B'], sharedTags: ['x', 'y'] }]);
+
+    expect(elements).toEqual([
+      {
+        data: { id: 'tag:["A","B"]', source: 'A', target: 'B', sharedTags: ['x', 'y'] },
+        classes: 'tag-relation',
+      },
+    ]);
+    const links = graphElements(['A', 'B'].map(note), [edge('A', 'B')]);
+    expect(new Set([...links, ...elements].map(({ data }) => data.id)).size).toBe(4);
+    expect(selectionRelations(links, 'A').size).toBe(2);
   });
 });

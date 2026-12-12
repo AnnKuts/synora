@@ -10,6 +10,7 @@ import { Sidebar, SidebarRail } from './components/Sidebar.js';
 import { Splitter } from './components/Splitter.js';
 import { TagBrowser } from './components/TagBrowser.js';
 import { ActiveTagChip } from './components/TagChips.js';
+import { TagLayerControls, type TagThreshold } from './components/TagLayerControls.js';
 import { Toolbar } from './components/Toolbar.js';
 import {
   clickOpensNote,
@@ -60,6 +61,26 @@ export function App({
   const open = useCallback((id: string) => navigate({ kind: 'open', id }), [navigate]);
   const [selectedEdge, setSelectedEdge] = useState<EdgeSelection | null>(null);
   const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [tagLayer, setTagLayer] = useState(false);
+  const [tagThreshold, setTagThreshold] = useState<TagThreshold>(1);
+  const drawnTagRelations = useMemo(
+    () =>
+      tagLayer
+        ? snapshot.tagRelations.relations.filter(
+            ({ sharedTags }) => sharedTags.length >= tagThreshold,
+          )
+        : [],
+    [snapshot, tagLayer, tagThreshold],
+  );
+  const tagRelatedCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { notes } of snapshot.tagRelations.relations) {
+      for (const id of notes) {
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [snapshot]);
   const tags = useMemo(() => tagIndex(snapshot.notes), [snapshot]);
   const activeEntry = tags.find((entry) => entry.tag === activeTag);
   const matching = useMemo(
@@ -109,6 +130,11 @@ export function App({
     }
   }, [selectedId]);
   useEffect(() => setSelectedEdge(null), [selectedId, snapshot]);
+  useEffect(() => {
+    if (!tagLayer) {
+      setSelectedEdge((edge) => (edge?.sharedTags === undefined ? edge : null));
+    }
+  }, [tagLayer]);
   useEffect(() => {
     if (graphNodeId !== null && !notesById.has(graphNodeId)) {
       setGraphNodeId(null);
@@ -205,6 +231,11 @@ export function App({
         notesById={notesById}
         onSelect={openFromList}
         overview={mode !== 'notes'}
+        onTag={toggleTagFromNote}
+        tagRelatedOf={(id) => ({
+          count: tagRelatedCounts.get(id) ?? 0,
+          atLeast: snapshot.tagRelations.truncated,
+        })}
         onOpenNote={openInWorkspace}
         openNoteId={mode === 'graph' ? null : selectedId}
         tagMatch={
@@ -340,6 +371,7 @@ export function App({
                     selectedId={graphNodeId}
                     selectedEdge={selectedEdge}
                     matching={matching}
+                    tagRelations={drawnTagRelations}
                     onSelect={tapNode}
                     onOpen={openInWorkspace}
                     onClear={clearGraphSelection}
@@ -358,6 +390,14 @@ export function App({
                     >
                       <Icon icon={faCrosshairs} />
                     </button>
+                    <TagLayerControls
+                      enabled={tagLayer}
+                      onToggle={() => setTagLayer((current) => !current)}
+                      threshold={tagThreshold}
+                      onThreshold={setTagThreshold}
+                      data={snapshot.tagRelations}
+                      shown={drawnTagRelations.length}
+                    />
                     {activeEntry !== undefined && (
                       <ActiveTagChip tag={activeEntry.tag} onClear={() => setActiveTag(null)} />
                     )}

@@ -16,6 +16,8 @@ export interface EdgeSelection {
   source: string;
   target: string;
   mutual: boolean;
+  /** Present for a tag relation (undirected, derived from shared tags); absent for a wiki-link edge. */
+  sharedTags?: string[];
 }
 
 export type Selection = { kind: 'node'; id: string } | { kind: 'edge'; edge: EdgeSelection } | null;
@@ -51,6 +53,9 @@ interface InfoPanelProps {
   /** Graph statistics and the empty-state prompt belong to Graph and Split, not to Notes. */
   overview?: boolean;
   onOpenNote?: (id: string) => void;
+  /** Activates the tag filter, used by the shared-tag chips of a tag relation. */
+  onTag?: (tag: string) => void;
+  tagRelatedOf?: (id: string) => { count: number; atLeast: boolean };
   /** The note open in the workspace; a selected node that is already open needs no Open action. */
   openNoteId?: string | null;
 }
@@ -137,6 +142,53 @@ function EdgeDetails({
   );
 }
 
+/** A derived relation between two notes that share tags: undirected, not a wiki link (EXT-06). */
+function TagRelationDetails({
+  notes,
+  sharedTags,
+  notesById,
+  onSelect,
+  onTag,
+}: {
+  notes: [string, string];
+  sharedTags: readonly string[];
+  notesById: ReadonlyMap<string, SnapshotNote>;
+  onSelect: (id: string) => void;
+  onTag: ((tag: string) => void) | undefined;
+}) {
+  return (
+    <section className="details" aria-label="Selected tag relation">
+      <h2 className="details-title">Tag relation</h2>
+      <dl className="properties">
+        <dt>Notes</dt>
+        <dd>
+          <NoteButton id={notes[0]} notesById={notesById} onSelect={onSelect} />
+          {' and '}
+          <NoteButton id={notes[1]} notesById={notesById} onSelect={onSelect} />
+        </dd>
+        <dt>Direction</dt>
+        <dd>Undirected: the notes share tags; neither links to the other through it</dd>
+        <dt>Shared tags</dt>
+        <dd>{sharedTags.length}</dd>
+      </dl>
+      <ul className="tag-row expanded" aria-label="Shared tags">
+        {sharedTags.map((tag) => (
+          <li key={tag}>
+            <button
+              type="button"
+              className="tag"
+              title={`Show notes tagged ${tag}`}
+              onClick={() => onTag?.(tag)}
+            >
+              {tag}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function InfoPanel({
   snapshot,
   selection,
@@ -145,6 +197,8 @@ export function InfoPanel({
   tagMatch = null,
   overview = true,
   onOpenNote,
+  onTag,
+  tagRelatedOf,
   openNoteId = null,
 }: InfoPanelProps) {
   if (selection === null) {
@@ -169,13 +223,22 @@ export function InfoPanel({
   }
   return (
     <div className="info-panel">
-      {selection.kind === 'edge' ? (
+      {selection.kind === 'edge' && selection.edge.sharedTags !== undefined ? (
+        <TagRelationDetails
+          notes={[selection.edge.source, selection.edge.target]}
+          sharedTags={selection.edge.sharedTags}
+          notesById={notesById}
+          onSelect={onSelect}
+          onTag={onTag}
+        />
+      ) : selection.kind === 'edge' ? (
         <EdgeDetails edge={selection.edge} notesById={notesById} onSelect={onSelect} />
       ) : (
         <NoteDetails
           note={notesById.get(selection.id) ?? null}
           notesById={notesById}
           onSelect={onSelect}
+          tagRelated={tagRelatedOf?.(selection.id)}
           action={
             onOpenNote !== undefined && selection.id !== openNoteId ? (
               <button type="button" className="button" onClick={() => onOpenNote(selection.id)}>

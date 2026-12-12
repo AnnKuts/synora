@@ -13,6 +13,8 @@ interface NoteDetailsProps {
   notesById: ReadonlyMap<string, SnapshotNote>;
   onSelect: (id: string) => void;
   action?: ReactNode;
+  /** Notes related through shared tags (EXT-06), kept apart from the wiki-link statistics. */
+  tagRelated?: { count: number; atLeast: boolean } | undefined;
 }
 
 function NoteList({
@@ -93,7 +95,7 @@ export function neighbourGroups(note: SnapshotNote) {
   };
 }
 
-export function NoteDetails({ note, notesById, onSelect, action }: NoteDetailsProps) {
+export function NoteDetails({ note, notesById, onSelect, action, tagRelated }: NoteDetailsProps) {
   if (note === null) {
     return (
       <aside className="details">
@@ -134,6 +136,15 @@ export function NoteDetails({ note, notesById, onSelect, action }: NoteDetailsPr
             <span className="link-status unresolved"> · {problems} unresolved or ambiguous</span>
           )}
         </dd>
+        {tagRelated !== undefined && (
+          <>
+            <dt>Related by tags</dt>
+            <dd>
+              {tagRelated.atLeast ? 'at least ' : ''}
+              {tagRelated.count} {tagRelated.count === 1 ? 'note' : 'notes'}
+            </dd>
+          </>
+        )}
       </dl>
       {groups.mutual.length > 0 && (
         <>

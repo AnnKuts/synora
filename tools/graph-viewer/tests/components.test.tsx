@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { App } from '../src/App.js';
-import { faFolderOpen, faTag } from '@fortawesome/free-solid-svg-icons';
+import { faFolderOpen, faTag, faTags } from '@fortawesome/free-solid-svg-icons';
 import { FileExplorer } from '../src/components/FileExplorer.js';
 import {
   edgeLinks,
@@ -18,8 +18,9 @@ import { SnippetMenu } from '../src/components/SnippetMenu.js';
 import { SNIPPETS, type Snippet } from '../src/snippets/definitions.js';
 import { TagBrowser } from '../src/components/TagBrowser.js';
 import { ActiveTagChip } from '../src/components/TagChips.js';
+import { TagLayerControls } from '../src/components/TagLayerControls.js';
 import { tagIndex, type TagSort } from '../src/tags.js';
-import type { LinkInfo } from '../../../src/index.js';
+import type { LinkInfo, TagRelation } from '../../../src/index.js';
 import { parseMarkdown } from '../../../src/markdown/markdown-parser.js';
 import { NoteContent } from '../src/components/NoteContent.js';
 import { NoteDetails, neighbourGroups } from '../src/components/NoteDetails.js';
@@ -27,7 +28,7 @@ import { Toolbar } from '../src/components/Toolbar.js';
 import { DEFAULT_LAYOUT, type GraphMode, type Layout } from '../src/layout.js';
 import type { NoteContent as Note, NoteSource } from '../src/note-source.js';
 import type { Navigation, Panel } from '../src/note-session.js';
-import type { GraphSnapshot, SnapshotNote } from '../src/snapshot.js';
+import { type GraphSnapshot, NO_TAG_RELATIONS, type SnapshotNote } from '../src/snapshot.js';
 
 const hostile: SnapshotNote = {
   id: '<script>x.md',
@@ -189,7 +190,12 @@ describe('Toolbar and App', () => {
   });
 
   it('shows empty states instead of the canvas for a vault without notes', () => {
-    const empty: GraphSnapshot = { vaultName: 'empty', notes: [], edges: [] };
+    const empty: GraphSnapshot = {
+      vaultName: 'empty',
+      notes: [],
+      edges: [],
+      tagRelations: NO_TAG_RELATIONS,
+    };
 
     const html = renderToStaticMarkup(
       <App snapshot={empty} source={browserSource} initialLayout={DEFAULT_LAYOUT} />,
@@ -211,6 +217,7 @@ describe('InfoPanel: details of the selected graph element (D-2 … D-4)', () =>
       { source: 'Index.md', target: '<script>x.md' },
       { source: '<script>x.md', target: 'Index.md' },
     ],
+    tagRelations: NO_TAG_RELATIONS,
   };
   const linkedById = new Map([
     [linked.id, linked],
@@ -359,6 +366,7 @@ describe('App layout (U-1, U-4, U-5, U-6, U-7, D-1)', () => {
     vaultName: 'notes <v>',
     notes: [index, hostile],
     edges: [],
+    tagRelations: NO_TAG_RELATIONS,
   };
   const render = (layout: Partial<Layout>) =>
     renderToStaticMarkup(
@@ -563,7 +571,12 @@ describe('Tag navigation (TG-2 … TG-7)', () => {
   });
 
   it('counts the matching notes in the details panel without changing the statistics', () => {
-    const snapshot: GraphSnapshot = { vaultName: 'v', notes: vaultNotes, edges: [] };
+    const snapshot: GraphSnapshot = {
+      vaultName: 'v',
+      notes: vaultNotes,
+      edges: [],
+      tagRelations: NO_TAG_RELATIONS,
+    };
     const plain = renderToStaticMarkup(
       <InfoPanel
         snapshot={snapshot}
@@ -589,7 +602,7 @@ describe('Tag navigation (TG-2 … TG-7)', () => {
   it('opens the Tags tab in the app when the layout says so', () => {
     const html = renderToStaticMarkup(
       <App
-        snapshot={{ vaultName: 'v', notes: vaultNotes, edges: [] }}
+        snapshot={{ vaultName: 'v', notes: vaultNotes, edges: [], tagRelations: NO_TAG_RELATIONS }}
         source={browserSource}
         initialLayout={{ ...DEFAULT_LAYOUT, sidebarTab: 'tags' }}
       />,
@@ -697,6 +710,114 @@ describe('GraphLegend (connections of the selected note)', () => {
     expect(html).toContain('data-icon="arrow-left-long" viewBox');
     expect(html).toMatch(/class="icon relation-in"[^>]*>.*?<\/svg>Incoming \(0\)/);
     expect(html).toMatch(/class="icon relation-out"[^>]*>.*?<\/svg>Outgoing \(0\)/);
+  });
+});
+
+describe('Tag relations in the viewer (EXT-06.6)', () => {
+  const data = (relations: TagRelation[], truncated = false) => ({
+    relations,
+    truncated,
+    limit: 3000,
+  });
+  const controls = (enabled: boolean, truncated = false) =>
+    renderToStaticMarkup(
+      <TagLayerControls
+        enabled={enabled}
+        onToggle={() => undefined}
+        threshold={2}
+        onThreshold={() => undefined}
+        data={data([{ notes: ['A.md', 'B.md'], sharedTags: ['x', 'y'] }], truncated)}
+        shown={1}
+      />,
+    );
+
+  it('offers an off toggle by default with an icon and tooltip, and no threshold while off', () => {
+    const html = controls(false);
+
+    expect(html).toBe(
+      `<button type="button" class="icon-button" aria-pressed="false" aria-label="Show relations through shared tags" title="Show relations through shared tags"><svg class="icon" data-icon="tags" viewBox="0 0 ${faTags.icon[0]} 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="${String(faTags.icon[4])}"></path></svg></button>`,
+    );
+  });
+
+  it('shows the shared-tag threshold when on, and says so when the drawing limit was reached', () => {
+    const on = controls(true);
+    const truncated = controls(true, true);
+
+    expect(on).toContain('aria-pressed="true" aria-label="Hide relations through shared tags"');
+    expect(on).toContain(
+      'aria-pressed="true" title="Relations with at least 2 shared tags">≥2</button>',
+    );
+    expect(on).not.toContain('tag-layer-limit');
+    expect(truncated).toContain(
+      '<span class="tag-layer-limit" role="status">First 3,000 relations only; 1 shown</span>',
+    );
+  });
+
+  it('shows a selected tag relation as undirected, with both notes and the shared tags as chips', () => {
+    const html = renderToStaticMarkup(
+      <InfoPanel
+        snapshot={{
+          vaultName: 'v',
+          notes: [index, hostile],
+          edges: [],
+          tagRelations: NO_TAG_RELATIONS,
+        }}
+        selection={{
+          kind: 'edge',
+          edge: {
+            source: 'Index.md',
+            target: '<script>x.md',
+            mutual: false,
+            sharedTags: ['maths', '67'],
+          },
+        }}
+        notesById={notesById}
+        onSelect={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('<h2 class="details-title">Tag relation</h2>');
+    expect(html).toContain(
+      '<dd>Undirected: the notes share tags; neither links to the other through it</dd>',
+    );
+    expect(html).toContain('<dt>Shared tags</dt><dd>2</dd>');
+    expect(html).toContain(
+      '<button type="button" class="tag" title="Show notes tagged maths">maths</button>',
+    );
+    expect(html).not.toContain('Wiki links');
+  });
+
+  it('lists notes related by tags apart from the wiki-link statistics, with "at least" when truncated', () => {
+    const render = (atLeast: boolean) =>
+      renderToStaticMarkup(
+        <NoteDetails
+          note={index}
+          notesById={notesById}
+          onSelect={() => undefined}
+          tagRelated={{ count: 4, atLeast }}
+        />,
+      );
+
+    expect(render(false)).toContain('<dt>Related by tags</dt><dd>4 notes</dd>');
+    expect(render(true)).toContain('<dt>Related by tags</dt><dd>at least 4 notes</dd>');
+  });
+
+  it('keeps the layer off on a fresh launch even when the vault has tag relations', () => {
+    const html = renderToStaticMarkup(
+      <App
+        snapshot={{
+          vaultName: 'v',
+          notes: [index, hostile],
+          edges: [],
+          tagRelations: data([{ notes: ['<script>x.md', 'Index.md'], sharedTags: ['x'] }]),
+        }}
+        source={browserSource}
+        initialLayout={DEFAULT_LAYOUT}
+      />,
+    );
+
+    expect(html).toContain('aria-pressed="false" aria-label="Show relations through shared tags"');
+    expect(html).not.toContain('tag-layer');
   });
 });
 

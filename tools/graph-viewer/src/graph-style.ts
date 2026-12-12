@@ -11,6 +11,7 @@ export interface GraphColors {
   incoming: string;
   outgoing: string;
   mutual: string;
+  tagRelation: string;
   text: string;
 }
 
@@ -25,8 +26,24 @@ export const GRAPH_TOKENS: Record<keyof GraphColors, [string, string]> = {
   incoming: ['--incoming', '#91b5dc'],
   outgoing: ['--outgoing', '#91bdb0'],
   mutual: ['--accent', '#b5a5d6'],
+  tagRelation: ['--tag-relation', '#a8936c'],
   text: ['--text', '#e0dce9'],
 };
+
+/** Cytoscape elements for drawn tag relations: undirected, so source and target are only the pair's order. */
+export function tagRelationElements(
+  relations: readonly { notes: readonly [string, string]; sharedTags: readonly string[] }[],
+): cytoscape.ElementDefinition[] {
+  return relations.map(({ notes: [a, b], sharedTags }) => ({
+    data: {
+      id: `tag:${JSON.stringify([a, b])}`,
+      source: a,
+      target: b,
+      sharedTags: [...sharedTags],
+    },
+    classes: 'tag-relation',
+  }));
+}
 
 /** How an element relates to the selected note: it links to it, it is linked from it, or both. */
 export type Relation = 'rel-in' | 'rel-out' | 'rel-both';
@@ -155,6 +172,20 @@ export function graphStyle(colors: GraphColors): cytoscape.StylesheetJson {
     {
       selector: 'edge:loop',
       style: { 'curve-style': 'bezier', 'control-point-step-size': 22, 'loop-sweep': '-50deg' },
+    },
+    {
+      selector: 'edge.tag-relation',
+      style: {
+        width: 0.8,
+        'line-color': colors.tagRelation,
+        'line-style': 'dashed',
+        'line-dash-pattern': [4, 3],
+        'target-arrow-shape': 'none',
+        'source-arrow-shape': 'none',
+        'curve-style': 'unbundled-bezier',
+        'control-point-distances': [14],
+        'control-point-weights': [0.5],
+      },
     },
     {
       selector: 'node.faded',

@@ -10,10 +10,15 @@ import {
   RENDERER_ENTRY,
   rendererFile,
 } from '../electron/protocol.js';
-import type { GraphSnapshot } from '../src/snapshot.js';
+import { type GraphSnapshot, NO_TAG_RELATIONS } from '../src/snapshot.js';
 
 const ROOT = resolve('/app/dist/viewer/desktop');
-const SNAPSHOT: GraphSnapshot = { vaultName: 'notes', notes: [], edges: [] };
+const SNAPSHOT: GraphSnapshot = {
+  vaultName: 'notes',
+  notes: [],
+  edges: [],
+  tagRelations: NO_TAG_RELATIONS,
+};
 const DEV = 'http://localhost:5173/desktop.html';
 
 describe('rendererFile', () => {

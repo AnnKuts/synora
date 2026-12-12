@@ -21,6 +21,7 @@
   --danger: #d48b95;
   --danger-border: rgb(212 139 149 / 45%);
   --graph-muted: #666175;
+  --tag-relation: #a8936c;
   --graph-label: #827c8e;
   --graph-edge: #666175;
 
@@ -1120,4 +1121,19 @@ button.wiki-link:hover {
   padding-top: var(--space-2);
   border-right: 1px solid var(--border);
   background: var(--surface);
+}
+
+.tag-layer {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tag-layer .segment {
+  font-family: var(--mono);
+}
+
+.tag-layer-limit {
+  color: var(--warning);
+  font-size: var(--text-xs);
 }

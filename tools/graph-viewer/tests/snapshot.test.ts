@@ -4,7 +4,12 @@ import { basename, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ScanError, SynoraEngine } from '../../../src/index.js';
 import { loadSnapshot, synoraGraph } from '../synora-graph.js';
-import { createSnapshot, type GraphSnapshot, type SnapshotNote } from '../src/snapshot.js';
+import {
+  createSnapshot,
+  type GraphSnapshot,
+  NO_TAG_RELATIONS,
+  type SnapshotNote,
+} from '../src/snapshot.js';
 
 const VAULT = {
   'A.md': 'To [[B]], [[Graph]] and [[Missing]].',
@@ -162,7 +167,12 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
   it('returns an empty snapshot for an empty directory', async () => {
     const root = await directoryWith({});
 
-    expect(await loadSnapshot(root)).toEqual({ vaultName: basename(root), notes: [], edges: [] });
+    expect(await loadSnapshot(root)).toEqual({
+      vaultName: basename(root),
+      notes: [],
+      edges: [],
+      tagRelations: NO_TAG_RELATIONS,
+    });
   });
 
   it('rejects a missing directory with the engine ScanError', async () => {
@@ -208,5 +218,35 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
     expect(JSON.parse(code.slice('export default '.length).replace(/;$/, ''))).toEqual(
       await loadSnapshot(root),
     );
+  });
+
+  it('carries the tag relations from the engine, up to the drawing limit, and says when it stopped', async () => {
+    const root = await directoryWith({
+      'A.md': '---\ntags: [x, y]\n---\n',
+      'B.md': '---\ntags: [x]\n---\n',
+      'C.md': '---\ntags: [x, y]\n---\n',
+      'D.md': 'no tags',
+    });
+    const engine = new SynoraEngine();
+    await engine.build(root);
+
+    expect(createSnapshot(engine, 'v').tagRelations).toEqual({
+      relations: [
+        { notes: ['A.md', 'B.md'], sharedTags: ['x'] },
+        { notes: ['A.md', 'C.md'], sharedTags: ['x', 'y'] },
+        { notes: ['B.md', 'C.md'], sharedTags: ['x'] },
+      ],
+      truncated: false,
+      limit: 3000,
+    });
+    expect(createSnapshot(engine, 'v', 2).tagRelations).toEqual({
+      relations: [
+        { notes: ['A.md', 'B.md'], sharedTags: ['x'] },
+        { notes: ['A.md', 'C.md'], sharedTags: ['x', 'y'] },
+      ],
+      truncated: true,
+      limit: 2,
+    });
+    expect(createSnapshot(engine, 'v', 3).tagRelations.truncated).toBe(false);
   });
 });

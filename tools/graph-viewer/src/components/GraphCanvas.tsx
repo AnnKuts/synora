@@ -14,7 +14,9 @@ import {
   LAYOUT_OPTIONS,
   RELATIONS,
   selectionRelations,
+  tagRelationElements,
 } from '../graph-style.js';
+import type { TagRelation } from '../../../../src/index.js';
 import type { SnapshotEdge, SnapshotNote } from '../snapshot.js';
 import type { EdgeSelection } from './InfoPanel.js';
 
@@ -29,6 +31,8 @@ interface GraphCanvasProps {
   selectedId: string | null;
   selectedEdge: EdgeSelection | null;
   matching: ReadonlySet<string> | null;
+  /** Tag relations to draw; empty while the layer is off. */
+  tagRelations: readonly TagRelation[];
   onSelect: (id: string) => void;
   onOpen: (id: string) => void;
   onClear: () => void;
@@ -67,7 +71,8 @@ const focusedOn = new WeakMap<Core, { id: string; key: string | null }>();
  */
 function focus(cy: Core, node: cytoscape.NodeSingular, animate = true): void {
   cy.resize();
-  const neighbourhood = node.closedNeighborhood();
+  const links = node.connectedEdges().not('.tag-relation');
+  const neighbourhood = node.union(links).union(links.connectedNodes());
   const extent = focusExtent(node.position(), neighbourhood.boundingBox({}));
   const zoom = focusZoom(
     extent,
@@ -123,6 +128,7 @@ export function GraphCanvas({
   selectedId,
   selectedEdge,
   matching,
+  tagRelations,
   onSelect,
   onOpen,
   onClear,
@@ -166,10 +172,12 @@ export function GraphCanvas({
     });
     cy.on('tap', 'edge', (event) => {
       const edge = event.target as cytoscape.EdgeSingular;
+      const tagged = edge.hasClass('tag-relation');
       onSelectEdge({
         source: edge.data('source') as string,
         target: edge.data('target') as string,
         mutual: edge.hasClass('mutual'),
+        ...(tagged ? { sharedTags: edge.data('sharedTags') as string[] } : {}),
       });
     });
     graph.current = cy;
@@ -191,13 +199,30 @@ export function GraphCanvas({
     if (cy === null) {
       return;
     }
+    cy.batch(() => {
+      cy.edges('.tag-relation').remove();
+      cy.add(tagRelationElements(tagRelations));
+    });
+  }, [elements, tagRelations]);
+
+  useEffect(() => {
+    const cy = graph.current;
+    if (cy === null) {
+      return;
+    }
     cy.elements().removeClass(['faded', 'endpoint', 'selected', ...RELATIONS].join(' '));
     if (selectedEdge !== null) {
-      const { source, target, mutual } = selectedEdge;
-      const edge = cy.edges().filter((candidate) => {
-        const [from, to] = [candidate.data('source'), candidate.data('target')];
-        return (from === source && to === target) || (mutual && from === target && to === source);
-      });
+      const { source, target, mutual, sharedTags } = selectedEdge;
+      const tagged = sharedTags !== undefined;
+      const edge = cy
+        .edges(tagged ? '.tag-relation' : ':not(.tag-relation)')
+        .filter((candidate) => {
+          const [from, to] = [candidate.data('source'), candidate.data('target')];
+          return (
+            (from === source && to === target) ||
+            ((mutual || tagged) && from === target && to === source)
+          );
+        });
       cy.elements().not(edge.union(edge.connectedNodes())).addClass('faded');
       edge.connectedNodes().addClass('endpoint');
       edge.addClass('selected');
@@ -220,7 +245,7 @@ export function GraphCanvas({
     }
     focused.current = selectedId;
     node.addClass('selected');
-  }, [selectedId, selectedEdge, elements]);
+  }, [selectedId, selectedEdge, elements, tagRelations]);
 
   useEffect(() => {
     const cy = graph.current;
@@ -233,9 +258,14 @@ export function GraphCanvas({
         for (const id of filteredOutIds(elements, matching)) {
           cy.getElementById(id).addClass('filtered-out');
         }
+        cy.edges('.tag-relation')
+          .filter(
+            (edge) => !matching.has(edge.data('source')) || !matching.has(edge.data('target')),
+          )
+          .addClass('filtered-out');
       }
     });
-  }, [elements, matching]);
+  }, [elements, matching, tagRelations]);
 
   useEffect(() => {
     const cy = graph.current;
