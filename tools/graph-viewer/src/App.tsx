@@ -10,7 +10,7 @@ import { Sidebar, SidebarRail } from './components/Sidebar.js';
 import { Splitter } from './components/Splitter.js';
 import { TagBrowser } from './components/TagBrowser.js';
 import { ActiveTagChip } from './components/TagChips.js';
-import { TagLayerControls, type TagThreshold } from './components/TagLayerControls.js';
+import { TagLayerControls } from './components/TagLayerControls.js';
 import { Toolbar } from './components/Toolbar.js';
 import {
   clickOpensNote,
@@ -62,7 +62,16 @@ export function App({
   const [selectedEdge, setSelectedEdge] = useState<EdgeSelection | null>(null);
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [tagLayer, setTagLayer] = useState(false);
-  const [tagThreshold, setTagThreshold] = useState<TagThreshold>(1);
+  const [tagThresholdChoice, setTagThreshold] = useState(1);
+  const maxSharedTags = useMemo(
+    () =>
+      snapshot.tagRelations.relations.reduce(
+        (max, { sharedTags }) => Math.max(max, sharedTags.length),
+        1,
+      ),
+    [snapshot],
+  );
+  const tagThreshold = Math.min(tagThresholdChoice, maxSharedTags);
   const drawnTagRelations = useMemo(
     () =>
       tagLayer
@@ -394,6 +403,7 @@ export function App({
                       enabled={tagLayer}
                       onToggle={() => setTagLayer((current) => !current)}
                       threshold={tagThreshold}
+                      max={maxSharedTags}
                       onThreshold={setTagThreshold}
                       data={snapshot.tagRelations}
                       shown={drawnTagRelations.length}

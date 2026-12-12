@@ -719,12 +719,13 @@ describe('Tag relations in the viewer (EXT-06.6)', () => {
     truncated,
     limit: 3000,
   });
-  const controls = (enabled: boolean, truncated = false) =>
+  const controls = (enabled: boolean, truncated = false, threshold = 2, max = 3) =>
     renderToStaticMarkup(
       <TagLayerControls
         enabled={enabled}
         onToggle={() => undefined}
-        threshold={2}
+        threshold={threshold}
+        max={max}
         onThreshold={() => undefined}
         data={data([{ notes: ['A.md', 'B.md'], sharedTags: ['x', 'y'] }], truncated)}
         shown={1}
@@ -745,12 +746,29 @@ describe('Tag relations in the viewer (EXT-06.6)', () => {
 
     expect(on).toContain('aria-pressed="true" aria-label="Hide relations through shared tags"');
     expect(on).toContain(
-      'aria-pressed="true" title="Relations with at least 2 shared tags">≥2</button>',
+      '<span class="segmented tag-threshold" role="group" aria-label="Minimum shared tags" title="Minimum shared-tag threshold: draw a relation only when both notes share at least this many tags">',
     );
+    expect(on).toContain('<output class="tag-threshold-value" aria-live="polite">≥2</output>');
+    expect(on).toContain('aria-label="Fewer shared tags">');
+    expect(on).toContain('aria-label="More shared tags">');
     expect(on).not.toContain('tag-layer-limit');
     expect(truncated).toContain(
       '<span class="tag-layer-limit" role="status">First 3,000 relations only; 1 shown</span>',
     );
+  });
+
+  it('steps the threshold between 1 and the largest shared-tag count', () => {
+    const lowest = controls(true, false, 1, 4);
+    const highest = controls(true, false, 4, 4);
+    const only = controls(true, false, 1, 1);
+
+    expect(lowest).toContain('aria-label="Fewer shared tags" disabled="">');
+    expect(lowest).toContain('aria-label="More shared tags">');
+    expect(highest).toContain('aria-label="Fewer shared tags">');
+    expect(highest).toContain('aria-label="More shared tags" disabled="">');
+    expect(highest).toContain('≥4</output>');
+    expect(only).toContain('aria-label="Fewer shared tags" disabled="">');
+    expect(only).toContain('aria-label="More shared tags" disabled="">');
   });
 
   it('shows a selected tag relation as undirected, with both notes and the shared tags as chips', () => {

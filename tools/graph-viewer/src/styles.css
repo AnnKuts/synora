@@ -1129,8 +1129,19 @@ button.wiki-link:hover {
   gap: var(--space-2);
 }
 
-.tag-layer .segment {
+.tag-threshold .segment {
+  width: calc(var(--control) - 6px);
+  padding: 0;
+}
+
+.tag-threshold-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 3ch;
+  color: var(--accent);
   font-family: var(--mono);
+  font-size: var(--text-sm);
 }
 
 .tag-layer-limit {

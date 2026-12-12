@@ -1,24 +1,26 @@
-import { faTags } from '@fortawesome/free-solid-svg-icons';
+import { faMinus, faPlus, faTags } from '@fortawesome/free-solid-svg-icons';
 import type { SnapshotTagRelations } from '../snapshot.js';
 import { Icon } from './Icon.js';
-
-export const TAG_THRESHOLDS = [1, 2, 3] as const;
-export type TagThreshold = (typeof TAG_THRESHOLDS)[number];
 
 interface TagLayerControlsProps {
   enabled: boolean;
   onToggle: () => void;
-  threshold: TagThreshold;
-  onThreshold: (threshold: TagThreshold) => void;
+  threshold: number;
+  max: number;
+  onThreshold: (threshold: number) => void;
   data: SnapshotTagRelations;
   shown: number;
 }
+
+const THRESHOLD_HINT =
+  'Minimum shared-tag threshold: draw a relation only when both notes share at least this many tags';
 
 /** Toggle for the tag-relation layer, its shared-tag threshold and the notice when the drawing limit was hit. */
 export function TagLayerControls({
   enabled,
   onToggle,
   threshold,
+  max,
   onThreshold,
   data,
   shown,
@@ -40,19 +42,33 @@ export function TagLayerControls({
       </button>
       {enabled && (
         <span className="tag-layer">
-          <span className="segmented" role="group" aria-label="Least shared tags">
-            {TAG_THRESHOLDS.map((value) => (
-              <button
-                key={value}
-                type="button"
-                className="segment"
-                aria-pressed={threshold === value}
-                title={`Relations with at least ${value} shared ${value === 1 ? 'tag' : 'tags'}`}
-                onClick={() => onThreshold(value)}
-              >
-                ≥{value}
-              </button>
-            ))}
+          <span
+            className="segmented tag-threshold"
+            role="group"
+            aria-label="Minimum shared tags"
+            title={THRESHOLD_HINT}
+          >
+            <button
+              type="button"
+              className="segment"
+              aria-label="Fewer shared tags"
+              disabled={threshold <= 1}
+              onClick={() => onThreshold(threshold - 1)}
+            >
+              <Icon icon={faMinus} />
+            </button>
+            <output className="tag-threshold-value" aria-live="polite">
+              ≥{threshold}
+            </output>
+            <button
+              type="button"
+              className="segment"
+              aria-label="More shared tags"
+              disabled={threshold >= max}
+              onClick={() => onThreshold(threshold + 1)}
+            >
+              <Icon icon={faPlus} />
+            </button>
           </span>
           {data.truncated && (
             <span className="tag-layer-limit" role="status">
