@@ -1,4 +1,4 @@
-import { compareNoteIds, fileNameOf } from '../notes/note-id.js';
+import { compareNoteIds, fileNameOf, isValidNoteId } from '../notes/note-id.js';
 import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -76,6 +76,7 @@ async function collect(
   root: string,
   relativeDirectory: string,
   files: ScannedFile[],
+  invalid: string[],
 ): Promise<void> {
   const directory = join(root, relativeDirectory);
   const entries = await attempt(directory, () => readdir(directory, { withFileTypes: true }));
@@ -83,19 +84,28 @@ async function collect(
     const relativePath =
       relativeDirectory === '' ? entry.name : `${relativeDirectory}/${entry.name}`;
     if (entry.isDirectory()) {
-      await collect(root, relativePath, files);
+      await collect(root, relativePath, files, invalid);
     } else if (entry.isFile() && entry.name.endsWith(MARKDOWN_EXTENSION)) {
-      files.push(await readMarkdownFile(root, relativePath));
+      if (isValidNoteId(relativePath)) {
+        files.push(await readMarkdownFile(root, relativePath));
+      } else {
+        invalid.push(relativePath);
+      }
     }
   }
 }
 
-export async function scanMarkdownFiles(root: string): Promise<ScannedFile[]> {
+export async function scanMarkdownFiles(
+  root: string,
+  invalid: string[] = [],
+): Promise<ScannedFile[]> {
   const rootStats = await attempt(root, () => stat(root));
   if (!rootStats.isDirectory()) {
     throw new ScanError(root, 'not-a-directory', undefined);
   }
   const files: ScannedFile[] = [];
-  await collect(root, '', files);
+  const skipped: string[] = [];
+  await collect(root, '', files, skipped);
+  invalid.push(...skipped.sort(compareNoteIds));
   return files.sort((a, b) => compareNoteIds(a.relativePath, b.relativePath));
 }

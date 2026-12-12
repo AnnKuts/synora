@@ -1,4 +1,4 @@
-import { fileNameOf } from '../notes/note-id.js';
+import { fileNameOf, isValidNoteId } from '../notes/note-id.js';
 import {
   minSharedTags,
   type TagRelatedNote,
@@ -192,18 +192,9 @@ export interface SynoraEngineOptions {
   parse?: (file: ScannedFile) => KnowledgeNote;
 }
 
-function validChangePath(path: string): boolean {
-  const segments = path.split('/');
-  return (
-    path.endsWith('.md') &&
-    !path.includes('\\') &&
-    segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..')
-  );
-}
-
 function changedPaths(changes: FileChanges): { changed: string[]; deleted: string[] } {
   const all = [...changes.added, ...changes.modified, ...changes.deleted];
-  const invalid = all.find((path) => !validChangePath(path));
+  const invalid = all.find((path) => !isValidNoteId(path));
   if (invalid !== undefined) {
     throw new TypeError(
       `Invalid changed path "${invalid}": expected a path relative to the notes root, with "/" separators and ".md"`,
@@ -223,6 +214,7 @@ function copyLink(link: LinkInfo): LinkInfo {
 export class SynoraEngine implements SynoraApi {
   private state = new KnowledgeGraph([]);
   private root: string | null = null;
+  private invalidIds: string[] = [];
   private readonly parse: (file: ScannedFile) => KnowledgeNote;
 
   constructor(options: SynoraEngineOptions = {}) {
@@ -231,9 +223,11 @@ export class SynoraEngine implements SynoraApi {
 
   async build(directory: string): Promise<void> {
     const root = resolve(directory);
-    const files = await scanMarkdownFiles(root);
+    const invalid: string[] = [];
+    const files = await scanMarkdownFiles(root, invalid);
     this.state = new KnowledgeGraph(files.map((file) => this.parse(file)));
     this.root = root;
+    this.invalidIds = invalid;
   }
 
   async update(changes: FileChanges): Promise<void> {
@@ -266,7 +260,7 @@ export class SynoraEngine implements SynoraApi {
     if (!notes.some((note) => note.relativePath === from)) {
       throw new UnknownNoteError(from);
     }
-    if (!validChangePath(to) || /[\r\n]/.test(to)) {
+    if (!isValidNoteId(to)) {
       throw new RenameError('invalid-path', [to]);
     }
     if (to === from) {
@@ -409,12 +403,19 @@ export class SynoraEngine implements SynoraApi {
   }
 
   getDiagnostics(): NoteDiagnostic[] {
-    return this.state.notes().flatMap((note) =>
+    const notes = this.state.notes().flatMap((note) =>
       note.diagnostics.map((diagnostic) => ({
         ...diagnostic,
         span: { ...diagnostic.span },
         source: note.relativePath,
       })),
     );
+    const skipped = this.invalidIds.map((path) => ({
+      kind: 'invalid-note-id' as const,
+      message: `"${path}" is not a valid note id and was not added to the graph`,
+      span: { start: 0, end: 0 },
+      source: path,
+    }));
+    return [...notes, ...skipped];
   }
 }
