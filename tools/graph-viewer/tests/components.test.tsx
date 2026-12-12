@@ -22,7 +22,7 @@ import { tagIndex, type TagSort } from '../src/tags.js';
 import type { LinkInfo } from '../../../src/index.js';
 import { parseMarkdown } from '../../../src/markdown/markdown-parser.js';
 import { NoteContent } from '../src/components/NoteContent.js';
-import { NoteDetails } from '../src/components/NoteDetails.js';
+import { NoteDetails, neighbourGroups } from '../src/components/NoteDetails.js';
 import { Toolbar } from '../src/components/Toolbar.js';
 import { DEFAULT_LAYOUT, type GraphMode, type Layout } from '../src/layout.js';
 import type { NoteContent as Note, NoteSource } from '../src/note-source.js';
@@ -77,15 +77,42 @@ const notesById = new Map([
 const browserSource: NoteSource = { readNote: async () => ({ ok: false, message: 'unused' }) };
 
 describe('NoteDetails', () => {
-  it('shows title, path, aliases, tags, degrees and the titles of incoming and outgoing notes', () => {
+  it('shows title, path, aliases, tags, neighbours, edges and wiki links, each note once', () => {
     const html = renderToStaticMarkup(
       <NoteDetails note={index} notesById={notesById} onSelect={() => undefined} />,
     );
 
     expect(html).toContain('<h2 class="details-title">Home page</h2>');
-    expect(html).toContain('<dd class="mono">Index.md</dd>');
-    expect(html).toContain('<dt>In-degree</dt><dd>1</dd><dt>Out-degree</dt><dd>1</dd>');
-    expect(html.match(/&lt;\/aside&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt;/g)).toHaveLength(2);
+    expect(html).toContain('<dt>Path</dt><dd class="mono">Index.md</dd><dt>Aliases</dt>');
+    expect(html).not.toContain('Note id');
+    expect(html).toContain('<dt>Neighbours</dt><dd>1 note</dd>');
+    expect(html).toContain('<dt>Edges</dt><dd>1 in · 1 out</dd>');
+    expect(html).toContain('<dt>Wiki links</dt><dd>0 in this note</dd>');
+    expect(html.match(/&lt;\/aside&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt;/g)).toHaveLength(1);
+  });
+
+  it('groups neighbours as mutual, incoming only and outgoing only, and reports a self-link apart', () => {
+    const note = {
+      ...index,
+      id: 'S.md',
+      incoming: ['A.md', 'B.md', 'S.md'],
+      outgoing: ['B.md', 'C.md', 'S.md'],
+      inDegree: 3,
+      outDegree: 3,
+    };
+
+    expect(neighbourGroups(note)).toEqual({
+      mutual: ['B.md'],
+      incoming: ['A.md'],
+      outgoing: ['C.md'],
+      neighbours: 3,
+      selfLink: true,
+    });
+    const html = renderToStaticMarkup(
+      <NoteDetails note={note} notesById={notesById} onSelect={() => undefined} />,
+    );
+    expect(html).toContain('<span class="muted"> · links to itself</span>');
+    expect(html).toMatch(/relation-both[^>]*>.*?<\/svg>Mutual \(1\)/);
   });
 
   it('renders hostile metadata as text, never as markup', () => {
@@ -114,8 +141,6 @@ describe('Toolbar and App', () => {
   const toolbar = (graphMode: GraphMode, infoOpen = false) =>
     renderToStaticMarkup(
       <Toolbar
-        explorerOpen
-        onToggleExplorer={() => undefined}
         graphMode={graphMode}
         onGraphMode={() => undefined}
         infoOpen={infoOpen}
@@ -146,14 +171,14 @@ describe('Toolbar and App', () => {
     expect(toolbar('graph', true)).toContain(
       'aria-label="Hide the details panel" title="Hide the details panel"',
     );
-    expect(html).toContain('aria-label="Hide the file explorer" title="Hide the file explorer"');
+    expect(html).not.toMatch(/sidebar|data-icon="bars"|angles|square-caret/);
   });
 
-  it('shows the cropped Synora symbol and the lowercase wordmark', () => {
+  it('shows the cropped Synora symbol and the lowercase wordmark, with no sidebar button while the sidebar is open', () => {
     const html = toolbar('notes');
 
     expect(html).toMatch(
-      /<\/button><span class="brand"><span class="brand-mark"><img src="data:image\/svg\+xml,[^"]*Standalone%20symbol%20·%20Lavender[^"]*" alt=""\/><\/span><span class="brand-name">synora<\/span><\/span><div class="segmented toolbar-centre"/,
+      /^<header class="toolbar"><span class="brand"><span class="brand-mark"><img src="data:image\/svg\+xml,[^"]*Standalone%20symbol%20·%20Lavender[^"]*" alt=""\/><\/span><span class="brand-name">synora<\/span><\/span><div class="segmented toolbar-centre"/,
     );
   });
 
@@ -232,20 +257,48 @@ describe('InfoPanel: details of the selected graph element (D-2 … D-4)', () =>
     expect(html).toContain('<dt>Unresolved or ambiguous</dt><dd>2</dd>');
   });
 
-  it('for a node shows title, path, id, degrees and the outgoing and incoming lists with counts', () => {
+  it('for a node shows the details, the link statistics and an Open note action unless it is the open note', () => {
     const html = render({ kind: 'node', id: 'Index.md' });
+    const withAction = (openNoteId: string | null) =>
+      renderToStaticMarkup(
+        <InfoPanel
+          snapshot={snapshot}
+          selection={{ kind: 'node', id: 'Index.md' }}
+          notesById={linkedById}
+          onSelect={() => undefined}
+          onOpenNote={() => undefined}
+          openNoteId={openNoteId}
+        />,
+      );
 
     expect(html).toContain('<h2 class="details-title">Home page</h2>');
     expect(html).toContain(
-      '<dt>Path</dt><dd class="mono">Index.md</dd><dt>Note id</dt><dd class="mono">Index.md</dd>',
-    );
-    expect(html).toContain(
-      '<dt>In-degree</dt><dd>1</dd><dt>Out-degree</dt><dd>1</dd><dt>Degree</dt><dd>2</dd>',
+      '<dt>Wiki links</dt><dd>3 in this note<span class="link-status unresolved"> · 2 unresolved or ambiguous</span></dd>',
     );
     expect(html).toContain('Links in this note (3)');
-    expect(html).toContain('Incoming (1)');
-    expect(html).toContain('Outgoing (1)');
     expect(html).not.toContain('Select a node or edge');
+    expect(html).not.toContain('Open note');
+    expect(withAction(null)).toContain(
+      '<button type="button" class="button"><svg class="icon" data-icon="file-lines"',
+    );
+    expect(withAction(null)).toContain('<span>Open note</span>');
+    expect(withAction('Index.md')).not.toContain('Open note');
+  });
+
+  it('in Notes mode shows no graph statistics when nothing is open', () => {
+    const html = renderToStaticMarkup(
+      <InfoPanel
+        snapshot={snapshot}
+        selection={null}
+        notesById={linkedById}
+        onSelect={() => undefined}
+        overview={false}
+      />,
+    );
+
+    expect(html).toBe(
+      '<div class="info-panel"><p class="muted info-empty">Open a note to see its details.</p></div>',
+    );
   });
 
   it('for a one-way edge shows source, target, direction and the wiki links behind it', () => {
@@ -302,7 +355,11 @@ describe('InfoPanel: details of the selected graph element (D-2 … D-4)', () =>
 });
 
 describe('App layout (U-1, U-4, U-5, U-6, U-7, D-1)', () => {
-  const vault: GraphSnapshot = { vaultName: 'notes <v>', notes: [index, hostile], edges: [] };
+  const vault: GraphSnapshot = {
+    vaultName: 'notes <v>',
+    notes: [index, hostile],
+    edges: [],
+  };
   const render = (layout: Partial<Layout>) =>
     renderToStaticMarkup(
       <App
@@ -312,8 +369,22 @@ describe('App layout (U-1, U-4, U-5, U-6, U-7, D-1)', () => {
       />,
     );
 
-  it('split mode: explorer, note, then the graph column with the canvas above the details panel', () => {
+  it('fresh launch: Split, explorer open, details closed, graph visible, no note open', () => {
     const html = render({});
+
+    expect(DEFAULT_LAYOUT).toMatchObject({
+      graphMode: 'split',
+      explorerOpen: true,
+      infoOpen: false,
+    });
+    expect(html).toContain('class="graph-canvas"');
+    expect(html).not.toContain('details-panel');
+    expect(html).toContain('<nav class="explorer" aria-label="Sidebar">');
+    expect(html).toContain('Open a note from the file explorer or the graph.');
+  });
+
+  it('split mode: explorer, note, then the graph column with the canvas above the details panel', () => {
+    const html = render({ infoOpen: true });
 
     expect(html).toContain(
       'grid-template-columns:240px var(--splitter) minmax(0, 1fr) var(--splitter) 440px',
@@ -342,30 +413,39 @@ describe('App layout (U-1, U-4, U-5, U-6, U-7, D-1)', () => {
     expect(html).not.toContain('details-panel');
   });
 
-  it('notes mode: no canvas; the right column holds only the details panel', () => {
-    const html = render({ graphMode: 'notes' });
+  it('notes mode: no canvas, a note-only prompt, and no graph statistics in the details panel', () => {
+    const html = render({ graphMode: 'notes', infoOpen: true });
 
     expect(html).not.toContain('graph-canvas');
-    expect(html).toContain('aria-label="Details"');
+    expect(html).toContain('Open a note from the file explorer.');
     expect(html).toContain('class="details-panel"');
-    expect(render({ graphMode: 'notes', infoOpen: false })).toContain('minmax(0, 1fr) 0 0px');
+    expect(html).not.toContain('Graph statistics');
+    expect(html).not.toContain('Select a node or edge');
+    expect(render({ graphMode: 'notes' })).toContain('minmax(0, 1fr) 0 0px');
   });
 
-  it('graph mode: the graph column takes the centre, the explorer stays', () => {
-    const html = render({ graphMode: 'graph' });
+  it('graph mode: the graph takes the centre with no note prompt; the details show the overview', () => {
+    const html = render({ graphMode: 'graph', infoOpen: true });
 
     expect(html).toContain('<section class="graph-column" style="grid-area:center;');
     expect(html).not.toContain('class="workspace"');
+    expect(html).not.toContain('Open a note from');
     expect(html).toContain('<nav class="explorer"');
-    expect(html).toContain('class="details-panel"');
+    expect(html).toContain('Select a node or edge to view details.');
   });
 
-  it('collapsed panels take no width', () => {
-    const html = render({ explorerOpen: false, graphMode: 'notes', infoOpen: false });
+  it('a collapsed sidebar leaves a 34 px rail with the expand control; the branding stays alone', () => {
+    const html = render({ explorerOpen: false, graphMode: 'notes' });
 
-    expect(html).toContain('grid-template-columns:0px 0 minmax(0, 1fr) 0 0px');
+    expect(html).toContain('grid-template-columns:34px 0 minmax(0, 1fr) 0 0px');
+    expect(html).toContain(
+      '<nav class="sidebar-rail" aria-label="Sidebar"><button type="button" class="icon-button quiet" aria-label="Expand the sidebar" aria-expanded="false" title="Expand the sidebar"><svg class="icon" data-icon="square-caret-right"',
+    );
     expect(html).not.toContain('class="explorer"');
     expect(html).not.toContain('role="separator"');
+    expect(html).toMatch(
+      /<span class="brand">.*?<\/span><\/span><div class="segmented toolbar-centre"/,
+    );
   });
 
   it('uses only Font Awesome SVG icons: no icon fonts, emoji or arrow characters', () => {
@@ -455,7 +535,12 @@ describe('Tag navigation (TG-2 … TG-7)', () => {
         onTab={() => undefined}
         files={<p>files</p>}
         tags={<p>tags</p>}
+        onCollapse={() => undefined}
       />,
+    );
+
+    expect(html).toContain(
+      '<div class="sidebar-header"><h2 class="panel-title" title="v">v</h2><button type="button" class="icon-button quiet" aria-label="Collapse the sidebar" aria-expanded="true" title="Collapse the sidebar"><svg class="icon" data-icon="square-caret-left"',
     );
 
     expect(html).toContain(
@@ -610,8 +695,8 @@ describe('GraphLegend (connections of the selected note)', () => {
     );
 
     expect(html).toContain('data-icon="arrow-left-long" viewBox');
-    expect(html).toMatch(/class="icon relation-in"[^>]*>.*?<\/svg>Incoming \(1\)/);
-    expect(html).toMatch(/class="icon relation-out"[^>]*>.*?<\/svg>Outgoing \(1\)/);
+    expect(html).toMatch(/class="icon relation-in"[^>]*>.*?<\/svg>Incoming \(0\)/);
+    expect(html).toMatch(/class="icon relation-out"[^>]*>.*?<\/svg>Outgoing \(0\)/);
   });
 });
 
@@ -695,7 +780,7 @@ describe('NoteDetails: links, back and note content (P-2, P-4)', () => {
 
     expect(html).not.toContain('Back');
     expect(html).toContain('<dt>Aliases</dt><dd><span class="muted">None</span></dd>');
-    expect(html).toMatch(/<\/dl><h3 class="section-title">Links in this note/);
+    expect(html).toMatch(/<\/dl><h3 class="section-title"><svg class="icon relation-both"/);
   });
 });
 

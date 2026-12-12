@@ -6,12 +6,13 @@ import { GraphLegend } from './components/GraphLegend.js';
 import { Icon } from './components/Icon.js';
 import { NoteContent } from './components/NoteContent.js';
 import { type EdgeSelection, InfoPanel, type Selection } from './components/InfoPanel.js';
-import { Sidebar } from './components/Sidebar.js';
+import { Sidebar, SidebarRail } from './components/Sidebar.js';
 import { Splitter } from './components/Splitter.js';
 import { TagBrowser } from './components/TagBrowser.js';
 import { ActiveTagChip } from './components/TagChips.js';
 import { Toolbar } from './components/Toolbar.js';
 import {
+  clickOpensNote,
   fittedWidths,
   type Layout,
   loadLayout,
@@ -73,9 +74,18 @@ export function App({
     setActiveTag(tag);
     setLayout((current) => ({ ...current, explorerOpen: true, sidebarTab: 'tags' }));
   };
-  const openFromGraph = useCallback(
+  /** The node selected in the graph; it follows the opened note, but in Graph mode a click selects without opening. */
+  const [graphNodeId, setGraphNodeId] = useState<string | null>(null);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const selectInGraph = useCallback((id: string) => {
+    setSelectedEdge(null);
+    setGraphNodeId(id);
+  }, []);
+  const openInWorkspace = useCallback(
     (id: string) => {
       setSelectedEdge(null);
+      setGraphNodeId(id);
       setLayout((current) =>
         current.graphMode === 'graph' ? { ...current, graphMode: 'split' } : current,
       );
@@ -83,8 +93,27 @@ export function App({
     },
     [open],
   );
+  const tapNode = useCallback(
+    (id: string) => (clickOpensNote(modeRef.current) ? openInWorkspace(id) : selectInGraph(id)),
+    [selectInGraph, openInWorkspace],
+  );
+  const clearGraphSelection = useCallback(() => {
+    setSelectedEdge(null);
+    setGraphNodeId(null);
+  }, []);
+  const openFromList = (id: string) => (clickOpensNote(mode) ? open(id) : selectInGraph(id));
 
+  useEffect(() => {
+    if (selectedId !== null) {
+      setGraphNodeId(selectedId);
+    }
+  }, [selectedId]);
   useEffect(() => setSelectedEdge(null), [selectedId, snapshot]);
+  useEffect(() => {
+    if (graphNodeId !== null && !notesById.has(graphNodeId)) {
+      setGraphNodeId(null);
+    }
+  }, [graphNodeId, notesById]);
   useEffect(() => {
     if (activeTag !== null && activeEntry === undefined) {
       setActiveTag(null);
@@ -153,12 +182,17 @@ export function App({
 
   const widths = fittedWidths(layout, windowWidth);
   const selectedNote = selectedId === null ? null : (notesById.get(selectedId) ?? null);
+  const graphNode = graphNodeId === null ? null : (notesById.get(graphNodeId) ?? null);
   const selection: Selection =
-    selectedEdge !== null
-      ? { kind: 'edge', edge: selectedEdge }
-      : selectedId !== null
-        ? { kind: 'node', id: selectedId }
-        : null;
+    mode === 'notes'
+      ? selectedId === null
+        ? null
+        : { kind: 'node', id: selectedId }
+      : selectedEdge !== null
+        ? { kind: 'edge', edge: selectedEdge }
+        : graphNodeId !== null
+          ? { kind: 'node', id: graphNodeId }
+          : null;
   const sideShown = sideColumnShown(layout);
   const columnShown = mode === 'graph' || sideShown;
   const canvasShown = mode !== 'notes';
@@ -169,7 +203,10 @@ export function App({
         snapshot={snapshot}
         selection={selection}
         notesById={notesById}
-        onSelect={open}
+        onSelect={openFromList}
+        overview={mode !== 'notes'}
+        onOpenNote={openInWorkspace}
+        openNoteId={mode === 'graph' ? null : selectedId}
         tagMatch={
           activeEntry === undefined
             ? null
@@ -182,10 +219,6 @@ export function App({
   return (
     <div className="app">
       <Toolbar
-        explorerOpen={layout.explorerOpen}
-        onToggleExplorer={() =>
-          setLayout((current) => ({ ...current, explorerOpen: !current.explorerOpen }))
-        }
         graphMode={mode}
         onGraphMode={(graphMode) => setLayout((current) => ({ ...current, graphMode }))}
         infoOpen={layout.infoOpen}
@@ -203,18 +236,24 @@ export function App({
           ].join(' '),
         }}
       >
+        {!layout.explorerOpen && (
+          <SidebarRail
+            onExpand={() => setLayout((current) => ({ ...current, explorerOpen: true }))}
+          />
+        )}
         {layout.explorerOpen && (
           <>
             <Sidebar
               vaultName={snapshot.vaultName}
               tab={layout.sidebarTab}
+              onCollapse={() => setLayout((current) => ({ ...current, explorerOpen: false }))}
               onTab={(sidebarTab) => setLayout((current) => ({ ...current, sidebarTab }))}
               files={
                 <FileExplorer
                   notes={snapshot.notes}
-                  activeId={selectedId}
+                  activeId={mode === 'graph' ? graphNodeId : selectedId}
                   dirty={dirty}
-                  onOpen={open}
+                  onOpen={openFromList}
                 />
               }
               tags={
@@ -222,11 +261,11 @@ export function App({
                   entries={tags}
                   notesById={notesById}
                   activeTag={activeEntry?.tag ?? null}
-                  activeNoteId={selectedId}
+                  activeNoteId={mode === 'graph' ? graphNodeId : selectedId}
                   sort={layout.tagSort}
                   onSort={(tagSort) => setLayout((current) => ({ ...current, tagSort }))}
                   onTag={setActiveTag}
-                  onOpen={open}
+                  onOpen={openFromList}
                 />
               }
             />
@@ -248,6 +287,11 @@ export function App({
             <NoteContent
               panel={panel}
               title={selectedNote?.title ?? null}
+              emptyMessage={
+                mode === 'notes'
+                  ? 'Open a note from the file explorer.'
+                  : 'Open a note from the file explorer or the graph.'
+              }
               tags={selectedNote?.tags}
               activeTag={activeEntry?.tag ?? null}
               onTag={toggleTagFromNote}
@@ -293,17 +337,17 @@ export function App({
                   <GraphCanvas
                     notes={snapshot.notes}
                     edges={snapshot.edges}
-                    selectedId={selectedId}
+                    selectedId={graphNodeId}
                     selectedEdge={selectedEdge}
                     matching={matching}
-                    onSelect={openFromGraph}
+                    onSelect={tapNode}
+                    onOpen={openInWorkspace}
+                    onClear={clearGraphSelection}
                     onSelectEdge={setSelectedEdge}
                     fitRequest={fitRequest}
                     memory={memory}
                   />
-                  {selectedEdge === null && selectedNote !== null && (
-                    <GraphLegend note={selectedNote} />
-                  )}
+                  {selectedEdge === null && graphNode !== null && <GraphLegend note={graphNode} />}
                   <div className="graph-controls">
                     <button
                       type="button"

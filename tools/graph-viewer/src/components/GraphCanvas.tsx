@@ -30,6 +30,8 @@ interface GraphCanvasProps {
   selectedEdge: EdgeSelection | null;
   matching: ReadonlySet<string> | null;
   onSelect: (id: string) => void;
+  onOpen: (id: string) => void;
+  onClear: () => void;
   onSelectEdge: (edge: EdgeSelection) => void;
   fitRequest: number;
   memory: MutableRefObject<GraphMemory>;
@@ -122,6 +124,8 @@ export function GraphCanvas({
   selectedEdge,
   matching,
   onSelect,
+  onOpen,
+  onClear,
   onSelectEdge,
   fitRequest,
   memory,
@@ -154,6 +158,12 @@ export function GraphCanvas({
       cy.viewport(viewport);
     }
     cy.on('tap', 'node', (event) => onSelect(event.target.id() as string));
+    cy.on('dbltap', 'node', (event) => onOpen(event.target.id() as string));
+    cy.on('tap', (event) => {
+      if (event.target === cy) {
+        onClear();
+      }
+    });
     cy.on('tap', 'edge', (event) => {
       const edge = event.target as cytoscape.EdgeSingular;
       onSelectEdge({
@@ -174,7 +184,7 @@ export function GraphCanvas({
       cy.destroy();
       graph.current = null;
     };
-  }, [elements, notes, onSelect, onSelectEdge, memory]);
+  }, [elements, notes, onSelect, onOpen, onClear, onSelectEdge, memory]);
 
   useEffect(() => {
     const cy = graph.current;

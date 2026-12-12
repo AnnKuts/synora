@@ -1,4 +1,9 @@
-import { faFolderTree, faTags } from '@fortawesome/free-solid-svg-icons';
+import {
+  faFolderTree,
+  faSquareCaretLeft,
+  faSquareCaretRight,
+  faTags,
+} from '@fortawesome/free-solid-svg-icons';
 import type { ReactNode } from 'react';
 import type { SidebarTab } from '../layout.js';
 import { Icon } from './Icon.js';
@@ -9,14 +14,27 @@ interface SidebarProps {
   onTab: (tab: SidebarTab) => void;
   files: ReactNode;
   tags: ReactNode;
+  onCollapse: () => void;
 }
 
-export function Sidebar({ vaultName, tab, onTab, files, tags }: SidebarProps) {
+export function Sidebar({ vaultName, tab, onTab, files, tags, onCollapse }: SidebarProps) {
   return (
     <nav className="explorer" aria-label="Sidebar">
-      <h2 className="panel-title" title={vaultName}>
-        {vaultName}
-      </h2>
+      <div className="sidebar-header">
+        <h2 className="panel-title" title={vaultName}>
+          {vaultName}
+        </h2>
+        <button
+          type="button"
+          className="icon-button quiet"
+          aria-label="Collapse the sidebar"
+          aria-expanded={true}
+          title="Collapse the sidebar"
+          onClick={onCollapse}
+        >
+          <Icon icon={faSquareCaretLeft} />
+        </button>
+      </div>
       <div className="sidebar-tabs segmented" role="tablist" aria-label="Sidebar">
         <button
           type="button"
@@ -42,6 +60,24 @@ export function Sidebar({ vaultName, tab, onTab, files, tags }: SidebarProps) {
       <div className="sidebar-body" role="tabpanel">
         {tab === 'files' ? files : tags}
       </div>
+    </nav>
+  );
+}
+
+/** Narrow column left in place of the collapsed sidebar, with the control that expands it again. */
+export function SidebarRail({ onExpand }: { onExpand: () => void }) {
+  return (
+    <nav className="sidebar-rail" aria-label="Sidebar">
+      <button
+        type="button"
+        className="icon-button quiet"
+        aria-label="Expand the sidebar"
+        aria-expanded={false}
+        title="Expand the sidebar"
+        onClick={onExpand}
+      >
+        <Icon icon={faSquareCaretRight} />
+      </button>
     </nav>
   );
 }

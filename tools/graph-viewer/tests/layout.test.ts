@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clickOpensNote,
   DEFAULT_LAYOUT,
   fittedWidths,
   type Layout,
   parseLayout,
+  SIDEBAR_RAIL_WIDTH,
   sideColumnShown,
   withDetailsHeight,
   withExplorerWidth,
@@ -24,7 +26,7 @@ describe('layout (U-5, U-6, D-1)', () => {
   it('shows the right column in Split mode, and in Notes mode only for the details panel', () => {
     expect(sideColumnShown(DEFAULT_LAYOUT)).toBe(true);
     expect(sideColumnShown({ ...DEFAULT_LAYOUT, infoOpen: false })).toBe(true);
-    expect(sideColumnShown({ ...DEFAULT_LAYOUT, graphMode: 'notes' })).toBe(true);
+    expect(sideColumnShown({ ...DEFAULT_LAYOUT, graphMode: 'notes', infoOpen: true })).toBe(true);
     expect(sideColumnShown({ ...DEFAULT_LAYOUT, graphMode: 'notes', infoOpen: false })).toBe(false);
     expect(sideColumnShown({ ...DEFAULT_LAYOUT, graphMode: 'graph' })).toBe(false);
   });
@@ -45,7 +47,7 @@ describe('layout (U-5, U-6, D-1)', () => {
     expect(fittedWidths(layout, 500)).toEqual({ explorer: 240, side: 0 });
   });
 
-  it('gives collapsed panels no width but remembers their width for reopening', () => {
+  it('gives a collapsed sidebar only its rail and remembers the width for reopening', () => {
     const collapsed: Layout = {
       ...DEFAULT_LAYOUT,
       explorerOpen: false,
@@ -54,7 +56,9 @@ describe('layout (U-5, U-6, D-1)', () => {
       infoOpen: false,
     };
 
-    expect(fittedWidths(collapsed, 1280)).toEqual({ explorer: 0, side: 0 });
+    expect(fittedWidths(collapsed, 1280)).toEqual({ explorer: SIDEBAR_RAIL_WIDTH, side: 0 });
+    expect(SIDEBAR_RAIL_WIDTH).toBeGreaterThanOrEqual(32);
+    expect(SIDEBAR_RAIL_WIDTH).toBeLessThanOrEqual(36);
     expect(fittedWidths({ ...collapsed, explorerOpen: true }, 1280).explorer).toBe(300);
   });
 
@@ -87,5 +91,11 @@ describe('layout (U-5, U-6, D-1)', () => {
         }),
       ),
     ).toEqual({ ...DEFAULT_LAYOUT, explorerWidth: 480 });
+  });
+
+  it('opens the note on a single node click in Notes and Split, only selects it in Graph mode', () => {
+    expect(clickOpensNote('notes')).toBe(true);
+    expect(clickOpensNote('split')).toBe(true);
+    expect(clickOpensNote('graph')).toBe(false);
   });
 });

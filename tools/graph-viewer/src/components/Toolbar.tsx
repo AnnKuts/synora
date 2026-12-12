@@ -2,7 +2,6 @@ import {
   faCircleInfo,
   faCircleNodes,
   faFileLines,
-  faFolderTree,
   faTableColumns,
   type IconDefinition,
 } from '@fortawesome/free-solid-svg-icons';
@@ -11,8 +10,6 @@ import type { GraphMode } from '../layout.js';
 import { Icon } from './Icon.js';
 
 interface ToolbarProps {
-  explorerOpen: boolean;
-  onToggleExplorer: () => void;
   graphMode: GraphMode;
   onGraphMode: (mode: GraphMode) => void;
   infoOpen: boolean;
@@ -30,28 +27,10 @@ const GRAPH_MODES: Array<{ mode: GraphMode; icon: IconDefinition; label: string;
   { mode: 'graph', icon: faCircleNodes, label: 'Graph', hint: 'Show only the graph' },
 ];
 
-export function Toolbar({
-  explorerOpen,
-  onToggleExplorer,
-  graphMode,
-  onGraphMode,
-  infoOpen,
-  onToggleInfo,
-}: ToolbarProps) {
-  const explorerHint = explorerOpen ? 'Hide the file explorer' : 'Show the file explorer';
+export function Toolbar({ graphMode, onGraphMode, infoOpen, onToggleInfo }: ToolbarProps) {
   const infoHint = infoOpen ? 'Hide the details panel' : 'Show the details panel';
   return (
     <header className="toolbar">
-      <button
-        type="button"
-        className="icon-button"
-        aria-pressed={explorerOpen}
-        aria-label={explorerHint}
-        title={explorerHint}
-        onClick={onToggleExplorer}
-      >
-        <Icon icon={faFolderTree} />
-      </button>
       <span className="brand">
         <span className="brand-mark">
           <img src={logo} alt="" />

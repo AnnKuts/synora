@@ -195,6 +195,29 @@ button {
   transform: translateY(-1px);
 }
 
+.icon-button.quiet {
+  width: 24px;
+  height: 24px;
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+.icon-button.quiet:hover {
+  opacity: 1;
+}
+
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-right: var(--space-2);
+}
+
+.sidebar-header .panel-title {
+  flex: 1;
+  min-width: 0;
+}
+
 .toolbar-centre {
   margin: 0 auto;
 }
@@ -700,7 +723,7 @@ button.tag:hover {
 .details-title {
   margin: 0 0 var(--space-3);
   font-size: var(--text-lg);
-  font-weight: 600;
+  font-weight: 400;
   word-break: break-word;
 }
 
@@ -725,7 +748,7 @@ button.tag:hover {
   margin: var(--space-4) 0 var(--space-1);
   color: var(--muted);
   font-size: var(--text-xs);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .note-list {
@@ -1071,4 +1094,30 @@ button.wiki-link:hover {
 .legend-count {
   color: var(--text);
   font-family: var(--mono);
+}
+
+.details-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.details-heading .details-title {
+  flex: 1;
+  margin: 0;
+}
+
+.details-heading .button {
+  flex: none;
+}
+
+.sidebar-rail {
+  grid-area: explorer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: var(--space-2);
+  border-right: 1px solid var(--border);
+  background: var(--surface);
 }

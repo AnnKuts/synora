@@ -121,4 +121,15 @@ describe('visual identity (VI-1 … VI-7)', () => {
     expect(css).toContain('margin: calc(var(--mark) * -7 / 104);');
     expect(css).toMatch(/--mark: 3[0-4]px;/);
   });
+
+  it('uses no bold text in the details panel: title and section titles are regular weight', async () => {
+    const css = await read('src/styles.css');
+    const rule = (selector: string) => {
+      const start = css.indexOf(`\n${selector} {`);
+      return css.slice(start, css.indexOf('}', start));
+    };
+
+    expect(rule('.details-title')).toContain('font-weight: 400;');
+    expect(rule('.section-title')).toContain('font-weight: 400;');
+  });
 });

@@ -1,5 +1,7 @@
 import type { LinkInfo } from '../../../../src/index.js';
 import type { GraphSnapshot, SnapshotNote } from '../snapshot.js';
+import { faFileLines } from '@fortawesome/free-solid-svg-icons';
+import { Icon } from './Icon.js';
 import { NoteButton, NoteDetails } from './NoteDetails.js';
 
 export interface GraphStatistics {
@@ -46,6 +48,11 @@ interface InfoPanelProps {
   notesById: ReadonlyMap<string, SnapshotNote>;
   onSelect: (id: string) => void;
   tagMatch?: { tag: string; count: number } | null;
+  /** Graph statistics and the empty-state prompt belong to Graph and Split, not to Notes. */
+  overview?: boolean;
+  onOpenNote?: (id: string) => void;
+  /** The note open in the workspace; a selected node that is already open needs no Open action. */
+  openNoteId?: string | null;
 }
 
 function GraphStats({ snapshot }: { snapshot: GraphSnapshot }) {
@@ -136,8 +143,18 @@ export function InfoPanel({
   notesById,
   onSelect,
   tagMatch = null,
+  overview = true,
+  onOpenNote,
+  openNoteId = null,
 }: InfoPanelProps) {
   if (selection === null) {
+    if (!overview) {
+      return (
+        <div className="info-panel">
+          <p className="muted info-empty">Open a note to see its details.</p>
+        </div>
+      );
+    }
     return (
       <div className="info-panel">
         <p className="muted info-empty">Select a node or edge to view details.</p>
@@ -159,6 +176,14 @@ export function InfoPanel({
           note={notesById.get(selection.id) ?? null}
           notesById={notesById}
           onSelect={onSelect}
+          action={
+            onOpenNote !== undefined && selection.id !== openNoteId ? (
+              <button type="button" className="button" onClick={() => onOpenNote(selection.id)}>
+                <Icon icon={faFileLines} />
+                <span>Open note</span>
+              </button>
+            ) : undefined
+          }
         />
       )}
     </div>

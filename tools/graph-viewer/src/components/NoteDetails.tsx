@@ -1,4 +1,9 @@
-import { faArrowLeftLong, faArrowRightLong } from '@fortawesome/free-solid-svg-icons';
+import type { ReactNode } from 'react';
+import {
+  faArrowLeftLong,
+  faArrowRightLong,
+  faArrowsLeftRight,
+} from '@fortawesome/free-solid-svg-icons';
 import type { LinkInfo } from '../../../../src/index.js';
 import type { SnapshotNote } from '../snapshot.js';
 import { Icon } from './Icon.js';
@@ -7,6 +12,7 @@ interface NoteDetailsProps {
   note: SnapshotNote | null;
   notesById: ReadonlyMap<string, SnapshotNote>;
   onSelect: (id: string) => void;
+  action?: ReactNode;
 }
 
 function NoteList({
@@ -73,7 +79,21 @@ function LinkList({
   );
 }
 
-export function NoteDetails({ note, notesById, onSelect }: NoteDetailsProps) {
+/** Neighbours of a note split by direction, each note once; a self-link is reported apart. */
+export function neighbourGroups(note: SnapshotNote) {
+  const incoming = new Set(note.incoming.filter((id) => id !== note.id));
+  const outgoing = new Set(note.outgoing.filter((id) => id !== note.id));
+  const mutual = [...incoming].filter((id) => outgoing.has(id));
+  return {
+    mutual,
+    incoming: [...incoming].filter((id) => !outgoing.has(id)),
+    outgoing: [...outgoing].filter((id) => !incoming.has(id)),
+    neighbours: new Set([...incoming, ...outgoing]).size,
+    selfLink: note.outgoing.includes(note.id),
+  };
+}
+
+export function NoteDetails({ note, notesById, onSelect, action }: NoteDetailsProps) {
   if (note === null) {
     return (
       <aside className="details">
@@ -81,39 +101,61 @@ export function NoteDetails({ note, notesById, onSelect }: NoteDetailsProps) {
       </aside>
     );
   }
+  const groups = neighbourGroups(note);
+  const problems = note.links.filter((link) => link.status !== 'resolved').length;
   return (
     <aside className="details">
-      <h2 className="details-title">{note.title}</h2>
+      <div className="details-heading">
+        <h2 className="details-title">{note.title}</h2>
+        {action}
+      </div>
       <dl className="properties">
         <dt>Path</dt>
         <dd className="mono">{note.path}</dd>
-        <dt>Note id</dt>
-        <dd className="mono">{note.id}</dd>
         <dt>Aliases</dt>
         <dd>
           {note.aliases.length > 0 ? note.aliases.join(', ') : <span className="muted">None</span>}
         </dd>
         <dt>Tags</dt>
         <dd>{note.tags.length > 0 ? note.tags.join(', ') : <span className="muted">None</span>}</dd>
-        <dt>In-degree</dt>
-        <dd>{note.inDegree}</dd>
-        <dt>Out-degree</dt>
-        <dd>{note.outDegree}</dd>
-        <dt>Degree</dt>
-        <dd>{note.inDegree + note.outDegree}</dd>
+        <dt>Neighbours</dt>
+        <dd>
+          {groups.neighbours} {groups.neighbours === 1 ? 'note' : 'notes'}
+          {groups.selfLink && <span className="muted"> · links to itself</span>}
+        </dd>
+        <dt>Edges</dt>
+        <dd>
+          {note.inDegree} in · {note.outDegree} out
+        </dd>
+        <dt>Wiki links</dt>
+        <dd>
+          {note.links.length} in this note
+          {problems > 0 && (
+            <span className="link-status unresolved"> · {problems} unresolved or ambiguous</span>
+          )}
+        </dd>
       </dl>
-      <h3 className="section-title">Links in this note ({note.links.length})</h3>
-      <LinkList links={note.links} notesById={notesById} onSelect={onSelect} />
+      {groups.mutual.length > 0 && (
+        <>
+          <h3 className="section-title">
+            <Icon icon={faArrowsLeftRight} className="relation-both" />
+            Mutual ({groups.mutual.length})
+          </h3>
+          <NoteList ids={groups.mutual} notesById={notesById} onSelect={onSelect} />
+        </>
+      )}
       <h3 className="section-title">
         <Icon icon={faArrowLeftLong} className="relation-in" />
-        Incoming ({note.incoming.length})
+        Incoming ({groups.incoming.length})
       </h3>
-      <NoteList ids={note.incoming} notesById={notesById} onSelect={onSelect} />
+      <NoteList ids={groups.incoming} notesById={notesById} onSelect={onSelect} />
       <h3 className="section-title">
         <Icon icon={faArrowRightLong} className="relation-out" />
-        Outgoing ({note.outgoing.length})
+        Outgoing ({groups.outgoing.length})
       </h3>
-      <NoteList ids={note.outgoing} notesById={notesById} onSelect={onSelect} />
+      <NoteList ids={groups.outgoing} notesById={notesById} onSelect={onSelect} />
+      <h3 className="section-title">Links in this note ({note.links.length})</h3>
+      <LinkList links={note.links} notesById={notesById} onSelect={onSelect} />
     </aside>
   );
 }

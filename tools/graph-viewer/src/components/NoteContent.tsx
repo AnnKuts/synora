@@ -26,6 +26,7 @@ const BROWSER_ONLY_TEXT = 'Editing is available in the desktop app.';
 interface NoteContentProps {
   panel: Panel;
   title: string | null;
+  emptyMessage?: string;
   tags?: readonly string[] | undefined;
   activeTag?: string | null;
   onTag?: (tag: string) => void;
@@ -64,6 +65,7 @@ function editReason(panel: Panel, canEdit: boolean): string | null {
 export function NoteContent({
   panel,
   title,
+  emptyMessage = 'Open a note from the file explorer or the graph.',
   tags = [],
   activeTag = null,
   onTag = () => undefined,
@@ -82,7 +84,7 @@ export function NoteContent({
   if (panel.kind === 'empty') {
     return (
       <section className="workspace" aria-label="Note">
-        <p className="empty-state">Open a note from the file explorer or the graph.</p>
+        <p className="empty-state">{emptyMessage}</p>
       </section>
     );
   }

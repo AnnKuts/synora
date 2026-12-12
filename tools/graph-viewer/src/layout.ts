@@ -23,12 +23,14 @@ export const EXPLORER_WIDTH: Range = { min: 180, max: 480 };
 export const DETAILS_HEIGHT: Range = { min: 120, max: 640 };
 export const GRAPH_WIDTH: Range = { min: 260, max: 1200 };
 export const WORKSPACE_MIN_WIDTH = 360;
+/** Width of the rail that holds the expand control while the sidebar is collapsed. */
+export const SIDEBAR_RAIL_WIDTH = 34;
 export const LAYOUT_KEY = 'synora.layout.v4';
 
 export const DEFAULT_LAYOUT: Layout = {
   explorerOpen: true,
   explorerWidth: 240,
-  infoOpen: true,
+  infoOpen: false,
   detailsHeight: 260,
   graphMode: 'split',
   graphWidth: 440,
@@ -40,6 +42,11 @@ const GRAPH_MODES: readonly GraphMode[] = ['notes', 'split', 'graph'];
 
 function clamp(value: number, { min, max }: Range): number {
   return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+/** A single click on a node opens its note in Notes and Split; in Graph mode it only selects the node. */
+export function clickOpensNote(mode: GraphMode): boolean {
+  return mode !== 'graph';
 }
 
 export function withExplorerWidth(layout: Layout, width: number): Layout {
@@ -75,7 +82,7 @@ export function fittedWidths(
     excess -= shrink;
     return width - shrink;
   });
-  return { explorer, side };
+  return { explorer: layout.explorerOpen ? explorer : SIDEBAR_RAIL_WIDTH, side };
 }
 
 export function parseLayout(stored: string | null): Layout {
