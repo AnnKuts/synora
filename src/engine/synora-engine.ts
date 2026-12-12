@@ -22,9 +22,10 @@ import type { PageRankOptions, PageRankResult } from '../graph/page-rank.js';
 import { parseNote } from '../knowledge/knowledge-parser.js';
 import type { Diagnostic, KnowledgeNote } from '../knowledge/types.js';
 import { RenameError } from '../rename/errors.js';
-import { NoteRename, type RewrittenLink } from '../rename/note-rename.js';
+import { NoteRename, type RenamePlan, type RewrittenLink } from '../rename/note-rename.js';
 import { problemLinks } from '../resolver/link-resolver.js';
 import {
+  reasonFor,
   readSelectedMarkdownFile,
   ScanError,
   type ScannedFile,
@@ -76,7 +77,7 @@ async function readOriginal(root: string, relativePath: NoteId): Promise<Origina
     bytes = await readFile(path);
     mode = (await stat(path)).mode & 0o7777;
   } catch (error) {
-    throw new ScanError(path, 'unreadable', error);
+    throw new ScanError(path, reasonFor(error), error);
   }
   const text = bytes.toString('utf8');
   if (!Buffer.from(text, 'utf8').equals(bytes)) {
@@ -177,7 +178,7 @@ async function checkDestination(root: string, to: NoteId): Promise<void> {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         return;
       }
-      throw new ScanError(path, 'unreadable', error);
+      throw new ScanError(path, reasonFor(error), error);
     }
     if (index === segments.length - 1) {
       throw new RenameError('destination-exists', [to]);
@@ -186,6 +187,14 @@ async function checkDestination(root: string, to: NoteId): Promise<void> {
       throw new RenameError('destination-excluded', [to]);
     }
   }
+}
+
+interface PlannedRename {
+  from: NoteId;
+  to: NoteId;
+  renamed: OriginalFile;
+  sources: OriginalFile[];
+  plan: RenamePlan;
 }
 
 export interface SynoraEngineOptions {
@@ -236,6 +245,14 @@ export class SynoraEngine implements SynoraApi {
       throw new UnsupportedOperationError('update', 'build() must succeed before update()');
     }
     const { changed, deleted } = changedPaths(changes);
+    await this.commit(root, changed, deleted);
+  }
+
+  private async commit(
+    root: string,
+    changed: readonly NoteId[],
+    deleted: readonly NoteId[],
+  ): Promise<void> {
     const reads = await Promise.all(
       changed.map(async (path) => ({ path, file: await readSelectedMarkdownFile(root, path) })),
     );
@@ -256,6 +273,12 @@ export class SynoraEngine implements SynoraApi {
     if (root === null) {
       throw new UnsupportedOperationError('renameNote', 'build() must succeed before renameNote()');
     }
+    const planned = await this.planRename(root, from, to);
+    await this.applyRename(root, planned);
+    return { from, to, rewritten: planned.plan.rewritten };
+  }
+
+  private async planRename(root: string, from: NoteId, to: NoteId): Promise<PlannedRename> {
     const notes = this.state.notes();
     if (!notes.some((note) => note.relativePath === from)) {
       throw new UnknownNoteError(from);
@@ -269,16 +292,22 @@ export class SynoraEngine implements SynoraApi {
     if (notes.some((note) => note.relativePath === to)) {
       throw new RenameError('destination-exists', [to]);
     }
+    const sourcePaths = [
+      ...new Set(
+        this.state
+          .links()
+          .filter(({ link }) => link.status === 'resolved' && link.target === from)
+          .map(({ occurrence }) => occurrence.source)
+          .filter((source) => source !== from),
+      ),
+    ];
+    const invalid = [from, ...sourcePaths].filter((path) => !isValidNoteId(path));
+    if (invalid.length > 0) {
+      throw new RenameError('invalid-path', invalid);
+    }
     await checkDestination(root, to);
-    const sourcePaths = new Set(
-      this.state
-        .links()
-        .filter(({ link }) => link.status === 'resolved' && link.target === from)
-        .map(({ occurrence }) => occurrence.source)
-        .filter((source) => source !== from),
-    );
     const renamed = await readOriginal(root, from);
-    const sources = await Promise.all([...sourcePaths].map((path) => readOriginal(root, path)));
+    const sources = await Promise.all(sourcePaths.map((path) => readOriginal(root, path)));
     const plan = new NoteRename({
       notes,
       renamed: renamed.file,
@@ -286,6 +315,11 @@ export class SynoraEngine implements SynoraApi {
       to,
       parse: this.parse,
     }).plan();
+    return { from, to, renamed, sources, plan };
+  }
+
+  private async applyRename(root: string, planned: PlannedRename): Promise<void> {
+    const { from, to, renamed, sources, plan } = planned;
     const originals = new Map(sources.map((source) => [source.file.relativePath, source]));
     const [moved, ...changed] = plan.files;
     const journal = new RenameJournal(root);
@@ -301,11 +335,7 @@ export class SynoraEngine implements SynoraApi {
       failedPath = from;
       await journal.deleteFile(renamed);
       failedPath = to;
-      await this.update({
-        added: [to],
-        modified: changed.map((file) => file.relativePath),
-        deleted: [from],
-      });
+      await this.commit(root, [to, ...changed.map((file) => file.relativePath)], [from]);
     } catch (error) {
       const failures = await journal.rollback();
       if (failures.length > 0) {
@@ -313,7 +343,6 @@ export class SynoraEngine implements SynoraApi {
       }
       throw new RenameError('write-failed', [failedPath], { cause: error });
     }
-    return { from, to, rewritten: plan.rewritten };
   }
 
   getNotes(): NoteInfo[] {

@@ -25,7 +25,7 @@ export class ScanError extends Error {
 const MARKDOWN_EXTENSION = '.md';
 const BYTE_ORDER_MARK = '﻿';
 
-function reasonFor(error: unknown): ScanErrorReason {
+export function reasonFor(error: unknown): ScanErrorReason {
   const code = (error as NodeJS.ErrnoException).code;
   if (code === 'ENOENT') return 'not-found';
   if (code === 'ENOTDIR') return 'not-a-directory';
