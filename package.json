@@ -56,6 +56,7 @@
     "@types/node": "^20.19.43",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
     "@vitest/coverage-v8": "^4.1.12",
     "commonmark": "0.31.2",
     "commonmark-spec": "0.31.2",
@@ -65,11 +66,18 @@
     "prettier": "^3.10.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-force-graph-3d": "^1.29.3",
+    "three": "^0.187.0",
     "typescript": "5.9.3",
     "vite": "^8.3.8",
     "vitest": "^4.1.12"
   },
   "dependencies": {
     "yaml": "^2.9.1"
+  },
+  "overrides": {
+    "three-render-objects": {
+      "@tweenjs/tween.js": "^25.0.0"
+    }
   }
 }

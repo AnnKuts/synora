@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { App } from '../src/App.js';
+import { GraphViewToggle } from '../src/components/GraphViewToggle.js';
 import { faFolderOpen, faTag, faTags } from '@fortawesome/free-solid-svg-icons';
 import { FileExplorer } from '../src/components/FileExplorer.js';
 import {
@@ -1258,5 +1259,51 @@ describe('NoteContent in the workspace (P-2, P-3, P-5, E-1, E-3, E-5, U-4)', () 
     expect(dirty).toContain('<span>Cannot write A.md</span>');
     expect(saving).toContain('<span>Saving</span>');
     expect(saving).toContain('readOnly=""');
+  });
+});
+
+describe('2D / 3D graph view (x9)', () => {
+  const toggle = (view: '2d' | '3d', unavailable: string | null = null) =>
+    renderToStaticMarkup(
+      <GraphViewToggle view={view} onView={() => undefined} unavailable={unavailable} />,
+    );
+
+  it('offers a compact 2D / 3D switch with tooltips', () => {
+    expect(toggle('2d')).toBe(
+      '<span class="segmented graph-view-toggle" role="group" aria-label="Graph view">' +
+        '<button type="button" class="segment" aria-pressed="true" title="Show the graph in 2D">2D</button>' +
+        '<button type="button" class="segment" aria-pressed="false" title="Show the graph in 3D: drag to rotate, scroll to zoom, right-drag to pan">3D</button>' +
+        '</span>',
+    );
+    expect(toggle('3d')).toContain('aria-pressed="true" title="Show the graph in 3D');
+  });
+
+  it('disables only 3D, with the reason, when it cannot be shown', () => {
+    const html = toggle('2d', 'The 3D view needs WebGL, which is not available here');
+
+    expect(html).toContain(
+      'aria-pressed="false" disabled="" title="The 3D view needs WebGL, which is not available here">3D</button>',
+    );
+    expect(html).toContain('aria-pressed="true" title="Show the graph in 2D">2D</button>');
+  });
+
+  it('starts in 2D with the Cytoscape canvas; the 3D renderer is not loaded', () => {
+    const html = renderToStaticMarkup(
+      <App
+        snapshot={{
+          vaultName: 'v',
+          notes: [index, hostile],
+          edges: [],
+          tagRelations: NO_TAG_RELATIONS,
+        }}
+        source={browserSource}
+        initialLayout={DEFAULT_LAYOUT}
+      />,
+    );
+
+    expect(html).toContain('<div class="graph-canvas"></div>');
+    expect(html).not.toContain('graph-canvas-3d');
+    expect(html).not.toContain('Loading the 3D view');
+    expect(html).toMatch(/aria-pressed="true" title="Show the graph in 2D">2D<\/button>/);
   });
 });

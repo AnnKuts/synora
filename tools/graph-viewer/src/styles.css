@@ -697,6 +697,36 @@ button.tag:hover {
   inset: 0;
 }
 
+.graph-canvas-3d {
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.graph-canvas-3d .float-tooltip-kap {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  font: 400 var(--text-xs) / 1.4 var(--font);
+}
+
+.graph-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.graph-view-toggle .segment {
+  min-width: calc(var(--control) - 2px);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
 .graph-controls {
   position: absolute;
   top: var(--space-2);

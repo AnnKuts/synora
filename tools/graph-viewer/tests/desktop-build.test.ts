@@ -95,6 +95,20 @@ describe('desktop build', () => {
     }
   });
 
+  it('loads the 3D view (Three.js) as a separate chunk, never from the entry script', async () => {
+    const html = await readFile(join(rendererOut, 'desktop.html'), 'utf8');
+    const script = html.match(/src="\.\/(assets\/[^"]+\.js)"/)?.[1] ?? '';
+    const entry = await readFile(join(rendererOut, script), 'utf8');
+    const assets = await readdir(join(rendererOut, 'assets'));
+    const chunk = assets.find((name) => /^GraphCanvas3D-.*\.js$/.test(name)) ?? '';
+    const renderer = await readFile(join(rendererOut, 'assets', chunk), 'utf8');
+
+    expect(chunk).not.toBe('');
+    expect(entry).not.toContain('WebGLRenderer');
+    expect(entry).toContain(chunk);
+    expect(renderer).toContain('WebGLRenderer');
+  });
+
   it('does not embed graph data in the renderer; it is requested over IPC', async () => {
     const html = await readFile(join(rendererOut, 'desktop.html'), 'utf8');
     const script = html.match(/src="\.\/(assets\/[^"]+\.js)"/)?.[1] ?? '';

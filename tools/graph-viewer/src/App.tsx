@@ -2,7 +2,9 @@ import { faCrosshairs } from '@fortawesome/free-solid-svg-icons';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { FileExplorer } from './components/FileExplorer.js';
 import { GraphCanvas, type GraphMemory } from './components/GraphCanvas.js';
+import { Graph3DView } from './components/Graph3DView.js';
 import { GraphLegend } from './components/GraphLegend.js';
+import { GraphViewToggle } from './components/GraphViewToggle.js';
 import { Icon } from './components/Icon.js';
 import { NoteContent } from './components/NoteContent.js';
 import { type EdgeSelection, InfoPanel, type Selection } from './components/InfoPanel.js';
@@ -25,6 +27,7 @@ import {
 } from './layout.js';
 import type { NoteSource } from './note-source.js';
 import { INITIAL_SESSION, isDirty, type Navigation, noteSession } from './note-session.js';
+import { emptyGraph3DMemory, type Graph3DMemory, type View, webglAvailable } from './graph-3d.js';
 import type { GraphSnapshot } from './snapshot.js';
 import { tagIndex } from './tags.js';
 
@@ -47,6 +50,14 @@ export function App({
   );
   const [fitRequest, setFitRequest] = useState(0);
   const memory = useRef<GraphMemory>({ positions: new Map(), viewport: null });
+  const [view, setView] = useState<View>('2d');
+  const [view3dFailed, setView3dFailed] = useState(false);
+  const webgl = useMemo(() => typeof document !== 'undefined' && webglAvailable(), []);
+  const memory3d = useRef<Graph3DMemory>(emptyGraph3DMemory());
+  const fail3d = useCallback(() => {
+    setView('2d');
+    setView3dFailed(true);
+  }, []);
   const notesById = useMemo(
     () => new Map(snapshot.notes.map((note) => [note.id, note])),
     [snapshot],
@@ -374,22 +385,51 @@ export function App({
                 <p className="empty-state">No notes to show.</p>
               ) : (
                 <div className="graph-view">
-                  <GraphCanvas
-                    notes={snapshot.notes}
-                    edges={snapshot.edges}
-                    selectedId={graphNodeId}
-                    selectedEdge={selectedEdge}
-                    matching={matching}
-                    tagRelations={drawnTagRelations}
-                    onSelect={tapNode}
-                    onOpen={openInWorkspace}
-                    onClear={clearGraphSelection}
-                    onSelectEdge={setSelectedEdge}
-                    fitRequest={fitRequest}
-                    memory={memory}
-                  />
+                  {view === '3d' ? (
+                    <Graph3DView
+                      notes={snapshot.notes}
+                      edges={snapshot.edges}
+                      selectedId={graphNodeId}
+                      selectedEdge={selectedEdge}
+                      matching={matching}
+                      tagRelations={drawnTagRelations}
+                      onSelect={tapNode}
+                      onOpen={openInWorkspace}
+                      onClear={clearGraphSelection}
+                      onSelectEdge={setSelectedEdge}
+                      fitRequest={fitRequest}
+                      memory={memory3d}
+                      onFail={fail3d}
+                    />
+                  ) : (
+                    <GraphCanvas
+                      notes={snapshot.notes}
+                      edges={snapshot.edges}
+                      selectedId={graphNodeId}
+                      selectedEdge={selectedEdge}
+                      matching={matching}
+                      tagRelations={drawnTagRelations}
+                      onSelect={tapNode}
+                      onOpen={openInWorkspace}
+                      onClear={clearGraphSelection}
+                      onSelectEdge={setSelectedEdge}
+                      fitRequest={fitRequest}
+                      memory={memory}
+                    />
+                  )}
                   {selectedEdge === null && graphNode !== null && <GraphLegend note={graphNode} />}
                   <div className="graph-controls">
+                    <GraphViewToggle
+                      view={view}
+                      unavailable={
+                        !webgl
+                          ? 'The 3D view needs WebGL, which is not available here'
+                          : view3dFailed
+                            ? 'The 3D view could not start; the graph is shown in 2D'
+                            : null
+                      }
+                      onView={setView}
+                    />
                     <button
                       type="button"
                       className="icon-button"
