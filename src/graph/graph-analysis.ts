@@ -43,14 +43,14 @@ export class GraphAnalysis {
   }
 
   getIsolatedNotes(): NoteId[] {
-    return this.graph.getNoteIds().filter((id) => {
+    return this.orderedIds().filter((id) => {
       const { inDegree, outDegree } = this.graph.getDegree(id);
       return inDegree === 0 && outDegree === 0;
     });
   }
 
   getWeaklyConnectedComponents(): NoteId[][] {
-    const ids = this.graph.getNoteIds();
+    const ids = this.orderedIds();
     const componentOf = new Map<NoteId, number>();
     let componentCount = 0;
     for (const start of ids) {
@@ -110,6 +110,10 @@ export class GraphAnalysis {
         .sort(compareNoteIds)
         .map((id) => [id, this.graph.getOutgoing(id).sort(compareNoteIds)]),
     );
+  }
+
+  private orderedIds(): NoteId[] {
+    return this.graph.getNoteIds().sort(compareNoteIds);
   }
 
   private searchCycleFrom(root: NoteId, finished: Set<NoteId>): NoteId[] | null {

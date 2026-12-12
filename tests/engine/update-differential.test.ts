@@ -7,7 +7,6 @@ import { KnowledgeGraph } from '../../src/engine/knowledge-graph.js';
 import { SynoraEngine } from '../../src/index.js';
 import { parseNote } from '../../src/knowledge/knowledge-parser.js';
 import type { KnowledgeNote } from '../../src/knowledge/types.js';
-import { canonicalPartition } from '../graph/support/oracles.js';
 import { fileName, PATHS, plan, render, scenario, type Step } from './support/change-sequences.js';
 import { runs } from '../support/property.js';
 import { expectConsistent } from './support/consistency.js';
@@ -60,8 +59,8 @@ function engineRecord(engine: SynoraEngine) {
       outgoing: sorted(engine.getOutgoing(id)),
       degree: engine.getDegree(id),
     })),
-    isolated: sorted(engine.getIsolatedNotes()),
-    components: canonicalPartition(engine.getWeaklyConnectedComponents()),
+    isolated: engine.getIsolatedNotes(),
+    components: engine.getWeaklyConnectedComponents(),
     hasCycle: cycle !== null,
   };
 }
