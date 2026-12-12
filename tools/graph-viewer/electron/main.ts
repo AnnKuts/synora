@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron';
 import { openVault } from '../note-service.js';
-import { GET_GRAPH_CHANNEL, READ_NOTE_CHANNEL, SAVE_NOTE_CHANNEL } from './ipc.js';
+import { APP_ICON, GET_GRAPH_CHANNEL, READ_NOTE_CHANNEL, SAVE_NOTE_CHANNEL } from './ipc.js';
 import {
   APP_SCHEME,
   CONTENT_SECURITY_POLICY,
@@ -15,6 +15,12 @@ import {
 
 const rendererRoot = join(__dirname, '..', 'desktop');
 const preloadScript = join(__dirname, 'preload.cjs');
+const appIcon = join(__dirname, APP_ICON);
+
+// Set before the app is ready, so the default menu says «About / Hide / Quit Synora». An unpackaged Electron still
+// shows «Electron» as the bold macOS menu title and as the Dock label: both come from Electron's own bundle.
+app.setName('Synora');
+app.setAboutPanelOptions({ applicationName: 'Synora', iconPath: appIcon });
 const developmentUrl = process.env['SYNORA_VIEWER_URL'];
 
 protocol.registerSchemesAsPrivileged([
@@ -37,6 +43,7 @@ async function start(): Promise<void> {
   if (directory === null) {
     throw new Error('Missing notes directory: pass --dir <directory>');
   }
+  app.dock?.setIcon(appIcon);
   const vault = await openVault(directory);
   const snapshot = vault.snapshot();
   process.stdout.write(
@@ -56,7 +63,8 @@ async function start(): Promise<void> {
     width: 1280,
     height: 820,
     title: 'Synora',
-    backgroundColor: '#121418',
+    icon: appIcon,
+    backgroundColor: '#151419',
     autoHideMenuBar: true,
     webPreferences: {
       preload: preloadScript,

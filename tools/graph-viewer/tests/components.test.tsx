@@ -9,6 +9,7 @@ import {
   InfoPanel,
   type Selection,
 } from '../src/components/InfoPanel.js';
+import { connectionCounts, GraphLegend } from '../src/components/GraphLegend.js';
 import { Icon } from '../src/components/Icon.js';
 import { MarkdownView, renderedWikiLinks } from '../src/components/MarkdownView.js';
 import { Sidebar } from '../src/components/Sidebar.js';
@@ -143,6 +144,14 @@ describe('Toolbar and App', () => {
       'aria-label="Hide the details panel" title="Hide the details panel"',
     );
     expect(html).toContain('aria-label="Hide the file explorer" title="Hide the file explorer"');
+  });
+
+  it('shows the cropped Synora symbol and the lowercase wordmark', () => {
+    const html = toolbar('notes');
+
+    expect(html).toMatch(
+      /<\/button><span class="brand"><span class="brand-mark"><img src="data:image\/svg\+xml,[^"]*Standalone%20symbol%20·%20Lavender[^"]*" alt=""\/><\/span><span class="brand-name">synora<\/span><\/span><div class="segmented toolbar-centre"/,
+    );
   });
 
   it('shows no vault name and no counters in the top bar', () => {
@@ -503,6 +512,47 @@ describe('Tag navigation (TG-2 … TG-7)', () => {
   });
 });
 
+describe('GraphLegend (connections of the selected note)', () => {
+  const linked = (incoming: string[], outgoing: string[]): SnapshotNote => ({
+    ...index,
+    id: 'S.md',
+    incoming,
+    outgoing,
+  });
+
+  it('counts incoming, outgoing and mutual neighbours; a self-link is left out', () => {
+    expect(connectionCounts(linked(['A.md', 'B.md', 'S.md'], ['B.md', 'C.md', 'S.md']))).toEqual({
+      incoming: 1,
+      outgoing: 1,
+      mutual: 1,
+    });
+  });
+
+  it('lists only the kinds the note has, each with an arrow icon, a label and the count', () => {
+    const html = renderToStaticMarkup(<GraphLegend note={linked(['A.md'], ['A.md', 'C.md'])} />);
+
+    expect(html).toContain(
+      '<ul class="graph-legend" aria-label="Connections of the selected note">',
+    );
+    expect(html).not.toContain('Incoming');
+    expect(html).toContain('data-icon="arrow-right-long"');
+    expect(html).toContain('<span>Outgoing</span><span class="legend-count">1</span>');
+    expect(html).toContain('data-icon="arrows-left-right"');
+    expect(html).toContain('<span>Mutual</span><span class="legend-count">1</span>');
+    expect(renderToStaticMarkup(<GraphLegend note={linked([], [])} />)).toBe('');
+  });
+
+  it('marks the incoming and outgoing lists of the details with the same arrows', () => {
+    const html = renderToStaticMarkup(
+      <NoteDetails note={index} notesById={notesById} onSelect={() => undefined} />,
+    );
+
+    expect(html).toContain('data-icon="arrow-left-long" viewBox');
+    expect(html).toMatch(/class="icon relation-in"[^>]*>.*?<\/svg>Incoming \(1\)/);
+    expect(html).toMatch(/class="icon relation-out"[^>]*>.*?<\/svg>Outgoing \(1\)/);
+  });
+});
+
 describe('Icon (U-7)', () => {
   it('draws the definition with its own viewBox and path', () => {
     const html = renderToStaticMarkup(<Icon icon={faFolderOpen} className="x" />);
@@ -568,7 +618,7 @@ describe('NoteDetails: links, back and note content (P-2, P-4)', () => {
       '<span class="mono">[[x]]</span> <button type="button" class="link-button" title="&lt;script&gt;x.md">&lt;/aside&gt;&lt;script&gt;alert(1)&lt;/script&gt;</button>',
     );
     expect(html).toContain(
-      '<span class="mono">[[Gone]]</span> <span class="link-status">unresolved</span>',
+      '<span class="mono">[[Gone]]</span> <span class="link-status unresolved">unresolved</span>',
     );
     expect(html).toContain(
       '<span class="link-status">ambiguous:</span> <button type="button" class="link-button" title="Index.md">Home page</button>',

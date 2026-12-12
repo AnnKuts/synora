@@ -2,7 +2,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import snapshot from 'virtual:synora-graph';
 import { App } from './App.js';
+import { loadInterfaceFonts } from './fonts.js';
 import { NOTE_ENDPOINT, type NoteReadResult, type NoteSource } from './note-source.js';
+import './fonts.css';
 import './styles.css';
 
 const source: NoteSource = {
@@ -12,8 +14,10 @@ const source: NoteSource = {
   },
 };
 
-createRoot(document.getElementById('root') as HTMLElement).render(
-  <StrictMode>
-    <App snapshot={snapshot} source={source} />
-  </StrictMode>,
+void loadInterfaceFonts().then(() =>
+  createRoot(document.getElementById('root') as HTMLElement).render(
+    <StrictMode>
+      <App snapshot={snapshot} source={source} />
+    </StrictMode>,
+  ),
 );

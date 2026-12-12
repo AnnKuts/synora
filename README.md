@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-horizontal.svg" />
+    <img src="assets/brand/logo-black.svg" alt="synora" width="240" />
+  </picture>
+</p>
+
 # Synora
 
 Synora — бібліотека на TypeScript для побудови орієнтованого графа знань із директорії Markdown-нотаток. До бібліотеки додано інтерфейс командного рядка `synora`.

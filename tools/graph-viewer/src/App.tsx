@@ -2,6 +2,7 @@ import { faCrosshairs } from '@fortawesome/free-solid-svg-icons';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { FileExplorer } from './components/FileExplorer.js';
 import { GraphCanvas, type GraphMemory } from './components/GraphCanvas.js';
+import { GraphLegend } from './components/GraphLegend.js';
 import { Icon } from './components/Icon.js';
 import { NoteContent } from './components/NoteContent.js';
 import { type EdgeSelection, InfoPanel, type Selection } from './components/InfoPanel.js';
@@ -300,6 +301,9 @@ export function App({
                     fitRequest={fitRequest}
                     memory={memory}
                   />
+                  {selectedEdge === null && selectedNote !== null && (
+                    <GraphLegend note={selectedNote} />
+                  )}
                   <div className="graph-controls">
                     <button
                       type="button"

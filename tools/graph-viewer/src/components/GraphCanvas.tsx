@@ -12,6 +12,8 @@ import {
   graphElements,
   graphStyle,
   LAYOUT_OPTIONS,
+  RELATIONS,
+  selectionRelations,
 } from '../graph-style.js';
 import type { SnapshotEdge, SnapshotNote } from '../snapshot.js';
 import type { EdgeSelection } from './InfoPanel.js';
@@ -155,7 +157,7 @@ export function GraphCanvas({
     if (cy === null) {
       return;
     }
-    cy.elements().removeClass('faded neighbour selected');
+    cy.elements().removeClass(['faded', 'endpoint', 'selected', ...RELATIONS].join(' '));
     if (selectedEdge !== null) {
       const { source, target, mutual } = selectedEdge;
       const edge = cy.edges().filter((candidate) => {
@@ -163,7 +165,7 @@ export function GraphCanvas({
         return (from === source && to === target) || (mutual && from === target && to === source);
       });
       cy.elements().not(edge.union(edge.connectedNodes())).addClass('faded');
-      edge.connectedNodes().addClass('neighbour');
+      edge.connectedNodes().addClass('endpoint');
       edge.addClass('selected');
       return;
     }
@@ -172,15 +174,19 @@ export function GraphCanvas({
       return;
     }
     const node = cy.getElementById(selectedId);
-    const neighbourhood = node.closedNeighborhood();
+    const relations = selectionRelations(elements, selectedId);
+    for (const [id, relation] of relations) {
+      cy.getElementById(id).addClass(relation);
+    }
+    cy.elements()
+      .filter((element) => element.id() !== selectedId && !relations.has(element.id()))
+      .addClass('faded');
     if (selectedId !== focused.current && node.nonempty()) {
       focus(cy, node);
     }
     focused.current = selectedId;
-    cy.elements().not(neighbourhood).addClass('faded');
-    neighbourhood.addClass('neighbour');
     node.addClass('selected');
-  }, [selectedId, selectedEdge, notes, edges]);
+  }, [selectedId, selectedEdge, elements]);
 
   useEffect(() => {
     const cy = graph.current;

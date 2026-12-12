@@ -1,0 +1,21 @@
+<svg width="116" height="116" viewBox="0 0 116 116" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Synora · Logo suite">
+<g id="Application icon and size proofs">
+<g id="Application and actual-size previews">
+<g id="Application icon · 116 px">
+<rect width="116" height="116" rx="26" fill="#25212C"/>
+<g id="Simplified graph">
+<path id="Connections" d="M87.6875 33.0625L58 21.1875C40.5833 31.4792 29.5 43.75 24.75 58H58H91.25C86.5 72.25 75.4167 84.5208 58 94.8125L28.3125 82.9375" stroke-width="6.05625" stroke-linecap="round" stroke-linejoin="round" stroke="#B5A5D6"/>
+<circle id="Upper terminal" cx="87.6875" cy="33.0625" r="7.54063" fill="#B5A5D6"/>
+<circle id="Crown" cx="58" cy="21.1875" r="7.54063" fill="#B5A5D6"/>
+<circle id="Left turn" cx="24.75" cy="58" r="7.54063" fill="#B5A5D6"/>
+<circle id="Central node" cx="58" cy="58" r="9.025" fill="#B5A5D6"/>
+<circle id="Right turn" cx="91.25" cy="58" r="7.54063" fill="#B5A5D6"/>
+<circle id="Base" cx="58" cy="94.8125" r="7.54063" fill="#B5A5D6"/>
+<circle id="Lower terminal" cx="28.3125" cy="82.9375" r="7.54063" fill="#B5A5D6"/>
+</g>
+</g>
+</g>
+</g>
+</g>
+</svg>

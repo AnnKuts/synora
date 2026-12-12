@@ -1,6 +1,7 @@
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { fontLicenses } from './font-licenses.js';
 import { synoraGraph } from './synora-graph.js';
 
 function notesDirectory(argv: readonly string[]): string {
@@ -14,6 +15,6 @@ function notesDirectory(argv: readonly string[]): string {
 
 export default defineConfig({
   root: dirname(fileURLToPath(import.meta.url)),
-  plugins: [synoraGraph(notesDirectory(process.argv))],
+  plugins: [synoraGraph(notesDirectory(process.argv)), fontLicenses()],
   build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 1000 },
 });

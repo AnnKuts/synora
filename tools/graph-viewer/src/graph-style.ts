@@ -5,24 +5,80 @@ export interface GraphColors {
   node: string;
   label: string;
   edge: string;
-  accent: string;
+  muted: string;
+  mutedLabel: string;
   selected: string;
+  incoming: string;
+  outgoing: string;
+  mutual: string;
   text: string;
 }
 
 /** CSS custom properties of styles.css that the canvas reads; the values are used when no stylesheet is loaded. */
 export const GRAPH_TOKENS: Record<keyof GraphColors, [string, string]> = {
-  node: ['--graph-node', '#6f7682'],
-  label: ['--muted', '#8a909b'],
-  edge: ['--graph-edge', '#4b5361'],
-  accent: ['--accent', '#7aa2d6'],
-  selected: ['--warning', '#e4b363'],
-  text: ['--text', '#d5d9e0'],
+  node: ['--accent-2', '#9b9bcb'],
+  label: ['--muted', '#9690a3'],
+  edge: ['--graph-edge', '#666175'],
+  muted: ['--graph-muted', '#666175'],
+  mutedLabel: ['--graph-label', '#827c8e'],
+  selected: ['--rose', '#d5a1b8'],
+  incoming: ['--incoming', '#91b5dc'],
+  outgoing: ['--outgoing', '#91bdb0'],
+  mutual: ['--accent', '#b5a5d6'],
+  text: ['--text', '#e0dce9'],
 };
 
-export const GRAPH_PADDING = 20;
+/** How an element relates to the selected note: it links to it, it is linked from it, or both. */
+export type Relation = 'rel-in' | 'rel-out' | 'rel-both';
+
+export const RELATIONS: readonly Relation[] = ['rel-in', 'rel-out', 'rel-both'];
+
+/**
+ * Relation classes for the edges touching the selected note and for its neighbours. A merged pair of opposite
+ * edges (class `mutual`) and a self-loop are `rel-both`; nothing else is classified.
+ */
+export function selectionRelations(
+  elements: readonly cytoscape.ElementDefinition[],
+  selectedId: string,
+): Map<string, Relation> {
+  const relations = new Map<string, Relation>();
+  for (const { data, classes } of elements) {
+    const { id, source, target } = data;
+    if (source === undefined || target === undefined || id === undefined) {
+      continue;
+    }
+    if (source !== selectedId && target !== selectedId) {
+      continue;
+    }
+    const relation: Relation =
+      classes === 'mutual' || source === target
+        ? 'rel-both'
+        : target === selectedId
+          ? 'rel-in'
+          : 'rel-out';
+    relations.set(id, relation);
+    const other = source === selectedId ? target : source;
+    if (other !== selectedId) {
+      const known = relations.get(other);
+      relations.set(other, known === undefined || known === relation ? relation : 'rel-both');
+    }
+  }
+  return relations;
+}
+
+/**
+ * The canvas draws labels itself, so it is given the interface font family by name. Cytoscape validates
+ * `font-family` with `^([\w- "]+(?:\s*,\s*[\w- "]+)*)$`: double quotes are accepted, single quotes are not
+ * (an invalid value is dropped with a warning and the default font is used).
+ */
+export const GRAPH_FONT = '"IBM Plex Sans", -apple-system, "Segoe UI", Roboto, sans-serif';
+
+/** Faces the canvas uses (labels 400, the selected label 500), loaded before the first render. */
+export const GRAPH_FONT_FACES = ['400 12px "IBM Plex Sans"', '500 12px "IBM Plex Sans"'] as const;
+
+export const GRAPH_PADDING = 16;
 /** Fitting a small graph may zoom in up to this factor; nodes and labels stay in proportion. */
-export const FIT_MAX_ZOOM = 2;
+export const FIT_MAX_ZOOM = 2.2;
 
 export const LAYOUT_OPTIONS = {
   name: 'cose',
@@ -72,7 +128,8 @@ export function graphStyle(colors: GraphColors): cytoscape.StylesheetJson {
         height: 7,
         label: 'data(label)',
         color: colors.label,
-        'font-size': 7,
+        'font-family': GRAPH_FONT,
+        'font-size': 7.5,
         'min-zoomed-font-size': 4,
         'text-valign': 'bottom',
         'text-margin-y': 4,
@@ -87,7 +144,7 @@ export function graphStyle(colors: GraphColors): cytoscape.StylesheetJson {
         'line-color': colors.edge,
         'target-arrow-color': colors.edge,
         'target-arrow-shape': 'triangle',
-        'arrow-scale': 0.55,
+        'arrow-scale': 0.5,
         'curve-style': 'straight',
       },
     },
@@ -99,39 +156,58 @@ export function graphStyle(colors: GraphColors): cytoscape.StylesheetJson {
       selector: 'edge:loop',
       style: { 'curve-style': 'bezier', 'control-point-step-size': 22, 'loop-sweep': '-50deg' },
     },
-    { selector: '.faded', style: { opacity: 0.25 } },
-    { selector: '.filtered-out', style: { opacity: 0.15 } },
     {
-      selector: 'node.neighbour',
-      style: { 'background-color': colors.accent, color: colors.text, opacity: 1 },
+      selector: 'node.faded',
+      style: { 'background-color': colors.muted, color: colors.mutedLabel },
     },
-    {
-      selector: 'edge.neighbour',
-      style: {
-        opacity: 1,
-        width: 1,
-        'line-color': colors.accent,
-        'target-arrow-color': colors.accent,
-        'source-arrow-color': colors.accent,
+    { selector: 'edge.faded', style: { opacity: 0.6 } },
+    { selector: '.filtered-out', style: { opacity: 0.3 } },
+    ...(
+      [
+        ['rel-in', colors.incoming],
+        ['rel-out', colors.outgoing],
+        ['rel-both', colors.mutual],
+      ] as const
+    ).flatMap(([relation, colour]) => [
+      {
+        selector: `node.${relation}`,
+        style: { 'background-color': colour, color: colors.text, opacity: 1 },
       },
+      {
+        selector: `edge.${relation}`,
+        style: {
+          opacity: 1,
+          width: 1,
+          'line-color': colour,
+          'target-arrow-color': colour,
+          'source-arrow-color': colour,
+          'arrow-scale': 0.6,
+        },
+      },
+    ]),
+    {
+      selector: 'node.endpoint',
+      style: { 'background-color': colors.mutual, color: colors.text, opacity: 1 },
     },
     {
       selector: 'edge.selected',
       style: {
         opacity: 1,
-        width: 1.4,
+        width: 1.2,
         'line-color': colors.selected,
         'target-arrow-color': colors.selected,
         'source-arrow-color': colors.selected,
+        'arrow-scale': 0.65,
       },
     },
     {
       selector: 'node.selected',
       style: {
         'background-color': colors.selected,
-        width: 10,
-        height: 10,
-        'font-weight': 600,
+        width: 9,
+        height: 9,
+        color: colors.text,
+        'font-weight': 500,
         opacity: 1,
       },
     },
@@ -153,9 +229,9 @@ export function filteredOutIds(
 }
 
 export const FOCUS = {
-  padding: 24,
-  minZoom: 0.8,
-  maxZoom: 2.6,
+  padding: 20,
+  minZoom: 1.2,
+  maxZoom: 3,
   isolatedZoom: 1.8,
   duration: 380,
 } as const;

@@ -6,7 +6,10 @@ import {
   focusExtent,
   focusZoom,
   FOCUS,
+  GRAPH_FONT,
+  GRAPH_FONT_FACES,
   filteredOutIds,
+  selectionRelations,
   GRAPH_PADDING,
   GRAPH_TOKENS,
   graphElements,
@@ -100,14 +103,15 @@ describe('graph style', () => {
     expect(style('node')).toMatchObject({
       width: 7,
       height: 7,
-      'font-size': 7,
+      'font-size': 7.5,
       'text-margin-y': 4,
     });
     expect(style('edge')).toMatchObject({
       width: 0.7,
-      'arrow-scale': 0.55,
+      'arrow-scale': 0.5,
       'curve-style': 'straight',
     });
+    expect(String(style('node')?.['font-family'])).toMatch(/^"IBM Plex Sans", /);
   });
 
   it('draws mutual edges with a source arrow and loops as curves', () => {
@@ -115,14 +119,18 @@ describe('graph style', () => {
     expect(style('edge:loop')).toMatchObject({ 'curve-style': 'bezier' });
   });
 
-  it('keeps the selected note, its neighbours and the rest apart', () => {
-    expect(style('node.selected')).toMatchObject({ 'background-color': '#e4b363', width: 10 });
-    expect(style('node.neighbour')).toMatchObject({ 'background-color': '#7aa2d6' });
-    expect(style('edge.neighbour')).toMatchObject({ 'line-color': '#7aa2d6', width: 1 });
-    expect(style('node')).toMatchObject({ 'background-color': '#6f7682' });
-    expect(style('edge')).toMatchObject({ 'line-color': '#4b5361' });
-    expect(style('.faded')).toEqual({ opacity: 0.25 });
-    expect(style('edge.selected')).toMatchObject({ 'line-color': '#e4b363', width: 1.4 });
+  it('draws regular nodes in periwinkle, unrelated ones muted, the selection in flat rose, no outline', () => {
+    expect(style('node')).toMatchObject({ 'background-color': '#9b9bcb', color: '#9690a3' });
+    expect(style('edge')).toMatchObject({ 'line-color': '#666175', width: 0.7 });
+    expect(style('node.faded')).toEqual({ 'background-color': '#666175', color: '#827c8e' });
+    expect(style('edge.faded')).toEqual({ opacity: 0.6 });
+    expect(style('node.selected')).toMatchObject({ 'background-color': '#d5a1b8', width: 9 });
+    expect(style('node.selected')).not.toHaveProperty('border-width');
+    expect(style('edge.selected')).toMatchObject({ 'line-color': '#d5a1b8', width: 1.2 });
+    expect(style('node.endpoint')).toMatchObject({ 'background-color': '#b5a5d6' });
+    expect(JSON.stringify(graphStyle(colors))).not.toMatch(
+      /border|shadow|underlay|overlay-opacity/,
+    );
   });
 
   it('takes its colours from the design tokens of styles.css', async () => {
@@ -136,11 +144,11 @@ describe('graph style', () => {
 });
 
 describe('fit zoom', () => {
-  it('zooms a small graph in up to twice its size, with a small margin', () => {
+  it('zooms a small graph in at most 2.2 times, with a small margin', () => {
     expect(fitZoom(4)).toBe(FIT_MAX_ZOOM);
     expect(fitZoom(0.6)).toBe(0.6);
     expect(fitZoom(1.5)).toBe(1.5);
-    expect(FIT_MAX_ZOOM).toBe(2);
+    expect(FIT_MAX_ZOOM).toBe(2.2);
     expect(GRAPH_PADDING).toBeLessThanOrEqual(24);
   });
 });
@@ -189,9 +197,16 @@ describe('tag filter presentation (TG-7)', () => {
     ).map((rule) => rule.selector);
     const at = (selector: string) => rules.indexOf(selector);
 
-    expect(style('.filtered-out')).toEqual({ opacity: 0.15 });
-    expect(at('.filtered-out')).toBeGreaterThan(at('.faded'));
-    for (const selector of ['node.neighbour', 'edge.neighbour', 'node.selected', 'edge.selected']) {
+    expect(style('.filtered-out')).toEqual({ opacity: 0.3 });
+    expect(at('.filtered-out')).toBeGreaterThan(at('edge.faded'));
+    for (const selector of [
+      'node.rel-in',
+      'edge.rel-out',
+      'edge.rel-both',
+      'node.endpoint',
+      'node.selected',
+      'edge.selected',
+    ]) {
       expect(at(selector)).toBeGreaterThan(at('.filtered-out'));
       expect(style(selector)).toMatchObject({ opacity: 1 });
     }
@@ -214,8 +229,8 @@ describe('focus on a selected node', () => {
     expect(focusZoom({ width: 280, height: 100 }, { width: 500, height: 400 }, true)).toBeCloseTo(
       (500 - 2 * FOCUS.padding) / 280,
     );
-    expect(focusZoom({ width: 100, height: 400 }, { width: 500, height: 400 }, true)).toBeCloseTo(
-      (400 - 2 * FOCUS.padding) / 400,
+    expect(focusZoom({ width: 100, height: 300 }, { width: 500, height: 400 }, true)).toBeCloseTo(
+      (400 - 2 * FOCUS.padding) / 300,
     );
   });
 
@@ -240,5 +255,80 @@ describe('focus on a selected node', () => {
   it('animates for a short, map-like moment', () => {
     expect(FOCUS.duration).toBeGreaterThanOrEqual(250);
     expect(FOCUS.duration).toBeLessThanOrEqual(500);
+  });
+});
+
+describe('connections of the selected note', () => {
+  it('colours incoming in soft blue, outgoing in sage and mutual in lavender, edges a little stronger', () => {
+    expect(style('node.rel-in')).toMatchObject({ 'background-color': '#91b5dc' });
+    expect(style('edge.rel-in')).toMatchObject({
+      'line-color': '#91b5dc',
+      'target-arrow-color': '#91b5dc',
+      width: 1,
+    });
+    expect(style('node.rel-out')).toMatchObject({ 'background-color': '#91bdb0' });
+    expect(style('edge.rel-out')).toMatchObject({ 'line-color': '#91bdb0' });
+    expect(style('node.rel-both')).toMatchObject({ 'background-color': '#b5a5d6' });
+    expect(style('edge.rel-both')).toMatchObject({
+      'line-color': '#b5a5d6',
+      'source-arrow-color': '#b5a5d6',
+    });
+  });
+
+  it('classifies the edges and neighbours of the selected note by direction; a merged pair and a loop are mutual', () => {
+    const elements = graphElements(['S', 'In', 'Out', 'Both', 'Far'].map(note), [
+      edge('In', 'S'),
+      edge('S', 'Out'),
+      edge('S', 'Both'),
+      edge('Both', 'S'),
+      edge('S', 'S'),
+      edge('In', 'Far'),
+    ]);
+    const byEnds = new Map(
+      elements
+        .filter(({ data }) => data.source !== undefined)
+        .map(({ data }) => [`${data.source}>${data.target}`, data.id ?? '']),
+    );
+    const relations = selectionRelations(elements, 'S');
+
+    expect(relations.get('In')).toBe('rel-in');
+    expect(relations.get('Out')).toBe('rel-out');
+    expect(relations.get('Both')).toBe('rel-both');
+    expect(relations.get(byEnds.get('In>S') ?? '')).toBe('rel-in');
+    expect(relations.get(byEnds.get('S>Out') ?? '')).toBe('rel-out');
+    expect(relations.get(byEnds.get('S>Both') ?? '')).toBe('rel-both');
+    expect(relations.get(byEnds.get('S>S') ?? '')).toBe('rel-both');
+    expect(relations.has('S')).toBe(false);
+    expect(relations.has('Far')).toBe(false);
+    expect(relations.has(byEnds.get('In>Far') ?? '')).toBe(false);
+  });
+
+  it('does not change the elements it classifies', () => {
+    const elements = graphElements(['A', 'B'].map(note), [edge('A', 'B')]);
+    const before = JSON.stringify(elements);
+
+    selectionRelations(elements, 'A');
+
+    expect(JSON.stringify(elements)).toBe(before);
+  });
+});
+
+describe('graph label font', () => {
+  it('passes the font-family validation of the installed Cytoscape, so labels keep IBM Plex Sans', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { createRequire } = await import('node:module');
+    const require = createRequire(import.meta.url);
+    const source = await readFile(require.resolve('cytoscape'), 'utf8');
+    const pattern = /fontFamily: \{\s*regex: '((?:[^'\\]|\\.)*)'/.exec(source)?.[1];
+
+    expect(pattern).toBeDefined();
+    const regex = new RegExp((pattern ?? '').replace(/\\\\/g, '\\'));
+    expect(regex.test(GRAPH_FONT)).toBe(true);
+    expect(regex.test("'IBM Plex Sans', sans-serif")).toBe(false);
+    expect(GRAPH_FONT.startsWith('"IBM Plex Sans"')).toBe(true);
+  });
+
+  it('preloads exactly the faces the canvas draws with', () => {
+    expect(GRAPH_FONT_FACES).toEqual(['400 12px "IBM Plex Sans"', '500 12px "IBM Plex Sans"']);
   });
 });

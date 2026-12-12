@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { readFile, rm } from 'node:fs/promises';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { builtinModules } from 'node:module';
 import { join } from 'node:path';
 import { build } from 'vite';
@@ -48,6 +48,14 @@ describe('desktop build', () => {
     expect(main).toContain('sandbox: true');
   });
 
+  it('puts the provided application icon next to the main process', async () => {
+    const icon = await readFile(join(electronOut, 'app-icon.png'));
+    const source = await readFile(join(viewer, '..', '..', 'assets', 'brand', 'app-icon.png'));
+
+    expect(icon.equals(source)).toBe(true);
+    expect(await readFile(join(electronOut, 'main.cjs'), 'utf8')).toContain('app-icon.png');
+  });
+
   it('bundles the preload as one file that requires only electron', async () => {
     const preload = await readFile(join(electronOut, 'preload.cjs'), 'utf8');
     expect(requires(preload)).toEqual(['electron']);
@@ -65,6 +73,26 @@ describe('desktop build', () => {
       expect(file !== null && existsSync(file)).toBe(true);
     }
     expect(html).not.toMatch(/@vite\/client|https?:\/\/|<script>/);
+  });
+
+  it('bundles the IBM Plex WOFF2 files and their licences locally, without the network', async () => {
+    const assets = await readdir(join(rendererOut, 'assets'));
+    const fonts = assets.filter((name) => name.endsWith('.woff2'));
+    const html = await readFile(join(rendererOut, 'desktop.html'), 'utf8');
+    const stylesheet = html.match(/href="\.\/(assets\/[^"]+\.css)"/)?.[1] ?? '';
+    const css = await readFile(join(rendererOut, stylesheet), 'utf8');
+
+    expect(fonts).toHaveLength(12);
+    expect(assets.some((name) => /\.(woff|ttf|otf)$/.test(name))).toBe(false);
+    for (const font of fonts) {
+      expect(css).toContain(`url(./${font})`);
+    }
+    expect(css).not.toMatch(/https?:/);
+    for (const licence of ['IBM-Plex-Sans-LICENSE.txt', 'IBM-Plex-Mono-LICENSE.txt']) {
+      expect(await readFile(join(rendererOut, 'assets', licence), 'utf8')).toContain(
+        'SIL Open Font License, Version 1.1',
+      );
+    }
   });
 
   it('does not embed graph data in the renderer; it is requested over IPC', async () => {

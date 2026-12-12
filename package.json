@@ -46,6 +46,8 @@
     "build:desktop": "vite build --config tools/graph-viewer/electron/vite.config.ts --mode main && vite build --config tools/graph-viewer/electron/vite.config.ts --mode preload && vite build --config tools/graph-viewer/vite.desktop.config.ts"
   },
   "devDependencies": {
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@fontsource/ibm-plex-sans": "5.3.1",
     "@fortawesome/free-solid-svg-icons": "7.3.1",
     "@stryker-mutator/core": "^9.6.1",
     "@stryker-mutator/typescript-checker": "^9.6.1",

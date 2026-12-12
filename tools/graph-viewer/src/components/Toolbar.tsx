@@ -6,6 +6,7 @@ import {
   faTableColumns,
   type IconDefinition,
 } from '@fortawesome/free-solid-svg-icons';
+import logo from '../../../../assets/brand/logo.svg';
 import type { GraphMode } from '../layout.js';
 import { Icon } from './Icon.js';
 
@@ -51,7 +52,12 @@ export function Toolbar({
       >
         <Icon icon={faFolderTree} />
       </button>
-      <span className="brand">Synora</span>
+      <span className="brand">
+        <span className="brand-mark">
+          <img src={logo} alt="" />
+        </span>
+        <span className="brand-name">synora</span>
+      </span>
       <div className="segmented toolbar-centre" role="group" aria-label="View">
         {GRAPH_MODES.map(({ mode, icon, label, hint }) => (
           <button

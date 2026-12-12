@@ -1,5 +1,7 @@
+import { faArrowLeftLong, faArrowRightLong } from '@fortawesome/free-solid-svg-icons';
 import type { LinkInfo } from '../../../../src/index.js';
 import type { SnapshotNote } from '../snapshot.js';
+import { Icon } from './Icon.js';
 
 interface NoteDetailsProps {
   note: SnapshotNote | null;
@@ -54,7 +56,9 @@ function LinkList({
           {link.status === 'resolved' && (
             <NoteButton id={link.target} notesById={notesById} onSelect={onSelect} />
           )}
-          {link.status === 'unresolved' && <span className="link-status">unresolved</span>}
+          {link.status === 'unresolved' && (
+            <span className="link-status unresolved">unresolved</span>
+          )}
           {link.status === 'ambiguous' && (
             <>
               <span className="link-status">ambiguous:</span>{' '}
@@ -100,9 +104,15 @@ export function NoteDetails({ note, notesById, onSelect }: NoteDetailsProps) {
       </dl>
       <h3 className="section-title">Links in this note ({note.links.length})</h3>
       <LinkList links={note.links} notesById={notesById} onSelect={onSelect} />
-      <h3 className="section-title">Incoming ({note.incoming.length})</h3>
+      <h3 className="section-title">
+        <Icon icon={faArrowLeftLong} className="relation-in" />
+        Incoming ({note.incoming.length})
+      </h3>
       <NoteList ids={note.incoming} notesById={notesById} onSelect={onSelect} />
-      <h3 className="section-title">Outgoing ({note.outgoing.length})</h3>
+      <h3 className="section-title">
+        <Icon icon={faArrowRightLong} className="relation-out" />
+        Outgoing ({note.outgoing.length})
+      </h3>
       <NoteList ids={note.outgoing} notesById={notesById} onSelect={onSelect} />
     </aside>
   );

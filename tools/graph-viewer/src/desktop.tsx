@@ -2,12 +2,14 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import './desktop-api.js';
+import { loadInterfaceFonts } from './fonts.js';
+import './fonts.css';
 import './styles.css';
 
 const root = createRoot(document.getElementById('root') as HTMLElement);
 
-window.synora.getGraph().then(
-  (snapshot) => {
+Promise.all([window.synora.getGraph(), loadInterfaceFonts()]).then(
+  ([snapshot]) => {
     root.render(
       <StrictMode>
         <App snapshot={snapshot} source={window.synora} />
