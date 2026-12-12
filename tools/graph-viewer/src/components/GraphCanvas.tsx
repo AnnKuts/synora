@@ -7,11 +7,10 @@ import {
   focusExtent,
   focusZoom,
   GRAPH_PADDING,
-  GRAPH_TOKENS,
-  type GraphColors,
   graphElements,
   graphStyle,
   LAYOUT_OPTIONS,
+  readColors,
   RELATIONS,
   selectionRelations,
   tagRelationElements,
@@ -39,15 +38,6 @@ interface GraphCanvasProps {
   onSelectEdge: (edge: EdgeSelection) => void;
   fitRequest: number;
   memory: MutableRefObject<GraphMemory>;
-}
-
-function readColors(element: Element): GraphColors {
-  const style = getComputedStyle(element);
-  const entries = Object.entries(GRAPH_TOKENS).map(([name, [property, fallback]]) => [
-    name,
-    style.getPropertyValue(property).trim() || fallback,
-  ]);
-  return Object.fromEntries(entries) as unknown as GraphColors;
 }
 
 const fitted = new WeakMap<Core, string>();

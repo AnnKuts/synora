@@ -30,6 +30,15 @@ export const GRAPH_TOKENS: Record<keyof GraphColors, [string, string]> = {
   text: ['--text', '#e0dce9'],
 };
 
+export function readColors(element: Element): GraphColors {
+  const style = getComputedStyle(element);
+  const entries = Object.entries(GRAPH_TOKENS).map(([name, [property, fallback]]) => [
+    name,
+    style.getPropertyValue(property).trim() || fallback,
+  ]);
+  return Object.fromEntries(entries) as unknown as GraphColors;
+}
+
 /** Cytoscape elements for drawn tag relations: undirected, so source and target are only the pair's order. */
 export function tagRelationElements(
   relations: readonly { notes: readonly [string, string]; sharedTags: readonly string[] }[],
