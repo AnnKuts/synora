@@ -34,9 +34,12 @@ import {
   linkStrengths,
   nearbyNodes,
   type Node3D,
+  pin,
   type Position3D,
+  releaseFrozen,
   sceneLooks,
   splitAlpha,
+  unpin,
   withAlpha,
 } from '../graph-3d.js';
 import {
@@ -64,6 +67,10 @@ export interface GraphCanvas3DProps {
   onSelectEdge: (edge: EdgeSelection) => void;
   fitRequest: number;
   memory: MutableRefObject<Graph3DMemory>;
+  pinned: ReadonlySet<string>;
+  onPin: (id: string) => void;
+  onLayoutChange: () => void;
+  resetRequest: number;
 }
 
 type Methods = ForceGraphMethods<Node3D, Link3D>;
@@ -193,6 +200,10 @@ export function GraphCanvas3D({
   onSelectEdge,
   fitRequest,
   memory,
+  pinned,
+  onPin,
+  onLayoutChange,
+  resetRequest,
 }: GraphCanvas3DProps) {
   const container = useRef<HTMLDivElement>(null);
   const graph = useRef<Methods | undefined>(undefined);
@@ -202,12 +213,31 @@ export function GraphCanvas3D({
   const elements = useMemo(() => graphElements(notes, edges), [notes, edges]);
   const tagElements = useMemo(() => tagRelationElements(tagRelations), [tagRelations]);
   const previous = useRef<Node3D[]>([]);
+  const pinnedRef = useRef(pinned);
+  const appliedPins = useRef(pinned);
+  const handledReset = useRef(resetRequest);
+  const settled = useRef(false);
+  const framing = useRef<{ kind: 'fit' } | { kind: 'focus'; id: string } | null>(null);
+  const pendingFocus = useRef<string | null>(null);
+  const dragging = useRef(false);
+  const layoutChanged = useRef(onLayoutChange);
+  layoutChanged.current = onLayoutChange;
   const data = useMemo(() => {
-    rememberPositions(previous.current, memory.current.positions);
-    const next = graph3DData(elements, tagElements, memory.current.positions);
+    if (resetRequest !== handledReset.current) {
+      handledReset.current = resetRequest;
+      memory.current.positions.clear();
+      memory.current.camera = null;
+      settled.current = false;
+      framing.current = null;
+      pendingFocus.current = null;
+    } else {
+      rememberPositions(previous.current, memory.current.positions);
+    }
+    const next = graph3DData(elements, tagElements, memory.current.positions, pinnedRef.current);
     previous.current = next.nodes;
+    appliedPins.current = pinnedRef.current;
     return { ...next, restored: next.nodes.every((node) => node.fx !== undefined) };
-  }, [elements, tagElements, memory]);
+  }, [elements, tagElements, memory, resetRequest]);
   const nodesById = useMemo(() => new Map(data.nodes.map((node) => [node.id, node])), [data]);
   const looks = useMemo(
     () =>
@@ -217,10 +247,7 @@ export function GraphCanvas3D({
     [elements, tagElements, selectedId, selectedEdge, matching, colors],
   );
 
-  const framing = useRef<{ kind: 'fit' } | { kind: 'focus'; id: string } | null>(null);
-  const pendingFocus = useRef<string | null>(null);
   const focusedId = useRef<string | null>(null);
-  const settled = useRef(false);
   const lastClick = useRef<{ id: string; time: number } | null>(null);
   const labels = useRef<{ group: Group; sprites: Map<string, Sprite> } | null>(null);
   const dashed = useRef(new Map<string, LineDashedMaterial>());
@@ -348,6 +375,7 @@ export function GraphCanvas3D({
         target: { x: controls.target.x, y: controls.target.y, z: controls.target.z },
       };
       rememberPositions(previous.current, memory.current.positions);
+      layoutChanged.current();
       group.removeFromParent();
       for (const sprite of labels.current?.sprites.values() ?? []) {
         disposeSprite(sprite);
@@ -458,9 +486,49 @@ export function GraphCanvas3D({
 
   const onEngineTick = syncLabels;
 
+  useEffect(() => {
+    pinnedRef.current = pinned;
+    const before = appliedPins.current;
+    appliedPins.current = pinned;
+    let released = false;
+    for (const node of data.nodes) {
+      if (pinned.has(node.id) && !before.has(node.id)) {
+        pin(node);
+      } else if (!pinned.has(node.id) && before.has(node.id)) {
+        unpin(node);
+        released = true;
+      }
+    }
+    if (released) {
+      graph.current?.d3ReheatSimulation();
+    }
+  }, [pinned, data]);
+
+  const onNodeDrag = useCallback(
+    (node: Node3D) => {
+      if (!dragging.current) {
+        dragging.current = true;
+        releaseFrozen(data.nodes, node.id);
+      }
+    },
+    [data],
+  );
+
+  const onNodeDragEnd = useCallback(
+    (node: Node3D) => {
+      dragging.current = false;
+      pin(node);
+      rememberPositions(data.nodes, memory.current.positions);
+      onPin(node.id);
+      layoutChanged.current();
+    },
+    [data, memory, onPin],
+  );
+
   const onEngineStop = useCallback(() => {
     syncLabels();
     rememberPositions(data.nodes, memory.current.positions);
+    layoutChanged.current();
     if (!settled.current) {
       settled.current = true;
       if (pendingFocus.current === null) {
@@ -548,7 +616,7 @@ export function GraphCanvas3D({
           controlType="orbit"
           backgroundColor={colors.background}
           showNavInfo={false}
-          enableNodeDrag={false}
+          enableNodeDrag
           nodeRelSize={NODE_SIZE}
           nodeResolution={8}
           nodeOpacity={1}
@@ -571,6 +639,8 @@ export function GraphCanvas3D({
           onEngineTick={onEngineTick}
           onEngineStop={onEngineStop}
           onNodeClick={onNodeClick}
+          onNodeDrag={onNodeDrag}
+          onNodeDragEnd={onNodeDragEnd}
           onLinkClick={onLinkClick}
           onBackgroundClick={onClear}
         />

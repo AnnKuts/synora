@@ -38,6 +38,8 @@ interface GraphCanvasProps {
   onSelectEdge: (edge: EdgeSelection) => void;
   fitRequest: number;
   memory: MutableRefObject<GraphMemory>;
+  onLayoutChange?: () => void;
+  resetRequest?: number;
 }
 
 const fitted = new WeakMap<Core, string>();
@@ -112,6 +114,28 @@ function refitAfterResize(cy: Core): void {
   }
 }
 
+function rememberLayout(cy: Core, memory: MutableRefObject<GraphMemory>): void {
+  memory.current = {
+    positions: new Map(cy.nodes().map((node) => [node.id(), { ...node.position() }])),
+    viewport: memory.current.viewport,
+  };
+}
+
+function runLayout(
+  cy: Core,
+  memory: MutableRefObject<GraphMemory>,
+  changed: MutableRefObject<(() => void) | undefined>,
+): void {
+  cy.stop(true);
+  const layout = cy.layout(LAYOUT_OPTIONS);
+  layout.one('layoutstop', () => {
+    fit(cy);
+    rememberLayout(cy, memory);
+    changed.current?.();
+  });
+  layout.run();
+}
+
 export function GraphCanvas({
   notes,
   edges,
@@ -125,11 +149,15 @@ export function GraphCanvas({
   onSelectEdge,
   fitRequest,
   memory,
+  onLayoutChange,
+  resetRequest = 0,
 }: GraphCanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const graph = useRef<Core | null>(null);
   const focused = useRef<string | null>(null);
   const elements = useMemo(() => graphElements(notes, edges), [notes, edges]);
+  const layoutChanged = useRef(onLayoutChange);
+  layoutChanged.current = onLayoutChange;
 
   useEffect(() => {
     if (container.current === null) {
@@ -145,14 +173,16 @@ export function GraphCanvas({
       wheelSensitivity: 0.25,
     });
     if (!keep) {
-      const layout = cy.layout(LAYOUT_OPTIONS);
-      layout.one('layoutstop', () => fit(cy));
-      layout.run();
+      runLayout(cy, memory, layoutChanged);
     } else if (viewport === null) {
       fit(cy);
     } else {
       cy.viewport(viewport);
     }
+    cy.on('dragfree', 'node', () => {
+      rememberLayout(cy, memory);
+      layoutChanged.current?.();
+    });
     cy.on('tap', 'node', (event) => onSelect(event.target.id() as string));
     cy.on('dbltap', 'node', (event) => onOpen(event.target.id() as string));
     cy.on('tap', (event) => {
@@ -263,6 +293,17 @@ export function GraphCanvas({
       fit(cy);
     }
   }, [fitRequest]);
+
+  const handledReset = useRef(resetRequest);
+  useEffect(() => {
+    const cy = graph.current;
+    if (resetRequest === handledReset.current || cy === null) {
+      return;
+    }
+    handledReset.current = resetRequest;
+    memory.current = { positions: new Map(), viewport: null };
+    runLayout(cy, memory, layoutChanged);
+  }, [resetRequest, memory]);
 
   return <div className="graph-canvas" ref={container} />;
 }

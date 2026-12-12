@@ -8,6 +8,9 @@ import {
   hoverLabel,
   linkStrengths,
   nearbyNodes,
+  pin,
+  releaseFrozen,
+  unpin,
   sceneLooks,
   splitAlpha,
   webglAvailable,
@@ -103,6 +106,58 @@ describe('3D view data (x9.2)', () => {
 
     expect(off.links).toEqual(on.links.filter((link) => link.kind !== 'tag'));
     expect(off.nodes).toEqual(on.nodes);
+  });
+});
+
+describe('3D pins and dragging (x9d)', () => {
+  const all = new Map(['A', 'B', 'C', 'D'].map((id, i) => [id, { x: i, y: i, z: i }]));
+
+  it('pins only the pinned notes while the layout is still being found', () => {
+    const nodes = graph3DData(
+      elements,
+      [],
+      new Map([
+        ['A', { x: 1, y: 2, z: 3 }],
+        ['B', { x: 4, y: 5, z: 6 }],
+      ]),
+      new Set(['B', 'C']),
+    ).nodes;
+
+    expect(nodes[0]?.fx).toBeUndefined();
+    expect(nodes[1]).toMatchObject({ fx: 4, fy: 5, fz: 6 });
+    expect(nodes[1]?.frozen).toBeUndefined();
+    expect(nodes[2]?.fx).toBeUndefined();
+  });
+
+  it('freezes a fully restored layout, keeping user pins apart from the frozen notes', () => {
+    const nodes = graph3DData(elements, [], all, new Set(['C'])).nodes;
+
+    expect(nodes.every((node) => node.fx !== undefined)).toBe(true);
+    expect(nodes.filter((node) => node.frozen).map((node) => node.id)).toEqual(['A', 'B', 'D']);
+  });
+
+  it('a drag releases the frozen notes to the physics, but not the dragged note or user pins', () => {
+    const nodes = graph3DData(elements, [], all, new Set(['C'])).nodes;
+
+    expect(releaseFrozen(nodes, 'A')).toBe(2);
+    expect(nodes.map((node) => node.fx !== undefined)).toEqual([true, false, true, false]);
+    expect(releaseFrozen(nodes, null)).toBe(1);
+  });
+
+  it('pins a note where it was dropped and unpins it again', () => {
+    const node = { id: 'X', label: 'X', x: 7, y: 8, z: 9, frozen: true };
+
+    pin(node);
+    expect(node).toEqual({ id: 'X', label: 'X', x: 7, y: 8, z: 9, fx: 7, fy: 8, fz: 9 });
+    unpin(node);
+    expect(node).toEqual({ id: 'X', label: 'X', x: 7, y: 8, z: 9 });
+  });
+
+  it('does not pin a note that has no position yet', () => {
+    const node = { id: 'Y', label: 'Y' };
+
+    pin(node);
+    expect(node).toEqual({ id: 'Y', label: 'Y' });
   });
 });
 

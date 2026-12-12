@@ -13,6 +13,7 @@ export interface Node3D {
   fx?: number;
   fy?: number;
   fz?: number;
+  frozen?: boolean;
 }
 
 export type LinkKind = 'link' | 'mutual' | 'tag';
@@ -46,13 +47,39 @@ export function emptyGraph3DMemory(): Graph3DMemory {
   return { positions: new Map(), camera: null };
 }
 
+export function pin(node: Node3D): void {
+  if (node.x !== undefined && node.y !== undefined && node.z !== undefined) {
+    Object.assign(node, { fx: node.x, fy: node.y, fz: node.z });
+  }
+  delete node.frozen;
+}
+
+export function unpin(node: Node3D): void {
+  delete node.fx;
+  delete node.fy;
+  delete node.fz;
+  delete node.frozen;
+}
+
+export function releaseFrozen(nodes: readonly Node3D[], except: string | null): number {
+  let released = 0;
+  for (const node of nodes) {
+    if (node.frozen === true && node.id !== except) {
+      unpin(node);
+      released += 1;
+    }
+  }
+  return released;
+}
+
 export function graph3DData(
   elements: readonly cytoscape.ElementDefinition[],
   tagElements: readonly cytoscape.ElementDefinition[],
   positions: ReadonlyMap<string, Position3D>,
+  pinned: ReadonlySet<string> = new Set(),
 ): Graph3DData {
   const noteElements = elements.filter(({ data }) => data.source === undefined);
-  const pinned =
+  const restored =
     noteElements.length > 0 && noteElements.every(({ data }) => positions.has(data.id ?? ''));
   const nodes = noteElements.map(({ data }): Node3D => {
     const id = data.id ?? '';
@@ -60,8 +87,11 @@ export function graph3DData(
     const node: Node3D = { id, label: String(data['label'] ?? id) };
     if (known !== undefined) {
       Object.assign(node, known);
-      if (pinned) {
-        Object.assign(node, { fx: known.x, fy: known.y, fz: known.z });
+      if (pinned.has(id)) {
+        pin(node);
+      } else if (restored) {
+        pin(node);
+        node.frozen = true;
       }
     }
     return node;

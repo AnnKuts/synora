@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { App } from '../src/App.js';
 import { GraphViewToggle } from '../src/components/GraphViewToggle.js';
+import { LayoutControls } from '../src/components/LayoutControls.js';
 import { faFolderOpen, faTag, faTags } from '@fortawesome/free-solid-svg-icons';
 import { FileExplorer } from '../src/components/FileExplorer.js';
 import {
@@ -1305,5 +1306,54 @@ describe('2D / 3D graph view (x9)', () => {
     expect(html).not.toContain('graph-canvas-3d');
     expect(html).not.toContain('Loading the 3D view');
     expect(html).toMatch(/aria-pressed="true" title="Show the graph in 2D">2D<\/button>/);
+  });
+});
+
+describe('Layout controls (x9d)', () => {
+  const controls = (view: '2d' | '3d', pinnedTitle: string | null) =>
+    renderToStaticMarkup(
+      <LayoutControls
+        view={view}
+        pinnedTitle={pinnedTitle}
+        onUnpin={() => undefined}
+        onReset={() => undefined}
+      />,
+    );
+
+  it('offers Unpin for the selected pinned note in 3D, disabled otherwise', () => {
+    expect(controls('3d', 'Graph Theory')).toContain(
+      'aria-label="Unpin Graph Theory" title="Unpin Graph Theory">',
+    );
+    expect(controls('3d', null)).toContain(
+      'aria-label="Select a pinned note to unpin it" title="Select a pinned note to unpin it" disabled="">',
+    );
+    expect(controls('3d', null)).toContain('data-icon="thumbtack-slash"');
+  });
+
+  it('offers Reset layout in both views and Unpin only in 3D', () => {
+    expect(controls('3d', null)).toContain(
+      'title="Reset the 3D layout: unpin every note and arrange the graph again"',
+    );
+    expect(controls('2d', 'Graph Theory')).not.toContain('Unpin');
+    expect(controls('2d', null)).toContain('title="Reset the 2D layout: arrange the graph again"');
+    expect(controls('2d', null)).toContain('data-icon="rotate-left"');
+  });
+
+  it('shows Reset layout in the graph controls of a fresh launch', () => {
+    const html = renderToStaticMarkup(
+      <App
+        snapshot={{
+          vaultName: 'v',
+          notes: [index, hostile],
+          edges: [],
+          tagRelations: NO_TAG_RELATIONS,
+        }}
+        source={browserSource}
+        initialLayout={DEFAULT_LAYOUT}
+      />,
+    );
+
+    expect(html).toContain('title="Reset the 2D layout: arrange the graph again"');
+    expect(html).not.toContain('Unpin');
   });
 });

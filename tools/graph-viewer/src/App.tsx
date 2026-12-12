@@ -5,6 +5,7 @@ import { GraphCanvas, type GraphMemory } from './components/GraphCanvas.js';
 import { Graph3DView } from './components/Graph3DView.js';
 import { GraphLegend } from './components/GraphLegend.js';
 import { GraphViewToggle } from './components/GraphViewToggle.js';
+import { LayoutControls } from './components/LayoutControls.js';
 import { Icon } from './components/Icon.js';
 import { NoteContent } from './components/NoteContent.js';
 import { type EdgeSelection, InfoPanel, type Selection } from './components/InfoPanel.js';
@@ -28,6 +29,7 @@ import {
 import type { NoteSource } from './note-source.js';
 import { INITIAL_SESSION, isDirty, type Navigation, noteSession } from './note-session.js';
 import { emptyGraph3DMemory, type Graph3DMemory, type View, webglAvailable } from './graph-3d.js';
+import { browserStorage, load2D, load3D, store2D, store3D } from './layout-store.js';
 import type { GraphSnapshot } from './snapshot.js';
 import { tagIndex } from './tags.js';
 
@@ -49,11 +51,39 @@ export function App({
     typeof window === 'undefined' ? Number.POSITIVE_INFINITY : window.innerWidth,
   );
   const [fitRequest, setFitRequest] = useState(0);
-  const memory = useRef<GraphMemory>({ positions: new Map(), viewport: null });
+  const vault = snapshot.vaultName;
+  const [storage] = useState(browserStorage);
+  const [saved3d] = useState(() => load3D(storage, vault));
+  const memory = useRef<GraphMemory>({ positions: load2D(storage, vault), viewport: null });
   const [view, setView] = useState<View>('2d');
   const [view3dFailed, setView3dFailed] = useState(false);
   const webgl = useMemo(() => typeof document !== 'undefined' && webglAvailable(), []);
-  const memory3d = useRef<Graph3DMemory>(emptyGraph3DMemory());
+  const memory3d = useRef<Graph3DMemory>({
+    ...emptyGraph3DMemory(),
+    positions: saved3d.positions,
+  });
+  const [pinned3d, setPinned3d] = useState<ReadonlySet<string>>(saved3d.pinned);
+  const pinnedRef = useRef(pinned3d);
+  pinnedRef.current = pinned3d;
+  const [resetRequest, setResetRequest] = useState(0);
+  const persist2d = useCallback(
+    () => store2D(storage, vault, memory.current.positions),
+    [storage, vault],
+  );
+  const persist3d = useCallback(
+    () =>
+      store3D(storage, vault, {
+        positions: memory3d.current.positions,
+        pinned: new Set(pinnedRef.current),
+      }),
+    [storage, vault],
+  );
+  useEffect(persist3d, [pinned3d, persist3d]);
+  const pin3d = useCallback(
+    (id: string) =>
+      setPinned3d((current) => (current.has(id) ? current : new Set([...current, id]))),
+    [],
+  );
   const fail3d = useCallback(() => {
     setView('2d');
     setView3dFailed(true);
@@ -399,6 +429,10 @@ export function App({
                       onSelectEdge={setSelectedEdge}
                       fitRequest={fitRequest}
                       memory={memory3d}
+                      pinned={pinned3d}
+                      onPin={pin3d}
+                      onLayoutChange={persist3d}
+                      resetRequest={resetRequest}
                       onFail={fail3d}
                     />
                   ) : (
@@ -415,6 +449,8 @@ export function App({
                       onSelectEdge={setSelectedEdge}
                       fitRequest={fitRequest}
                       memory={memory}
+                      onLayoutChange={persist2d}
+                      resetRequest={resetRequest}
                     />
                   )}
                   {selectedEdge === null && graphNode !== null && <GraphLegend note={graphNode} />}
@@ -439,6 +475,29 @@ export function App({
                     >
                       <Icon icon={faCrosshairs} />
                     </button>
+                    <LayoutControls
+                      view={view}
+                      pinnedTitle={
+                        graphNodeId !== null && pinned3d.has(graphNodeId)
+                          ? (graphNode?.title ?? graphNodeId)
+                          : null
+                      }
+                      onUnpin={() =>
+                        setPinned3d((current) => {
+                          const next = new Set(current);
+                          if (graphNodeId !== null) {
+                            next.delete(graphNodeId);
+                          }
+                          return next;
+                        })
+                      }
+                      onReset={() => {
+                        if (view === '3d') {
+                          setPinned3d(new Set());
+                        }
+                        setResetRequest((count) => count + 1);
+                      }}
+                    />
                     <TagLayerControls
                       enabled={tagLayer}
                       onToggle={() => setTagLayer((current) => !current)}
