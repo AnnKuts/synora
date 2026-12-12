@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts', 'tools/graph-viewer/tests/**/*.test.{ts,tsx}'],
+    maxWorkers: '50%',
     typecheck: {
       enabled: true,
       include: ['tests/**/*.test-d.ts'],
