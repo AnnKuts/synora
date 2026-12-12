@@ -224,13 +224,35 @@ export class SynoraEngine implements SynoraApi {
   private state = new KnowledgeGraph([]);
   private root: string | null = null;
   private invalidIds: string[] = [];
+  private queue: Promise<void> = Promise.resolve();
   private readonly parse: (file: ScannedFile) => KnowledgeNote;
 
   constructor(options: SynoraEngineOptions = {}) {
     this.parse = options.parse ?? parseNote;
   }
 
-  async build(directory: string): Promise<void> {
+  build(directory: string): Promise<void> {
+    return this.exclusive(() => this.buildNow(directory));
+  }
+
+  update(changes: FileChanges): Promise<void> {
+    return this.exclusive(() => this.updateNow(changes));
+  }
+
+  renameNote(from: NoteId, to: NoteId): Promise<RenameResult> {
+    return this.exclusive(() => this.renameNow(from, to));
+  }
+
+  private exclusive<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(operation);
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private async buildNow(directory: string): Promise<void> {
     const root = resolve(directory);
     const invalid: string[] = [];
     const files = await scanMarkdownFiles(root, invalid);
@@ -239,7 +261,7 @@ export class SynoraEngine implements SynoraApi {
     this.invalidIds = invalid;
   }
 
-  async update(changes: FileChanges): Promise<void> {
+  private async updateNow(changes: FileChanges): Promise<void> {
     const root = this.root;
     if (root === null) {
       throw new UnsupportedOperationError('update', 'build() must succeed before update()');
@@ -268,7 +290,7 @@ export class SynoraEngine implements SynoraApi {
     this.state.apply(notes, [...deleted, ...excluded]);
   }
 
-  async renameNote(from: NoteId, to: NoteId): Promise<RenameResult> {
+  private async renameNow(from: NoteId, to: NoteId): Promise<RenameResult> {
     const root = this.root;
     if (root === null) {
       throw new UnsupportedOperationError('renameNote', 'build() must succeed before renameNote()');
