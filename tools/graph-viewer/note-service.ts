@@ -14,6 +14,7 @@ import type {
   NoteSaveResult,
 } from './src/note-source.js';
 import { createSnapshot, type GraphSnapshot } from './src/snapshot.js';
+import { IMAGE_EXTENSION } from './src/vault-image.js';
 
 const BYTE_ORDER_MARK = '﻿';
 
@@ -193,6 +194,19 @@ export class NoteService {
     return renamed.ok
       ? { ok: true, from: id, note: renamed.note, snapshot: this.snapshot() }
       : renamed;
+  }
+
+  async imageFile(path: string): Promise<string | null> {
+    const segments = path.split('/');
+    const named = segments.every(
+      (segment) => segment !== '' && segment !== '.' && segment !== '..',
+    );
+    if (!named || !IMAGE_EXTENSION.test(path) || path.includes('\\') || path.includes('\0')) {
+      return null;
+    }
+    return (await isSelectedFile(this.root, path).catch(() => false))
+      ? join(this.root, path)
+      : null;
   }
 
   async revealPath(path: string): Promise<string | null> {

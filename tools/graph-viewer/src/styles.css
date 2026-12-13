@@ -817,6 +817,18 @@ button.tag:hover {
   border-left-color: var(--accent);
 }
 
+.md-image {
+  display: block;
+  max-width: 100%;
+  margin: var(--space-2) 0;
+  border-radius: var(--radius);
+}
+
+.md-image-missing {
+  color: var(--muted);
+  font-style: italic;
+}
+
 .md-callout-title {
   margin: 0 0 var(--space-1);
   color: var(--accent);

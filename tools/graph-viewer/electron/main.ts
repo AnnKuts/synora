@@ -41,6 +41,7 @@ import {
   noteRequestHandlers,
   RENDERER_ENTRY,
   rendererFile,
+  vaultImageRequest,
   vaultRequestHandler,
 } from './protocol.js';
 
@@ -57,6 +58,13 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 async function serveRenderer(request: Request): Promise<Response> {
+  const image = vaultImageRequest(request.url);
+  if (image !== null) {
+    const path = vault === null ? null : await vault.imageFile(image);
+    return path === null
+      ? new Response('Not found', { status: 404 })
+      : net.fetch(pathToFileURL(path).toString());
+  }
   const file = rendererFile(rendererRoot, request.url);
   if (file === null) {
     return new Response('Not found', { status: 404 });

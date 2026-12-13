@@ -13,6 +13,7 @@ import { parseMarkdown } from '../../../../src/markdown/markdown-parser.js';
 import { toggleTaskAt } from '../editor/format.js';
 import { CodeBlock, fenceLanguage } from './CodeBlock.js';
 import { type TableCell, tableLayout } from '../editor/table.js';
+import { VaultImage } from './VaultImage.js';
 import {
   type FormattedNode,
   formatInline,
@@ -37,6 +38,7 @@ export interface RenderedWikiLink {
 }
 
 interface Context {
+  noteId: string;
   links: readonly RenderedWikiLink[];
   onOpen: ((id: string) => void) | undefined;
   onToggleTask?: ((text: string) => void) | undefined;
@@ -156,6 +158,7 @@ function linkAt(offset: number, context: Context): RenderedWikiLink | undefined 
 
 interface InlineRun {
   text: string;
+  lastPlain: number;
   slots: ReactNode[];
   complete: boolean;
 }
@@ -168,6 +171,7 @@ function addSlot(run: InlineRun, content: ReactNode): void {
   }
   run.slots.push(content);
   run.text += char;
+  run.lastPlain = -1;
 }
 
 function collectRun(
@@ -198,6 +202,7 @@ function collectRun(
             addSlot(run, char);
           } else {
             run.text += char;
+            run.lastPlain = offset;
           }
         }
         break;
@@ -216,12 +221,24 @@ function collectRun(
         addSlot(run, <code>{node.value}</code>);
         break;
       case 'link':
-        addSlot(
-          run,
-          <span className="md-link" title={node.destination}>
-            {inlines(node.children, context)}
-          </span>,
-        );
+        if (run.lastPlain === node.span.start - 1 && run.text.endsWith('!')) {
+          run.text = run.text.slice(0, -1);
+          addSlot(
+            run,
+            <VaultImage
+              noteId={context.noteId}
+              destination={node.destination}
+              alt={node.children.map((child) => ('value' in child ? child.value : '')).join('')}
+            />,
+          );
+        } else {
+          addSlot(
+            run,
+            <span className="md-link" title={node.destination}>
+              {inlines(node.children, context)}
+            </span>,
+          );
+        }
         break;
       default: {
         const unexpected: never = node;
@@ -252,7 +269,7 @@ function inlines(
   from = -1,
   to = Number.POSITIVE_INFINITY,
 ): ReactNode | null {
-  const run: InlineRun = { text: '', slots: [], complete: true };
+  const run: InlineRun = { text: '', lastPlain: -1, slots: [], complete: true };
   collectRun(nodes, context, from, to, run);
   return run.complete ? renderFormatted(formatInline(run.text), run.slots) : null;
 }
@@ -459,6 +476,7 @@ export function MarkdownView({
 }: MarkdownViewProps) {
   const document = parseMarkdown(text);
   const context: Context = {
+    noteId: source,
     links: renderedWikiLinks(document, text, source, links),
     onOpen,
     onToggleTask,

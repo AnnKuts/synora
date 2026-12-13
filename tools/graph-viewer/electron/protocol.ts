@@ -1,5 +1,6 @@
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { NoteService } from '../note-service.js';
+import { VAULT_IMAGE_ROUTE } from '../src/vault-image.js';
 import type { GraphSnapshot } from '../src/snapshot.js';
 
 export const APP_SCHEME = 'synora';
@@ -36,6 +37,19 @@ export function rendererFile(root: string, requestUrl: string): string | null {
   const file = resolve(root, `.${pathname}`);
   const inside = relative(root, file);
   return inside === '' || inside.startsWith('..') || isAbsolute(inside) ? null : file;
+}
+
+export function vaultImageRequest(requestUrl: string): string | null {
+  if (originOf(requestUrl) !== APP_ORIGIN) {
+    return null;
+  }
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent(new URL(requestUrl).pathname);
+  } catch {
+    return null;
+  }
+  return pathname.startsWith(VAULT_IMAGE_ROUTE) ? pathname.slice(VAULT_IMAGE_ROUTE.length) : null;
 }
 
 export function isTrustedSender(
