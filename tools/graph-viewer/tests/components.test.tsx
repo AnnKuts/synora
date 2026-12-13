@@ -394,6 +394,31 @@ describe('App layout (U-1, U-4, U-5, U-6, U-7, D-1)', () => {
     expect(html).toContain('Open a note from the file explorer or the graph.');
   });
 
+  it('groups the graph controls: view mode, then navigation and layout, then tag relations', () => {
+    for (const graphMode of ['split', 'graph'] as const) {
+      const html = render({ graphMode });
+      const controls = html.slice(html.indexOf('<div class="graph-controls">'));
+      const view = controls.indexOf(
+        '<div class="graph-control-group"><span class="segmented graph-view-toggle"',
+      );
+      const navigation = controls.indexOf(
+        '<div class="graph-control-group" role="group" aria-label="Graph navigation"><button type="button" class="icon-button" aria-label="Fit the graph to the view"',
+      );
+      const tags = controls.indexOf(
+        '<div class="graph-control-group" role="group" aria-label="Tag relations"><button type="button" class="icon-button" aria-pressed="false"',
+      );
+
+      expect([graphMode, view >= 0, navigation > view, tags > navigation]).toEqual([
+        graphMode,
+        true,
+        true,
+        true,
+      ]);
+      expect(controls.match(/class="graph-control-group"/g)).toHaveLength(3);
+      expect(controls).not.toContain('tag-threshold');
+    }
+  });
+
   it('split mode: explorer, note, then the graph column with the canvas above the details panel', () => {
     const html = render({ infoOpen: true });
 
@@ -722,7 +747,13 @@ describe('Tag relations in the viewer (EXT-06.6)', () => {
     truncated,
     limit: 3000,
   });
-  const controls = (enabled: boolean, truncated = false, threshold = 2, max = 3) =>
+  const controls = (
+    enabled: boolean,
+    truncated = false,
+    threshold = 2,
+    max = 3,
+    thresholdOpen = true,
+  ) =>
     renderToStaticMarkup(
       <TagLayerControls
         enabled={enabled}
@@ -732,8 +763,25 @@ describe('Tag relations in the viewer (EXT-06.6)', () => {
         onThreshold={() => undefined}
         data={data([{ notes: ['A.md', 'B.md'], sharedTags: ['x', 'y'] }], truncated)}
         shown={1}
+        defaultThresholdOpen={thresholdOpen}
       />,
     );
+
+  it('shows the drawn count on the toggle and keeps the threshold in a closed popover until asked', () => {
+    const closed = controls(true, false, 2, 3, false);
+
+    expect(closed).toContain('<span class="tag-layer-count">1</span>');
+    expect(closed).toContain(
+      'aria-haspopup="dialog" aria-expanded="false" aria-label="Minimum shared tags: 2"',
+    );
+    expect(closed).not.toContain('class="graph-popover"');
+    expect(controls(true, true, 2, 3, false)).toContain(
+      '<span class="tag-layer-count limited">1</span>',
+    );
+    expect(controls(true)).toContain(
+      '<span class="graph-popover" role="dialog" aria-label="Minimum shared tags">',
+    );
+  });
 
   it('offers an off toggle by default with an icon and tooltip, and no threshold while off', () => {
     const html = controls(false);

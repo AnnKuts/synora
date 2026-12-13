@@ -780,61 +780,67 @@ export function App({
                   )}
                   {selectedEdge === null && graphNode !== null && <GraphLegend note={graphNode} />}
                   <div className="graph-controls">
-                    <GraphViewToggle
-                      view={view}
-                      unavailable={
-                        !webgl
-                          ? 'The 3D view needs WebGL, which is not available here'
-                          : view3dFailed
-                            ? 'The 3D view could not start; the graph is shown in 2D'
-                            : null
-                      }
-                      onView={setView}
-                    />
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label="Fit the graph to the view"
-                      title="Fit the graph to the view"
-                      onClick={() => setFitRequest((count) => count + 1)}
-                    >
-                      <Icon icon={faCrosshairs} />
-                    </button>
-                    <LayoutControls
-                      view={view}
-                      pinnedTitle={
-                        graphNodeId !== null && pinned3d.has(graphNodeId)
-                          ? (graphNode?.title ?? graphNodeId)
-                          : null
-                      }
-                      onUnpin={() =>
-                        setPinned3d((current) => {
-                          const next = new Set(current);
-                          if (graphNodeId !== null) {
-                            next.delete(graphNodeId);
-                          }
-                          return next;
-                        })
-                      }
-                      onReset={() => {
-                        if (view === '3d') {
-                          setPinned3d(new Set());
+                    <div className="graph-control-group">
+                      <GraphViewToggle
+                        view={view}
+                        unavailable={
+                          !webgl
+                            ? 'The 3D view needs WebGL, which is not available here'
+                            : view3dFailed
+                              ? 'The 3D view could not start; the graph is shown in 2D'
+                              : null
                         }
-                        setResetRequest((count) => count + 1);
-                      }}
-                    />
-                    <TagLayerControls
-                      enabled={tagLayer}
-                      onToggle={() => setTagLayer((current) => !current)}
-                      threshold={tagThreshold}
-                      max={maxSharedTags}
-                      onThreshold={setTagThreshold}
-                      data={snapshot.tagRelations}
-                      shown={drawnTagRelations.length}
-                    />
-                    {activeEntry !== undefined && (
-                      <ActiveTagChip tag={activeEntry.tag} onClear={() => setActiveTag(null)} />
-                    )}
+                        onView={setView}
+                      />
+                    </div>
+                    <div className="graph-control-group" role="group" aria-label="Graph navigation">
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label="Fit the graph to the view"
+                        title="Fit the graph to the view"
+                        onClick={() => setFitRequest((count) => count + 1)}
+                      >
+                        <Icon icon={faCrosshairs} />
+                      </button>
+                      <LayoutControls
+                        view={view}
+                        pinnedTitle={
+                          graphNodeId !== null && pinned3d.has(graphNodeId)
+                            ? (graphNode?.title ?? graphNodeId)
+                            : null
+                        }
+                        onUnpin={() =>
+                          setPinned3d((current) => {
+                            const next = new Set(current);
+                            if (graphNodeId !== null) {
+                              next.delete(graphNodeId);
+                            }
+                            return next;
+                          })
+                        }
+                        onReset={() => {
+                          if (view === '3d') {
+                            setPinned3d(new Set());
+                          }
+                          setResetRequest((count) => count + 1);
+                        }}
+                      />
+                    </div>
+                    <div className="graph-control-group" role="group" aria-label="Tag relations">
+                      <TagLayerControls
+                        enabled={tagLayer}
+                        onToggle={() => setTagLayer((current) => !current)}
+                        threshold={tagThreshold}
+                        max={maxSharedTags}
+                        onThreshold={setTagThreshold}
+                        data={snapshot.tagRelations}
+                        shown={drawnTagRelations.length}
+                      />
+                      {activeEntry !== undefined && (
+                        <ActiveTagChip tag={activeEntry.tag} onClear={() => setActiveTag(null)} />
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}
