@@ -1,7 +1,7 @@
 import { faFolderOpen, faFolderPlus } from '@fortawesome/free-solid-svg-icons';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import logo from '../../../../assets/brand/logo.svg';
-import type { VaultOpenResult } from '../desktop-api.js';
+import type { VaultAction, VaultOpenResult } from '../desktop-api.js';
 import type { GraphSnapshot } from '../snapshot.js';
 import { Icon } from './Icon.js';
 
@@ -9,9 +9,18 @@ interface WelcomeProps {
   onOpenVault: () => Promise<VaultOpenResult>;
   onCreateVault: () => Promise<VaultOpenResult>;
   onOpened: (snapshot: GraphSnapshot) => void;
+  onMenuAction?: (listener: (action: VaultAction) => void) => () => void;
 }
 
-export function Welcome({ onOpenVault, onCreateVault, onOpened }: WelcomeProps) {
+export function menuOpener(
+  action: VaultAction,
+  openVault: () => Promise<VaultOpenResult>,
+  createVault: () => Promise<VaultOpenResult>,
+): (() => Promise<VaultOpenResult>) | null {
+  return action === 'open' ? openVault : action === 'create' ? createVault : null;
+}
+
+export function Welcome({ onOpenVault, onCreateVault, onOpened, onMenuAction }: WelcomeProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -33,6 +42,19 @@ export function Welcome({ onOpenVault, onCreateVault, onOpened }: WelcomeProps) 
       },
     );
   };
+  const latestRun = useRef(run);
+  latestRun.current = run;
+
+  useEffect(
+    () =>
+      onMenuAction?.((action) => {
+        const open = menuOpener(action, onOpenVault, onCreateVault);
+        if (open !== null) {
+          latestRun.current(open);
+        }
+      }),
+    [onMenuAction, onOpenVault, onCreateVault],
+  );
 
   return (
     <main className="welcome" aria-label="Welcome">

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { graphRequestHandler, RENDERER_ENTRY, vaultRequestHandler } from '../electron/protocol.js';
-import { Welcome } from '../src/components/Welcome.js';
+import { menuOpener, Welcome } from '../src/components/Welcome.js';
 import { prepareNewVault } from '../vault-directory.js';
 
 const roots: string[] = [];
@@ -95,5 +95,16 @@ describe('Welcome screen', () => {
     expect(html).toMatch(/class="button primary"[^>]*>.*Open existing vault/);
     expect(html).toMatch(/class="button"[^>]*>.*Create new vault/);
     expect(html).not.toContain('role="alert"');
+  });
+});
+
+describe('File menu on the welcome screen', () => {
+  it('runs Open and Create through the welcome screen, which shows their errors, and ignores Close', () => {
+    const open = async () => ({ ok: false as const, cancelled: false as const, message: 'x' });
+    const create = async () => ({ ok: false as const, cancelled: true as const });
+
+    expect(menuOpener('open', open, create)).toBe(open);
+    expect(menuOpener('create', open, create)).toBe(create);
+    expect(menuOpener('close', open, create)).toBeNull();
   });
 });

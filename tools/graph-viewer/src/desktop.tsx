@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useRef, useState } from 'react';
+import { StrictMode, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import { Welcome } from './components/Welcome.js';
@@ -24,33 +24,13 @@ function Desktop({ initial }: { initial: GraphSnapshot | null }) {
     generation.current += 1;
     setVault(snapshot === null ? null : { snapshot, generation: generation.current });
   };
-  const welcome = vault === null;
-
-  useEffect(() => {
-    if (!welcome) {
-      return undefined;
-    }
-    return window.synora.onMenuAction((action) => {
-      const open =
-        action === 'open'
-          ? window.synora.openVault
-          : action === 'create'
-            ? window.synora.createVault
-            : null;
-      open?.().then((result) => {
-        if (result.ok) {
-          show(result.snapshot);
-        }
-      });
-    });
-  }, [welcome]);
-
   if (vault === null) {
     return (
       <Welcome
-        onOpenVault={() => window.synora.openVault()}
-        onCreateVault={() => window.synora.createVault()}
+        onOpenVault={window.synora.openVault}
+        onCreateVault={window.synora.createVault}
         onOpened={show}
+        onMenuAction={window.synora.onMenuAction}
       />
     );
   }
