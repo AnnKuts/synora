@@ -89,7 +89,8 @@ describe('NoteDetails', () => {
     expect(html).toContain('<dt>Path</dt><dd class="mono">Index.md</dd><dt>Aliases</dt>');
     expect(html).not.toContain('Note id');
     expect(html).toContain('<dt>Neighbours</dt><dd>1 note</dd>');
-    expect(html).toContain('<dt>Edges</dt><dd>1 in · 1 out</dd>');
+    expect(html).toContain('<dt>Incoming edges</dt><dd>1</dd><dt>Outgoing edges</dt><dd>1</dd>');
+    expect(html).not.toContain(' in · ');
     expect(html).toContain('<dt>Wiki links</dt><dd>0 in this note</dd>');
     expect(html.match(/&lt;\/aside&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt;/g)).toHaveLength(1);
   });

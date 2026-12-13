@@ -125,10 +125,10 @@ export function NoteDetails({ note, notesById, onSelect, action, tagRelated }: N
           {groups.neighbours} {groups.neighbours === 1 ? 'note' : 'notes'}
           {groups.selfLink && <span className="muted"> · links to itself</span>}
         </dd>
-        <dt>Edges</dt>
-        <dd>
-          {note.inDegree} in · {note.outDegree} out
-        </dd>
+        <dt>Incoming edges</dt>
+        <dd>{note.inDegree}</dd>
+        <dt>Outgoing edges</dt>
+        <dd>{note.outDegree}</dd>
         <dt>Wiki links</dt>
         <dd>
           {note.links.length} in this note
