@@ -6,6 +6,7 @@ import type { WikiLinkOccurrence } from '../../src/knowledge/types.js';
 import { type LinkInfo, RenameError, SynoraEngine } from '../../src/index.js';
 import { runs } from '../support/property.js';
 import { filesOf, stateOf, vaultWith } from './support/vault-files.js';
+import { scaled } from '../support/timeouts.js';
 
 const NAMES = ['A', 'B', 'Note', 'Gr#aph', 'Ж', 'x y', 'Dup', 'x<b>', 'q`r`', '[s]', '\u00E9'];
 const FOLDERS = ['', 'f/', 'g/h/', 'g/h/i/'];
@@ -95,105 +96,109 @@ function outside(text: string, spans: ReadonlyArray<{ start: number; end: number
 }
 
 describe('SynoraEngine.renameNote() — generated vaults on real folders (extension x3)', () => {
-  it('a rename either rewrites exactly the links to the note and equals a fresh build, or changes nothing', async () => {
-    const outcomes: Record<string, number> = {};
-    let rewrittenLinks = 0;
-    await fc.assert(
-      fc.asyncProperty(vault, async ({ notes, from, to }) => {
-        const root = await vaultWith(
-          Object.fromEntries(notes.map((note) => [note.path, content(note)])),
-        );
-        try {
-          const engine = new SynoraEngine();
-          await engine.build(root);
-          const before = await filesOf(root);
-          const state = stateOf(engine);
-          const moved = (id: string) => (id === from ? to : id);
-
-          const outcome = await engine.renameNote(from, to).then(
-            () => 'renamed',
-            (error: unknown) => {
-              if (!(error instanceof RenameError)) throw error;
-              return error.reason;
-            },
+  it(
+    'a rename either rewrites exactly the links to the note and equals a fresh build, or changes nothing',
+    async () => {
+      const outcomes: Record<string, number> = {};
+      let rewrittenLinks = 0;
+      await fc.assert(
+        fc.asyncProperty(vault, async ({ notes, from, to }) => {
+          const root = await vaultWith(
+            Object.fromEntries(notes.map((note) => [note.path, content(note)])),
           );
-          outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
+          try {
+            const engine = new SynoraEngine();
+            await engine.build(root);
+            const before = await filesOf(root);
+            const state = stateOf(engine);
+            const moved = (id: string) => (id === from ? to : id);
 
-          const after = await filesOf(root);
-          if (outcome !== 'renamed') {
-            expect(after).toEqual(before);
-            expect(stateOf(engine)).toEqual(state);
-            if (outcome === 'destination-exists' || outcome === 'same-path') {
-              expect(before.has(to)).toBe(true);
-            }
-            return;
-          }
-
-          expect([...after.keys()].sort()).toEqual(
-            [...before.keys()].map(moved).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
-          );
-          const oldLinks = linksBySource(state.links);
-          const newLinks = linksBySource(engine.getLinks());
-          for (const [source, bytes] of before) {
-            const oldText = bytes.toString('utf8');
-            const newText = (after.get(moved(source)) as Buffer).toString('utf8');
-            const oldOccurrences = occurrences(source, oldText);
-            const newOccurrences = occurrences(moved(source), newText);
-            const previous = oldLinks.get(source) ?? [];
-            const next = newLinks.get(moved(source)) ?? [];
-            expect(next).toHaveLength(previous.length);
-            const toOld = previous.map(
-              (link) => link.status === 'resolved' && link.target === from,
+            const outcome = await engine.renameNote(from, to).then(
+              () => 'renamed',
+              (error: unknown) => {
+                if (!(error instanceof RenameError)) throw error;
+                return error.reason;
+              },
             );
-            previous.forEach((link, index) => {
-              const now = next[index] as LinkInfo;
-              const oldOccurrence = oldOccurrences[index] as WikiLinkOccurrence;
-              const newOccurrence = newOccurrences[index] as WikiLinkOccurrence;
-              expect([newOccurrence.heading, newOccurrence.label]).toEqual([
-                oldOccurrence.heading,
-                oldOccurrence.label,
-              ]);
-              if (toOld[index] === true) {
-                expect(now).toMatchObject({ status: 'resolved', target: to });
-                if (newOccurrence.raw !== oldOccurrence.raw) rewrittenLinks += 1;
-              } else {
-                expect(newOccurrence.raw).toBe(oldOccurrence.raw);
-                expect(now.status).toBe(link.status);
-                if (link.status === 'resolved' && now.status === 'resolved') {
-                  expect(now.target).toBe(moved(link.target));
-                }
-                if (link.status === 'ambiguous' && now.status === 'ambiguous') {
-                  expect(now.candidates).toEqual(link.candidates.map(moved).sort());
-                }
+            outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
+
+            const after = await filesOf(root);
+            if (outcome !== 'renamed') {
+              expect(after).toEqual(before);
+              expect(stateOf(engine)).toEqual(state);
+              if (outcome === 'destination-exists' || outcome === 'same-path') {
+                expect(before.has(to)).toBe(true);
               }
-            });
-            expect(
-              outside(
-                newText,
-                newOccurrences.filter((_, index) => toOld[index]).map((link) => link.span),
-              ),
-            ).toEqual(
-              outside(
-                oldText,
-                oldOccurrences.filter((_, index) => toOld[index]).map((link) => link.span),
-              ),
-            );
-          }
-          const fresh = new SynoraEngine();
-          await fresh.build(root);
-          expect(stateOf(engine)).toEqual(stateOf(fresh));
-        } finally {
-          await rm(root, { recursive: true, force: true });
-        }
-      }),
-      runs(20261250, 150),
-    );
+              return;
+            }
 
-    expect(outcomes['unrepresentable']).toBeUndefined();
-    expect(outcomes['renamed']).toBeGreaterThan(30);
-    expect(outcomes['destination-exists']).toBeGreaterThan(5);
-    expect(outcomes['meaning-changed']).toBeGreaterThan(5);
-    expect(outcomes['invalid-path']).toBeGreaterThan(5);
-    expect(rewrittenLinks).toBeGreaterThan(50);
-  }, 300_000);
+            expect([...after.keys()].sort()).toEqual(
+              [...before.keys()].map(moved).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+            );
+            const oldLinks = linksBySource(state.links);
+            const newLinks = linksBySource(engine.getLinks());
+            for (const [source, bytes] of before) {
+              const oldText = bytes.toString('utf8');
+              const newText = (after.get(moved(source)) as Buffer).toString('utf8');
+              const oldOccurrences = occurrences(source, oldText);
+              const newOccurrences = occurrences(moved(source), newText);
+              const previous = oldLinks.get(source) ?? [];
+              const next = newLinks.get(moved(source)) ?? [];
+              expect(next).toHaveLength(previous.length);
+              const toOld = previous.map(
+                (link) => link.status === 'resolved' && link.target === from,
+              );
+              previous.forEach((link, index) => {
+                const now = next[index] as LinkInfo;
+                const oldOccurrence = oldOccurrences[index] as WikiLinkOccurrence;
+                const newOccurrence = newOccurrences[index] as WikiLinkOccurrence;
+                expect([newOccurrence.heading, newOccurrence.label]).toEqual([
+                  oldOccurrence.heading,
+                  oldOccurrence.label,
+                ]);
+                if (toOld[index] === true) {
+                  expect(now).toMatchObject({ status: 'resolved', target: to });
+                  if (newOccurrence.raw !== oldOccurrence.raw) rewrittenLinks += 1;
+                } else {
+                  expect(newOccurrence.raw).toBe(oldOccurrence.raw);
+                  expect(now.status).toBe(link.status);
+                  if (link.status === 'resolved' && now.status === 'resolved') {
+                    expect(now.target).toBe(moved(link.target));
+                  }
+                  if (link.status === 'ambiguous' && now.status === 'ambiguous') {
+                    expect(now.candidates).toEqual(link.candidates.map(moved).sort());
+                  }
+                }
+              });
+              expect(
+                outside(
+                  newText,
+                  newOccurrences.filter((_, index) => toOld[index]).map((link) => link.span),
+                ),
+              ).toEqual(
+                outside(
+                  oldText,
+                  oldOccurrences.filter((_, index) => toOld[index]).map((link) => link.span),
+                ),
+              );
+            }
+            const fresh = new SynoraEngine();
+            await fresh.build(root);
+            expect(stateOf(engine)).toEqual(stateOf(fresh));
+          } finally {
+            await rm(root, { recursive: true, force: true });
+          }
+        }),
+        runs(20261250, 150),
+      );
+
+      expect(outcomes['unrepresentable']).toBeUndefined();
+      expect(outcomes['renamed']).toBeGreaterThan(30);
+      expect(outcomes['destination-exists']).toBeGreaterThan(5);
+      expect(outcomes['meaning-changed']).toBeGreaterThan(5);
+      expect(outcomes['invalid-path']).toBeGreaterThan(5);
+      expect(rewrittenLinks).toBeGreaterThan(50);
+    },
+    scaled(300_000),
+  );
 });

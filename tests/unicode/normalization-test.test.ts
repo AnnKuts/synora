@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { toNFC, toNFD } from '../../src/unicode/normalization.js';
 import { fromHex, toHex } from './support.js';
+import { scaled } from '../support/timeouts.js';
 
 const TEST_FILE = join(
   import.meta.dirname,
@@ -102,25 +103,29 @@ describe('Unicode Normalization — NormalizationTest-18.0.0.txt (AC-12.1, AC-12
     expect(failures).toEqual([]);
   });
 
-  it('leaves every code point that Part 1 does not list unchanged under both forms', () => {
-    const listed = new Set(
-      vectors
-        .filter((vector) => vector.part === '@Part1')
-        .map((vector) => vector.columns[0].codePointAt(0)),
-    );
-    const failures: string[] = [];
-    let checked = 0;
-    for (let point = 0; point <= 0x10ffff; point++) {
-      if ((point >= 0xd800 && point <= 0xdfff) || listed.has(point)) {
-        continue;
+  it(
+    'leaves every code point that Part 1 does not list unchanged under both forms',
+    () => {
+      const listed = new Set(
+        vectors
+          .filter((vector) => vector.part === '@Part1')
+          .map((vector) => vector.columns[0].codePointAt(0)),
+      );
+      const failures: string[] = [];
+      let checked = 0;
+      for (let point = 0; point <= 0x10ffff; point++) {
+        if ((point >= 0xd800 && point <= 0xdfff) || listed.has(point)) {
+          continue;
+        }
+        checked += 1;
+        const value = String.fromCodePoint(point);
+        if ((toNFC(value) !== value || toNFD(value) !== value) && failures.length < MAX_REPORTED) {
+          failures.push(`U+${toHex(value)} changed by normalization`);
+        }
       }
-      checked += 1;
-      const value = String.fromCodePoint(point);
-      if ((toNFC(value) !== value || toNFD(value) !== value) && failures.length < MAX_REPORTED) {
-        failures.push(`U+${toHex(value)} changed by normalization`);
-      }
-    }
-    expect(failures).toEqual([]);
-    expect(checked).toBe(0x110000 - 0x800 - listed.size);
-  }, 120_000);
+      expect(failures).toEqual([]);
+      expect(checked).toBe(0x110000 - 0x800 - listed.size);
+    },
+    scaled(120_000),
+  );
 });

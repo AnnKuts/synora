@@ -11,6 +11,7 @@ import {
 } from '../markdown/support/commonmark-reference.js';
 import { runs } from '../support/property.js';
 import { robustDocument, wikiMarkdown } from './support/generators.js';
+import { scaled } from '../support/timeouts.js';
 
 function ownWikiLinks(markdown: string) {
   return extractWikiLinks(parseMarkdown(markdown), markdown, 0, 'N.md').map(
@@ -19,26 +20,30 @@ function ownWikiLinks(markdown: string) {
 }
 
 describe('Parser robustness on deep and long documents (design 5.1, feedback §4 A)', () => {
-  it('parses every generated document into a tree and finds every planted link outside code', () => {
-    fc.assert(
-      fc.property(robustDocument, ({ blocks, markdown }) => {
-        const document = parseMarkdown(markdown);
+  it(
+    'parses every generated document into a tree and finds every planted link outside code',
+    () => {
+      fc.assert(
+        fc.property(robustDocument, ({ blocks, markdown }) => {
+          const document = parseMarkdown(markdown);
 
-        expect(document.span).toEqual({ start: 0, end: markdown.length });
-        expect(document.children.length).toBeGreaterThan(0);
-        const found = parseNote({
-          fileName: 'N.md',
-          relativePath: 'N.md',
-          content: markdown,
-        }).wikiLinks;
-        expect(found.map((link) => link.target)).toEqual(blocks.flatMap((block) => block.links));
-        for (const link of found) {
-          expect(markdown.slice(link.span.start, link.span.end)).toBe(link.raw);
-        }
-      }),
-      runs(20261230, 40),
-    );
-  }, 120_000);
+          expect(document.span).toEqual({ start: 0, end: markdown.length });
+          expect(document.children.length).toBeGreaterThan(0);
+          const found = parseNote({
+            fileName: 'N.md',
+            relativePath: 'N.md',
+            content: markdown,
+          }).wikiLinks;
+          expect(found.map((link) => link.target)).toEqual(blocks.flatMap((block) => block.links));
+          for (const link of found) {
+            expect(markdown.slice(link.span.start, link.span.end)).toBe(link.raw);
+          }
+        }),
+        runs(20261230, 40),
+      );
+    },
+    scaled(120_000),
+  );
 });
 
 describe('PP1: wiki links agree with the commonmark.js tree (design 5.2)', () => {

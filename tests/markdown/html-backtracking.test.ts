@@ -4,8 +4,9 @@ import type { BlockNode, InlineNode, ParagraphNode } from '../../src/markdown/as
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
 import { runs } from '../support/property.js';
 import { parseInChildProcess } from './support/isolated-parse.js';
+import { scaled } from '../support/timeouts.js';
 
-const PROCESS_DEADLINE = 10_000;
+const PROCESS_DEADLINE = scaled(10_000);
 const PER_INPUT_LIMIT = 250;
 
 function inlineNodes(source: string): InlineNode[] {
@@ -55,22 +56,26 @@ const REPORTED_SHAPES = [
 ];
 
 describe('Markdown Parser — HTML tags with long attribute lists (EXT-02, syntax 3.2, AC-02.5)', () => {
-  it('parses unclosed tags with 20 to 30 double-spaced attributes and long whitespace runs in a separate process without hitting its deadline', async () => {
-    const generated = generatedTags.map(
-      ([attributes, end, prefix]) => prefix + unclosedTag(attributes, end),
-    );
-    const inputs = [...REPORTED_SHAPES, ...generated];
+  it(
+    'parses unclosed tags with 20 to 30 double-spaced attributes and long whitespace runs in a separate process without hitting its deadline',
+    async () => {
+      const generated = generatedTags.map(
+        ([attributes, end, prefix]) => prefix + unclosedTag(attributes, end),
+      );
+      const inputs = [...REPORTED_SHAPES, ...generated];
 
-    const outcome = await parseInChildProcess(inputs, PROCESS_DEADLINE);
+      const outcome = await parseInChildProcess(inputs, PROCESS_DEADLINE);
 
-    expect(outcome.kind).toBe('finished');
-    if (outcome.kind !== 'finished') return;
-    expect(outcome.results.map((result) => result.input)).toEqual(inputs);
-    const slow = outcome.results.filter((result) => result.milliseconds > PER_INPUT_LIMIT);
-    expect(slow.map((result) => result.input.slice(0, 60))).toEqual([]);
-    const prose = outcome.results.find((result) => result.input.startsWith('Write <b  word'));
-    expect(prose?.wikiLinks).toEqual(['Target']);
-  }, 60_000);
+      expect(outcome.kind).toBe('finished');
+      if (outcome.kind !== 'finished') return;
+      expect(outcome.results.map((result) => result.input)).toEqual(inputs);
+      const slow = outcome.results.filter((result) => result.milliseconds > PER_INPUT_LIMIT);
+      expect(slow.map((result) => result.input.slice(0, 60))).toEqual([]);
+      const prose = outcome.results.find((result) => result.input.startsWith('Write <b  word'));
+      expect(prose?.wikiLinks).toEqual(['Target']);
+    },
+    scaled(60_000),
+  );
 
   it('keeps an unclosed double-spaced tag as text, both inline and at the start of a line', () => {
     const inline = 'x <a  b  b !>';

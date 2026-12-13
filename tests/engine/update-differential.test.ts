@@ -10,6 +10,7 @@ import type { KnowledgeNote } from '../../src/knowledge/types.js';
 import { fileName, PATHS, plan, render, scenario, type Step } from './support/change-sequences.js';
 import { runs } from '../support/property.js';
 import { expectConsistent } from './support/consistency.js';
+import { scaled } from '../support/timeouts.js';
 
 function parsedNotes(
   files: ReadonlyMap<string, string>,
@@ -70,74 +71,82 @@ function changedPaths(step: Step): string[] {
 }
 
 describe('AC-11.6: update() equals a fresh build after every step of a generated change sequence', () => {
-  it('KnowledgeGraph.apply: complete notes, every link occurrence with status, target, candidates and tier, edges with support counts', () => {
-    fc.assert(
-      fc.property(scenario, ({ initial, steps }) => {
-        let files = new Map(initial.map(([path, spec]) => [path, render(spec)]));
-        const knowledge = new KnowledgeGraph(parsedNotes(files));
-        for (const operations of steps) {
-          const step = plan(files, operations);
-          knowledge.apply(parsedNotes(step.files, changedPaths(step)), step.deleted);
-          files = step.files;
-          expectConsistent(knowledge);
-          expect(knowledgeRecord(knowledge)).toEqual(
-            knowledgeRecord(new KnowledgeGraph(parsedNotes(files))),
-          );
-        }
-      }),
-      runs(20261207, 400),
-    );
-  }, 60_000);
-
-  it('SynoraEngine on real files: every public result equals a fresh build() of the folder', async () => {
-    await fc.assert(
-      fc.asyncProperty(scenario, async ({ initial, steps }) => {
-        const root = await mkdtemp(join(tmpdir(), 'synora-differential-'));
-        const write = async (path: string, content: string): Promise<void> => {
-          await mkdir(join(root, path, '..'), { recursive: true });
-          await writeFile(join(root, path), content);
-        };
-        try {
+  it(
+    'KnowledgeGraph.apply: complete notes, every link occurrence with status, target, candidates and tier, edges with support counts',
+    () => {
+      fc.assert(
+        fc.property(scenario, ({ initial, steps }) => {
           let files = new Map(initial.map(([path, spec]) => [path, render(spec)]));
-          for (const [path, content] of files) {
-            await write(path, content);
-          }
-          const engine = new SynoraEngine();
-          await engine.build(root);
+          const knowledge = new KnowledgeGraph(parsedNotes(files));
           for (const operations of steps) {
             const step = plan(files, operations);
-            const renamedTo = new Set(step.renamed.map(([, to]) => to));
-            for (const [from, to] of step.renamed) {
-              await mkdir(join(root, to, '..'), { recursive: true });
-              await rename(join(root, from), join(root, to));
-            }
-            for (const path of step.deleted.filter(
-              (path) => !step.renamed.some(([from]) => from === path),
-            )) {
-              await rm(join(root, path));
-            }
-            for (const path of changedPaths(step).filter((path) => !renamedTo.has(path))) {
-              await write(path, step.files.get(path) ?? '');
-            }
+            knowledge.apply(parsedNotes(step.files, changedPaths(step)), step.deleted);
             files = step.files;
-
-            await engine.update({
-              added: step.added,
-              modified: step.modified,
-              deleted: step.deleted,
-            });
-
-            const fresh = new SynoraEngine();
-            await fresh.build(root);
-            expect(engineRecord(engine)).toEqual(engineRecord(fresh));
+            expectConsistent(knowledge);
+            expect(knowledgeRecord(knowledge)).toEqual(
+              knowledgeRecord(new KnowledgeGraph(parsedNotes(files))),
+            );
           }
-        } finally {
-          await rm(root, { recursive: true, force: true });
-        }
-      }),
-      runs(20261208, 30),
-    );
-  }, 120_000);
+        }),
+        runs(20261207, 400),
+      );
+    },
+    scaled(60_000),
+  );
+
+  it(
+    'SynoraEngine on real files: every public result equals a fresh build() of the folder',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(scenario, async ({ initial, steps }) => {
+          const root = await mkdtemp(join(tmpdir(), 'synora-differential-'));
+          const write = async (path: string, content: string): Promise<void> => {
+            await mkdir(join(root, path, '..'), { recursive: true });
+            await writeFile(join(root, path), content);
+          };
+          try {
+            let files = new Map(initial.map(([path, spec]) => [path, render(spec)]));
+            for (const [path, content] of files) {
+              await write(path, content);
+            }
+            const engine = new SynoraEngine();
+            await engine.build(root);
+            for (const operations of steps) {
+              const step = plan(files, operations);
+              const renamedTo = new Set(step.renamed.map(([, to]) => to));
+              for (const [from, to] of step.renamed) {
+                await mkdir(join(root, to, '..'), { recursive: true });
+                await rename(join(root, from), join(root, to));
+              }
+              for (const path of step.deleted.filter(
+                (path) => !step.renamed.some(([from]) => from === path),
+              )) {
+                await rm(join(root, path));
+              }
+              for (const path of changedPaths(step).filter((path) => !renamedTo.has(path))) {
+                await write(path, step.files.get(path) ?? '');
+              }
+              files = step.files;
+
+              await engine.update({
+                added: step.added,
+                modified: step.modified,
+                deleted: step.deleted,
+              });
+
+              const fresh = new SynoraEngine();
+              await fresh.build(root);
+              expect(engineRecord(engine)).toEqual(engineRecord(fresh));
+            }
+          } finally {
+            await rm(root, { recursive: true, force: true });
+          }
+        }),
+        runs(20261208, 30),
+      );
+    },
+    scaled(120_000),
+  );
 
   it('the generator reaches Unicode collisions, tier changes, renames, deletion of the only target and broken YAML', () => {
     const reached = new Set<string>();
