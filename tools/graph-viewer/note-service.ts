@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { RenameError, ScanError, SynoraEngine } from '../../src/index.js';
 import { readFrontmatter } from '../../src/knowledge/frontmatter.js';
@@ -73,10 +73,11 @@ export class NoteService {
     private readonly engine: SynoraEngine,
     private readonly root: string,
     private readonly vaultName: string,
+    private readonly vaultId: string = root,
   ) {}
 
   snapshot(): GraphSnapshot {
-    return createSnapshot(this.engine, this.vaultName);
+    return { ...createSnapshot(this.engine, this.vaultName), vaultId: this.vaultId };
   }
 
   async read(id: string): Promise<NoteReadResult> {
@@ -283,5 +284,5 @@ export async function openVault(directory: string): Promise<NoteService> {
   const root = resolve(directory);
   const engine = new SynoraEngine();
   await engine.build(root);
-  return new NoteService(engine, root, basename(root));
+  return new NoteService(engine, root, basename(root), await realpath(root));
 }

@@ -75,7 +75,7 @@ export function App({
     typeof window === 'undefined' ? Number.POSITIVE_INFINITY : window.innerWidth,
   );
   const [fitRequest, setFitRequest] = useState(0);
-  const vault = snapshot.vaultName;
+  const vault = snapshot.vaultId ?? snapshot.vaultName;
   const [storage] = useState(browserStorage);
   const [saved3d] = useState(() => load3D(storage, vault));
   const memory = useRef<GraphMemory>({ positions: load2D(storage, vault), viewport: null });

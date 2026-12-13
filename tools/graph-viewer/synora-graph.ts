@@ -42,7 +42,8 @@ export function synoraGraph(directory: string): Plugin {
       if (id !== RESOLVED_ID) {
         return null;
       }
-      return `export default ${JSON.stringify((await open()).snapshot())};`;
+      const { vaultId: _local, ...published } = (await open()).snapshot();
+      return `export default ${JSON.stringify(published)};`;
     },
   };
 }

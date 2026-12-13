@@ -1,9 +1,10 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ScanError, SynoraEngine } from '../../../src/index.js';
 import { loadSnapshot, synoraGraph } from '../synora-graph.js';
+import { positionsKey } from '../src/layout-store.js';
 import {
   createSnapshot,
   type GraphSnapshot,
@@ -164,11 +165,27 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
     );
   });
 
+  it('identifies a vault by its real absolute path, so vaults with the same folder name keep separate layouts', async () => {
+    const first = await directoryWith({ 'notes/A.md': 'a' });
+    const second = await directoryWith({ 'notes/A.md': 'a' });
+    const [one, two] = await Promise.all([
+      loadSnapshot(join(first, 'notes')),
+      loadSnapshot(join(second, 'notes')),
+    ]);
+
+    expect([one.vaultName, two.vaultName]).toEqual(['notes', 'notes']);
+    expect(one.vaultId).toBe(await realpath(join(first, 'notes')));
+    expect(two.vaultId).toBe(await realpath(join(second, 'notes')));
+    expect(positionsKey('2d', one.vaultId ?? '')).not.toBe(positionsKey('2d', two.vaultId ?? ''));
+    expect(positionsKey('2d', one.vaultId ?? '')).not.toBe(positionsKey('2d', 'notes'));
+  });
+
   it('returns an empty snapshot for an empty directory', async () => {
     const root = await directoryWith({});
 
     expect(await loadSnapshot(root)).toEqual({
       vaultName: basename(root),
+      vaultId: await realpath(root),
       notes: [],
       edges: [],
       tagRelations: NO_TAG_RELATIONS,
@@ -215,9 +232,10 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
     expect(resolveId('react')).toBeNull();
     expect(await load('/src/main.tsx')).toBeNull();
     expect(code.startsWith('export default ')).toBe(true);
-    expect(JSON.parse(code.slice('export default '.length).replace(/;$/, ''))).toEqual(
-      await loadSnapshot(root),
-    );
+    const { vaultId, ...published } = await loadSnapshot(root);
+    expect(vaultId).toBe(await realpath(root));
+    expect(JSON.parse(code.slice('export default '.length).replace(/;$/, ''))).toEqual(published);
+    expect(code).not.toContain(root);
   });
 
   it('carries the tag relations from the engine, up to the drawing limit, and says when it stopped', async () => {

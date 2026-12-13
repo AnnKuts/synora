@@ -26,6 +26,7 @@ export interface SnapshotTagRelations {
 
 export interface GraphSnapshot {
   vaultName: string;
+  vaultId?: string;
   notes: SnapshotNote[];
   edges: SnapshotEdge[];
   tagRelations: SnapshotTagRelations;

@@ -254,7 +254,7 @@ describe('NoteService.save (E-2, E-4, E-5)', () => {
     if (!result.ok) throw new Error(result.message);
     expect(result.snapshot.edges).toContainEqual({ source: 'B.md', target: 'C.md' });
     expect(comparable(result.snapshot)).toEqual(
-      comparable({ ...(await loadSnapshot(root)), vaultName: 'vault' }),
+      comparable({ ...(await loadSnapshot(root)), vaultName: 'vault', vaultId: root }),
     );
     expect(result.note.content).toBe('[[A]] [[C]] [[A]]');
     expect(result.note.baseline).toBe(sha256('[[A]] [[C]] [[A]]'));
