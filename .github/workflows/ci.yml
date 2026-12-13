@@ -28,5 +28,5 @@ jobs:
       - name: Verify macOS artifacts
         run: |
           test -d release/mac-arm64/synora.app
-          lipo -verify_arch arm64 release/mac-arm64/synora.app/Contents/MacOS/synora
+          lipo release/mac-arm64/synora.app/Contents/MacOS/synora -verify_arch arm64
           hdiutil verify release/synora-*-arm64.dmg
