@@ -1,8 +1,18 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron';
-import { openVault } from '../note-service.js';
-import { APP_ICON, GET_GRAPH_CHANNEL, READ_NOTE_CHANNEL, SAVE_NOTE_CHANNEL } from './ipc.js';
+import { type NoteService, openVault } from '../note-service.js';
+import type { VaultOpenResult } from '../src/desktop-api.js';
+import type { GraphSnapshot } from '../src/snapshot.js';
+import { prepareNewVault } from '../vault-directory.js';
+import {
+  APP_ICON,
+  CREATE_VAULT_CHANNEL,
+  GET_GRAPH_CHANNEL,
+  OPEN_VAULT_CHANNEL,
+  READ_NOTE_CHANNEL,
+  SAVE_NOTE_CHANNEL,
+} from './ipc.js';
 import {
   APP_SCHEME,
   CONTENT_SECURITY_POLICY,
@@ -11,6 +21,7 @@ import {
   noteRequestHandlers,
   RENDERER_ENTRY,
   rendererFile,
+  vaultRequestHandler,
 } from './protocol.js';
 
 const rendererRoot = join(__dirname, '..', 'desktop');
@@ -38,23 +49,92 @@ async function serveRenderer(request: Request): Promise<Response> {
   return new Response(response.body, { status: response.status, headers });
 }
 
-async function start(): Promise<void> {
-  const directory = directoryArgument(process.argv);
-  if (directory === null) {
-    throw new Error('Missing notes directory: pass --dir <directory>');
+let vault: NoteService | null = null;
+
+function currentVault(): NoteService {
+  if (vault === null) {
+    throw new Error('No vault is open');
   }
-  app.dock?.setIcon(appIcon);
-  const vault = await openVault(directory);
-  const snapshot = vault.snapshot();
+  return vault;
+}
+
+function windowTitle(): string {
+  return vault === null ? 'Synora' : `Synora — ${vault.snapshot().vaultName}`;
+}
+
+async function useVault(directory: string): Promise<GraphSnapshot> {
+  const opened = await openVault(directory);
+  vault = opened;
+  const snapshot = opened.snapshot();
   process.stdout.write(
     `Synora: ${snapshot.notes.length} notes, ${snapshot.edges.length} edges from ${directory}\n`,
   );
+  return snapshot;
+}
+
+async function openChosen(
+  window: BrowserWindow,
+  choose: () => Promise<string | null>,
+  prepare: (directory: string) => Promise<string | null>,
+): Promise<VaultOpenResult> {
+  if (vault !== null) {
+    return { ok: false, cancelled: false, message: 'A vault is already open' };
+  }
+  const directory = await choose();
+  if (directory === null) {
+    return { ok: false, cancelled: true };
+  }
+  try {
+    const problem = await prepare(directory);
+    if (problem !== null) {
+      return { ok: false, cancelled: false, message: problem };
+    }
+    const snapshot = await useVault(directory);
+    window.setTitle(windowTitle());
+    return { ok: true, snapshot };
+  } catch (error) {
+    vault = null;
+    return { ok: false, cancelled: false, message: (error as Error).message };
+  }
+}
+
+async function chooseExistingVault(window: BrowserWindow): Promise<string | null> {
+  const choice = await dialog.showOpenDialog(window, {
+    title: 'Open vault',
+    buttonLabel: 'Open',
+    properties: ['openDirectory'],
+  });
+  return choice.canceled ? null : (choice.filePaths[0] ?? null);
+}
+
+async function chooseNewVault(window: BrowserWindow): Promise<string | null> {
+  const choice = await dialog.showSaveDialog(window, {
+    title: 'Create vault',
+    buttonLabel: 'Create',
+    nameFieldLabel: 'Vault name',
+    properties: ['createDirectory', 'showOverwriteConfirmation'],
+  });
+  return choice.canceled || choice.filePath === undefined ? null : choice.filePath;
+}
+
+async function start(): Promise<void> {
+  const directory = directoryArgument(process.argv);
+  app.dock?.setIcon(appIcon);
+  if (directory !== null) {
+    await useVault(directory);
+  }
 
   protocol.handle(APP_SCHEME, serveRenderer);
-  const notes = noteRequestHandlers(vault, developmentUrl);
+  const notes = noteRequestHandlers(
+    {
+      read: (id) => currentVault().read(id),
+      save: (id, text, baseline) => currentVault().save(id, text, baseline),
+    },
+    developmentUrl,
+  );
   ipcMain.handle(
     GET_GRAPH_CHANNEL,
-    graphRequestHandler(() => vault.snapshot(), developmentUrl),
+    graphRequestHandler(() => vault?.snapshot() ?? null, developmentUrl),
   );
   ipcMain.handle(READ_NOTE_CHANNEL, notes.read);
   ipcMain.handle(SAVE_NOTE_CHANNEL, notes.save);
@@ -62,7 +142,7 @@ async function start(): Promise<void> {
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
-    title: 'Synora',
+    title: windowTitle(),
     icon: appIcon,
     backgroundColor: '#151419',
     autoHideMenuBar: true,
@@ -73,6 +153,25 @@ async function start(): Promise<void> {
       sandbox: true,
     },
   });
+  ipcMain.handle(
+    OPEN_VAULT_CHANNEL,
+    vaultRequestHandler(
+      () =>
+        openChosen(
+          window,
+          () => chooseExistingVault(window),
+          async () => null,
+        ),
+      developmentUrl,
+    ),
+  );
+  ipcMain.handle(
+    CREATE_VAULT_CHANNEL,
+    vaultRequestHandler(
+      () => openChosen(window, () => chooseNewVault(window), prepareNewVault),
+      developmentUrl,
+    ),
+  );
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.on('will-prevent-unload', (event) => {

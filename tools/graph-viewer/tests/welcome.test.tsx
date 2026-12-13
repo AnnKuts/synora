@@ -1,0 +1,97 @@
+import { mkdtemp, readdir, rm, stat, writeFile, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it } from 'vitest';
+import { graphRequestHandler, RENDERER_ENTRY, vaultRequestHandler } from '../electron/protocol.js';
+import { Welcome } from '../src/components/Welcome.js';
+import { prepareNewVault } from '../vault-directory.js';
+
+const roots: string[] = [];
+
+afterEach(async () => {
+  for (const root of roots.splice(0)) {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+async function scratch(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'synora-welcome-'));
+  roots.push(root);
+  return root;
+}
+
+describe('creating a vault directory', () => {
+  it('creates a new folder, and accepts an existing empty one', async () => {
+    const root = await scratch();
+    expect(await prepareNewVault(join(root, 'Vault'))).toBeNull();
+    expect((await stat(join(root, 'Vault'))).isDirectory()).toBe(true);
+    await mkdir(join(root, 'Empty'));
+    expect(await prepareNewVault(join(root, 'Empty'))).toBeNull();
+  });
+
+  it('refuses a folder with files and a path that is a file, and writes nothing', async () => {
+    const root = await scratch();
+    await mkdir(join(root, 'Full'));
+    await writeFile(join(root, 'Full', 'A.md'), 'a');
+    await writeFile(join(root, 'File'), 'x');
+
+    expect(await prepareNewVault(join(root, 'Full'))).toBe(
+      'Full already exists and is not empty; open it instead',
+    );
+    expect(await prepareNewVault(join(root, 'File'))).toBe(
+      'File already exists and is not a folder',
+    );
+    expect(await readdir(join(root, 'Full'))).toEqual(['A.md']);
+  });
+
+  it('reports a parent folder that does not exist', async () => {
+    const root = await scratch();
+    expect(await prepareNewVault(join(root, 'missing', 'Vault'))).toMatch(/^Cannot create Vault: /);
+  });
+});
+
+describe('vault IPC without an open vault', () => {
+  it('returns no graph until a vault is open', () => {
+    const handle = graphRequestHandler(() => null, undefined);
+    expect(handle({ senderFrame: { url: RENDERER_ENTRY } })).toBeNull();
+  });
+
+  it('runs the open or create action only for the trusted page and without arguments', async () => {
+    let runs = 0;
+    const handle = vaultRequestHandler(async () => {
+      runs += 1;
+      return { ok: false as const, cancelled: true as const };
+    }, undefined);
+
+    await expect(handle({ senderFrame: { url: RENDERER_ENTRY } })).resolves.toEqual({
+      ok: false,
+      cancelled: true,
+    });
+    await expect(handle({ senderFrame: { url: 'https://example.com/' } })).rejects.toThrow(
+      'untrusted',
+    );
+    await expect(handle({ senderFrame: { url: RENDERER_ENTRY } }, '/tmp')).rejects.toThrow(
+      'no arguments',
+    );
+    expect(runs).toBe(1);
+  });
+});
+
+describe('Welcome screen', () => {
+  it('shows the brand and the two vault actions, and nothing else', () => {
+    const html = renderToStaticMarkup(
+      <Welcome
+        onOpenVault={async () => ({ ok: false, cancelled: true })}
+        onCreateVault={async () => ({ ok: false, cancelled: true })}
+        onOpened={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('synora');
+    expect(html.match(/<button/g)).toHaveLength(2);
+    expect(html).toContain('Open vault');
+    expect(html).toContain('Create vault');
+    expect(html).not.toContain('role="alert"');
+  });
+});

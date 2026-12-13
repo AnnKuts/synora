@@ -62,15 +62,28 @@ function checkSender(event: GraphRequest, developmentUrl: string | undefined, wh
 }
 
 export function graphRequestHandler(
-  snapshot: () => GraphSnapshot,
+  snapshot: () => GraphSnapshot | null,
   developmentUrl: string | undefined,
-): (event: GraphRequest, ...args: unknown[]) => GraphSnapshot {
+): (event: GraphRequest, ...args: unknown[]) => GraphSnapshot | null {
   return (event, ...args) => {
     checkSender(event, developmentUrl, 'Graph');
     if (args.length !== 0) {
       throw new Error('The graph request takes no arguments');
     }
     return snapshot();
+  };
+}
+
+export function vaultRequestHandler<T>(
+  action: () => Promise<T>,
+  developmentUrl: string | undefined,
+): (event: GraphRequest, ...args: unknown[]) => Promise<T> {
+  return async (event, ...args) => {
+    checkSender(event, developmentUrl, 'Vault');
+    if (args.length !== 0) {
+      throw new Error('The vault request takes no arguments');
+    }
+    return action();
   };
 }
 
