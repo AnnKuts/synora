@@ -114,4 +114,72 @@ describe('NoteRename planner (EXT-03, D-034)', () => {
 
     expect([error.reason, error.details]).toEqual(['stale-note', ['A.md']]);
   });
+
+  it('refuses as unrepresentable when the rewritten text would lose a link, through a parse that drops it', () => {
+    const files = [file('A.md', 'a'), file('B.md', 'see [[A]]')];
+    const dropsK = (scanned: ScannedFile) => {
+      const note = parseNote(scanned);
+      return { ...note, wikiLinks: note.wikiLinks.filter((link) => link.target !== 'K') };
+    };
+    const rename = new NoteRename({
+      notes: files.map(dropsK),
+      renamed: files[0] as ScannedFile,
+      sources: [files[1] as ScannedFile],
+      to: 'K.md',
+      parse: dropsK,
+    });
+
+    const error = rejection(() => rename.plan());
+
+    expect([error.reason, error.details]).toEqual([
+      'unrepresentable',
+      ['B.md: 1 links would become 0'],
+    ]);
+  });
+
+  it('refuses as unrepresentable when the rewritten link would be read with another heading', () => {
+    const files = [file('A.md', 'a'), file('B.md', 'see [[A#H]]')];
+    const movesHeading = (scanned: ScannedFile) => {
+      const note = parseNote(scanned);
+      return {
+        ...note,
+        wikiLinks: note.wikiLinks.map((link) =>
+          link.target === 'K' ? { ...link, heading: 'Other' } : link,
+        ),
+      };
+    };
+    const rename = new NoteRename({
+      notes: files.map(movesHeading),
+      renamed: files[0] as ScannedFile,
+      sources: [files[1] as ScannedFile],
+      to: 'K.md',
+      parse: movesHeading,
+    });
+
+    const error = rejection(() => rename.plan());
+
+    expect([error.reason, error.details]).toEqual([
+      'unrepresentable',
+      ['B.md: [[A#H]] -> [[K#H]]'],
+    ]);
+  });
+});
+
+describe('RenameError (EXT-03): the facts of the cause', () => {
+  it('names the reason and lists the details in the message, and keeps the cause', () => {
+    const cause = new Error('disk');
+    const error = new RenameError('write-failed', ['B.md', 'C.md'], { cause });
+
+    expect([error.name, error.message, error.reason, error.details, error.cause]).toEqual([
+      'RenameError',
+      'Cannot rename: write-failed (B.md; C.md)',
+      'write-failed',
+      ['B.md', 'C.md'],
+      cause,
+    ]);
+  });
+
+  it('leaves the parentheses out when there are no details', () => {
+    expect(new RenameError('rollback-failed', []).message).toBe('Cannot rename: rollback-failed');
+  });
 });

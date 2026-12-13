@@ -18,6 +18,8 @@ export default defineConfig({
         'src/knowledge/**/*.ts',
         'src/resolver/**/*.ts',
         'src/engine/**/*.ts',
+        'src/rename/**/*.ts',
+        'src/notes/**/*.ts',
         'src/cli/**/*.ts',
         'src/unicode/**/*.ts',
         'tools/graph-viewer/synora-graph.ts',
