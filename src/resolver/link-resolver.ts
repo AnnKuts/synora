@@ -1,16 +1,24 @@
 import { compareNoteIds, withoutExtension } from '../notes/note-id.js';
 import { DuplicateNoteError } from '../graph/errors.js';
 import type { KnowledgeNote, WikiLinkOccurrence } from '../knowledge/types.js';
-import type { LinkInfo, NoteId } from '../types/index.js';
+import type {
+  AmbiguousLinkInfo,
+  LinkInfo,
+  NoteId,
+  ResolvedLinkInfo,
+  UnresolvedLinkInfo,
+} from '../types/index.js';
 import { type KeyNormalizer, nfcKey } from './key-normalizer.js';
 
 export type LookupTier = 'path' | 'fileName' | 'title' | 'alias';
 
-export interface LinkResolution {
-  occurrence: WikiLinkOccurrence;
-  link: LinkInfo;
-  tier: LookupTier | null;
-}
+export type LinkResolution =
+  | {
+      occurrence: WikiLinkOccurrence;
+      link: ResolvedLinkInfo | AmbiguousLinkInfo;
+      tier: LookupTier;
+    }
+  | { occurrence: WikiLinkOccurrence; link: UnresolvedLinkInfo; tier: null };
 
 const NAME_TIERS = ['fileName', 'title', 'alias'] as const;
 
@@ -87,7 +95,7 @@ export class LinkResolver {
         continue;
       }
       const sorted = [...candidates].sort(compareNoteIds);
-      const link: LinkInfo =
+      const link: ResolvedLinkInfo | AmbiguousLinkInfo =
         sorted.length === 1
           ? { ...base, status: 'resolved', target: sorted[0] as NoteId }
           : { ...base, status: 'ambiguous', candidates: sorted };
