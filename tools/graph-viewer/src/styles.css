@@ -1071,6 +1071,10 @@ button.wiki-link:hover {
   min-height: 0;
 }
 
+.sidebar-body > .files {
+  flex: 1;
+}
+
 .tag-tools {
   display: flex;
   flex-direction: column;

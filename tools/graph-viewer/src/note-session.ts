@@ -22,6 +22,7 @@ export type NoteAction =
   | { type: 'edit' }
   | { type: 'created'; note: NoteContent }
   | { type: 'refreshed'; note: NoteContent }
+  | { type: 'renamed'; from: string; note: NoteContent }
   | { type: 'change'; text: string }
   | { type: 'saveStarted' }
   | { type: 'saved'; note: NoteContent }
@@ -124,6 +125,26 @@ export function noteSession(session: NoteSession, action: NoteAction): NoteSessi
           error: null,
         },
         pending: null,
+      };
+    }
+    case 'renamed': {
+      const moved = (id: string) => (id === action.from ? action.note.id : id);
+      const pending =
+        session.pending?.kind === 'open' && session.pending.id !== null
+          ? { ...session.pending, id: moved(session.pending.id) }
+          : session.pending;
+      const history = session.history.map(moved);
+      if (session.selectedId !== action.from) {
+        return { ...session, history, pending };
+      }
+      return {
+        selectedId: action.note.id,
+        history,
+        pending,
+        panel:
+          panel.kind === 'editing' && !isDirty(panel)
+            ? { ...panel, note: action.note, text: editableText(action.note) }
+            : { kind: 'viewing', note: action.note },
       };
     }
     case 'refreshed':

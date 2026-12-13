@@ -2,6 +2,7 @@ import type {
   FolderCreateResult,
   NoteCreateResult,
   NoteReadResult,
+  NoteRenameResult,
   NoteSaveResult,
 } from './note-source.js';
 import type { GraphSnapshot } from './snapshot.js';
@@ -32,6 +33,8 @@ export interface SynoraDesktopApi extends VaultControls {
   listFolders(): Promise<string[]>;
   createNote(folder: string, name: string): Promise<NoteCreateResult>;
   createFolder(parent: string, name: string): Promise<FolderCreateResult>;
+  renameNote(id: string, name: string): Promise<NoteRenameResult>;
+  revealPath(path: string): Promise<void>;
 }
 
 declare global {

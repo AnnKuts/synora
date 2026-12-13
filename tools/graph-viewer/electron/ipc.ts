@@ -11,3 +11,5 @@ export const MENU_ACTION_CHANNEL = 'synora:menu-action';
 export const LIST_FOLDERS_CHANNEL = 'synora:list-folders';
 export const CREATE_NOTE_CHANNEL = 'synora:create-note';
 export const CREATE_FOLDER_CHANNEL = 'synora:create-folder';
+export const RENAME_NOTE_CHANNEL = 'synora:rename-note';
+export const REVEAL_CHANNEL = 'synora:reveal';

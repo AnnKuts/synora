@@ -17,9 +17,14 @@ export interface PendingEntry {
   folder: string;
   error: string | null;
   busy: boolean;
+  renaming?: string;
 }
 
+export type ExplorerTarget =
+  { kind: 'root' } | { kind: 'folder'; path: string } | { kind: 'note'; id: string };
+
 interface FileExplorerProps {
+  onContextMenu?: (target: ExplorerTarget, anchor: { x: number; y: number }) => void;
   notes: readonly SnapshotNote[];
   folders?: readonly string[];
   activeId: string | null;
@@ -47,8 +52,17 @@ function EntryInput({
   onCreate: (name: string) => void;
   onCancel: () => void;
 }) {
-  const [name, setName] = useState('');
-  const label = entry.kind === 'note' ? 'New note name' : 'New folder name';
+  const [name, setName] = useState(() =>
+    entry.renaming === undefined
+      ? ''
+      : entry.renaming.slice(entry.renaming.lastIndexOf('/') + 1).replace(/\.md$/, ''),
+  );
+  const label =
+    entry.renaming !== undefined
+      ? 'New name of the note'
+      : entry.kind === 'note'
+        ? 'New note name'
+        : 'New folder name';
   return (
     <li role="none" className="tree-entry">
       <div className="tree-row editing" style={indentOf(depth)}>
@@ -62,6 +76,7 @@ function EntryInput({
           value={name}
           disabled={entry.busy}
           autoFocus
+          onFocus={(event) => event.currentTarget.select()}
           spellCheck={false}
           onChange={(event) => setName(event.target.value)}
           onKeyDown={(event) => {
@@ -100,7 +115,23 @@ export function FileExplorer({
   pending = null,
   onCreate,
   onCancelCreate,
+  onContextMenu,
 }: FileExplorerProps) {
+  const menuFor =
+    (target: ExplorerTarget) =>
+    (event: {
+      preventDefault(): void;
+      stopPropagation(): void;
+      clientX: number;
+      clientY: number;
+    }) => {
+      if (onContextMenu === undefined) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      onContextMenu(target, { x: event.clientX, y: event.clientY });
+    };
   const tree = useMemo(() => buildTree(notes, folders), [notes, folders]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const active = useRef<HTMLButtonElement>(null);
@@ -143,11 +174,12 @@ export function FileExplorer({
       return next;
     });
 
-  const entryRow = (depth: number): ReactNode =>
-    pending !== null && onCreate !== undefined && onCancelCreate !== undefined ? (
+  const creating = pending?.renaming === undefined ? pending : null;
+  const entryRow = (depth: number, entry: PendingEntry | null = creating): ReactNode =>
+    entry !== null && onCreate !== undefined && onCancelCreate !== undefined ? (
       <EntryInput
-        key={`entry:${pending.kind}:${pending.folder}`}
-        entry={pending}
+        key={`entry:${entry.kind}:${entry.folder}:${entry.renaming ?? ''}`}
+        entry={entry}
         depth={depth}
         onCreate={onCreate}
         onCancel={onCancelCreate}
@@ -156,12 +188,12 @@ export function FileExplorer({
 
   const rows = visibleRows(tree, collapsed);
   return (
-    <div className="files" aria-label="Notes">
+    <div className="files" aria-label="Notes" onContextMenu={menuFor({ kind: 'root' })}>
       {rows.length === 0 && pending === null ? (
         <p className="muted panel-empty">No Markdown notes.</p>
       ) : (
         <ul className="tree" role="tree">
-          {pending?.folder === '' && entryRow(0)}
+          {creating?.folder === '' && entryRow(0)}
           {rows.map(({ node, depth }) => {
             if (node.kind === 'folder') {
               const open = !collapsed.has(node.path);
@@ -181,12 +213,13 @@ export function FileExplorer({
                       toggle(node.path);
                       onSelectFolder?.(node.path);
                     }}
+                    onContextMenu={menuFor({ kind: 'folder', path: node.path })}
                   >
                     <Icon icon={open ? faChevronDown : faChevronRight} className="tree-chevron" />
                     <Icon icon={open ? faFolderOpen : faFolder} />
                     <span className="tree-label">{node.name}</span>
                   </button>
-                  {pending?.folder === node.path && open && (
+                  {creating?.folder === node.path && open && (
                     <ul className="tree" role="group">
                       {entryRow(depth + 1)}
                     </ul>
@@ -195,6 +228,9 @@ export function FileExplorer({
               );
             }
             const isActive = node.id === activeId;
+            if (pending?.renaming === node.id) {
+              return entryRow(depth, pending);
+            }
             return (
               <li key={`file:${node.id}`} role="none">
                 <button
@@ -207,6 +243,7 @@ export function FileExplorer({
                   aria-selected={isActive}
                   title={node.id}
                   onClick={() => onOpen(node.id)}
+                  onContextMenu={menuFor({ kind: 'note', id: node.id })}
                 >
                   <span className="tree-chevron" />
                   <Icon icon={faFileLines} />

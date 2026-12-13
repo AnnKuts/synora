@@ -1,15 +1,16 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { ScanError, SynoraEngine } from '../../src/index.js';
+import { RenameError, ScanError, SynoraEngine } from '../../src/index.js';
 import { readFrontmatter } from '../../src/knowledge/frontmatter.js';
 import { isSelectedFile } from '../../src/scanner/markdown-scanner.js';
-import { type EntryKind, newEntryPath } from './src/new-entry.js';
+import { type EntryKind, folderOf, newEntryPath } from './src/new-entry.js';
 import type {
   FolderCreateResult,
   NoteContent,
   NoteCreateResult,
   NoteReadResult,
+  NoteRenameResult,
   NoteSaveResult,
 } from './src/note-source.js';
 import { createSnapshot, type GraphSnapshot } from './src/snapshot.js';
@@ -49,6 +50,22 @@ function createFailure(path: string, error: unknown): string {
     return `The folder of ${path} no longer exists`;
   }
   return `Cannot create ${path}: ${reasonOf(error)}`;
+}
+
+function renameFailure(to: string, error: unknown): string {
+  if (!(error instanceof RenameError)) {
+    return `Cannot rename: ${reasonOf(error)}`;
+  }
+  switch (error.reason) {
+    case 'destination-exists':
+      return `${to} already exists`;
+    case 'meaning-changed':
+      return 'Renaming would change where other links lead';
+    case 'stale-note':
+      return 'A note changed on disk; save or reopen it first';
+    default:
+      return error.message;
+  }
 }
 
 export class NoteService {
@@ -153,6 +170,40 @@ export class NoteService {
       return { ok: false, message: createFailure(target.path, error) };
     }
     return { ok: true, path: target.path, folders: await this.folders() };
+  }
+
+  async renameNote(id: string, name: string): Promise<NoteRenameResult> {
+    if (!this.engine.getNotes().some((note) => note.id === id)) {
+      return { ok: false, message: `${id} is not a note of this vault` };
+    }
+    const target = newEntryPath('note', folderOf(id), name);
+    if (!target.ok) {
+      return target;
+    }
+    if (target.path === id) {
+      return { ok: false, message: 'The name is unchanged' };
+    }
+    try {
+      await this.engine.renameNote(id, target.path);
+    } catch (error) {
+      return { ok: false, message: renameFailure(target.path, error) };
+    }
+    const renamed = await this.read(target.path);
+    return renamed.ok
+      ? { ok: true, from: id, note: renamed.note, snapshot: this.snapshot() }
+      : renamed;
+  }
+
+  async revealPath(path: string): Promise<string | null> {
+    if (path === '') {
+      return this.root;
+    }
+    if (this.engine.getNotes().some((note) => note.id === path)) {
+      return (await isSelectedFile(this.root, path).catch(() => false))
+        ? join(this.root, path)
+        : null;
+    }
+    return (await this.isVaultFolder(path)) ? join(this.root, path) : null;
   }
 
   private async target(

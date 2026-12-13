@@ -9,6 +9,7 @@ import {
   type MenuItemConstructorOptions,
   net,
   protocol,
+  shell,
 } from 'electron';
 import { type NoteService, openVault } from '../note-service.js';
 import type { UnsavedChoice, VaultAction, VaultOpenResult } from '../src/desktop-api.js';
@@ -26,6 +27,8 @@ import {
   MENU_ACTION_CHANNEL,
   OPEN_VAULT_CHANNEL,
   READ_NOTE_CHANNEL,
+  RENAME_NOTE_CHANNEL,
+  REVEAL_CHANNEL,
   SAVE_NOTE_CHANNEL,
 } from './ipc.js';
 import {
@@ -33,6 +36,7 @@ import {
   CONTENT_SECURITY_POLICY,
   directoryArgument,
   entryRequestHandlers,
+  fileRequestHandlers,
   graphRequestHandler,
   noteRequestHandlers,
   RENDERER_ENTRY,
@@ -206,6 +210,18 @@ async function start(): Promise<void> {
   ipcMain.handle(LIST_FOLDERS_CHANNEL, entries.folders);
   ipcMain.handle(CREATE_NOTE_CHANNEL, entries.createNote);
   ipcMain.handle(CREATE_FOLDER_CHANNEL, entries.createFolder);
+  const files = fileRequestHandlers(
+    { renameNote: (id, name) => currentVault().renameNote(id, name) },
+    async (path) => {
+      const absolute = await currentVault().revealPath(path);
+      if (absolute !== null) {
+        shell.showItemInFolder(absolute);
+      }
+    },
+    developmentUrl,
+  );
+  ipcMain.handle(RENAME_NOTE_CHANNEL, files.rename);
+  ipcMain.handle(REVEAL_CHANNEL, files.reveal);
 
   const window = new BrowserWindow({
     width: 1280,

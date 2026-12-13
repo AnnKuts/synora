@@ -1,14 +1,17 @@
 import {
+  faArrowUpRightFromSquare,
   faCrosshairs,
   faFileCirclePlus,
+  faFileLines,
   faFolderOpen,
   faFolderPlus,
+  faPen,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ContextMenu, type MenuAnchor, type MenuItem } from './components/ContextMenu.js';
 import type { VaultAction, VaultControls } from './desktop-api.js';
-import { FileExplorer, type PendingEntry } from './components/FileExplorer.js';
+import { type ExplorerTarget, FileExplorer, type PendingEntry } from './components/FileExplorer.js';
 import { GraphCanvas, type GraphMemory } from './components/GraphCanvas.js';
 import { Graph3DView } from './components/Graph3DView.js';
 import { GraphLegend } from './components/GraphLegend.js';
@@ -44,6 +47,10 @@ import { tagIndex } from './tags.js';
 import { mayLeaveVault } from './vault-switch.js';
 
 const SAVE_KEY = 's';
+const REVEAL_LABEL =
+  typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
+    ? 'Reveal in Finder'
+    : 'Show in folder';
 
 export interface VaultSwitching {
   controls: VaultControls;
@@ -200,9 +207,102 @@ export function App({
     setSelectedFolder(null);
     return clickOpensNote(mode) ? open(id) : selectInGraph(id);
   };
-  const startEntry = (kind: EntryKind) => {
-    const folder = selectedFolder ?? (selectedId === null ? '' : folderOf(selectedId));
+  const startEntry = (kind: EntryKind, at?: string) => {
+    const folder = at ?? selectedFolder ?? (selectedId === null ? '' : folderOf(selectedId));
     setPendingEntry({ kind, folder, error: null, busy: false });
+  };
+  const renameEntry = (id: string, name: string) => {
+    if (source.renameNote === undefined) {
+      return;
+    }
+    if (id === selectedId && dirty) {
+      failEntry('Save or discard the changes of this note first');
+      return;
+    }
+    const checked = newEntryPath('note', folderOf(id), name);
+    if (!checked.ok) {
+      failEntry(checked.message);
+      return;
+    }
+    if (checked.path === id) {
+      setPendingEntry(null);
+      return;
+    }
+    setPendingEntry((current) => (current === null ? null : { ...current, busy: true }));
+    source.renameNote(id, name).then(
+      (result) => {
+        if (!result.ok) {
+          failEntry(result.message);
+          return;
+        }
+        setPendingEntry(null);
+        setSnapshot(result.snapshot);
+        dispatch({ type: 'renamed', from: result.from, note: result.note });
+      },
+      (error: unknown) => failEntry(String(error)),
+    );
+  };
+  const [explorerMenu, setExplorerMenu] = useState<{
+    target: ExplorerTarget;
+    anchor: MenuAnchor;
+  } | null>(null);
+  const closeExplorerMenu = useCallback(() => setExplorerMenu(null), []);
+  const reveal = source.revealPath;
+  const revealItem = (path: string): MenuItem[] =>
+    reveal === undefined
+      ? []
+      : [
+          {
+            label: REVEAL_LABEL,
+            icon: faArrowUpRightFromSquare,
+            onSelect: () => void reveal(path),
+          },
+        ];
+  const explorerItems = (target: ExplorerTarget): MenuItem[] => {
+    const create = (folder: string): MenuItem[] =>
+      canCreate
+        ? [
+            {
+              label: 'New note',
+              icon: faFileCirclePlus,
+              onSelect: () => startEntry('note', folder),
+            },
+            {
+              label: 'New folder',
+              icon: faFolderPlus,
+              onSelect: () => startEntry('folder', folder),
+            },
+          ]
+        : [];
+    switch (target.kind) {
+      case 'root':
+        return create('');
+      case 'folder':
+        return [...create(target.path), ...revealItem(target.path)];
+      case 'note': {
+        const { id } = target;
+        return [
+          { label: 'Open note', icon: faFileLines, onSelect: () => openFromList(id) },
+          ...revealItem(id),
+          ...(source.renameNote === undefined
+            ? []
+            : [
+                {
+                  label: 'Rename',
+                  icon: faPen,
+                  onSelect: () =>
+                    setPendingEntry({
+                      kind: 'note' as const,
+                      folder: folderOf(id),
+                      error: null,
+                      busy: false,
+                      renaming: id,
+                    }),
+                },
+              ]),
+        ];
+      }
+    }
   };
   const failEntry = (message: string) =>
     setPendingEntry((current) =>
@@ -210,6 +310,10 @@ export function App({
     );
   const createEntry = (name: string) => {
     if (pendingEntry === null || pendingEntry.busy) {
+      return;
+    }
+    if (pendingEntry.renaming !== undefined) {
+      renameEntry(pendingEntry.renaming, name);
       return;
     }
     const { kind, folder } = pendingEntry;
@@ -479,6 +583,14 @@ export function App({
         onBrandMenu={switching === undefined ? undefined : setVaultMenu}
         brandMenuOpen={vaultMenu !== null}
       />
+      {explorerMenu !== null && (
+        <ContextMenu
+          items={explorerItems(explorerMenu.target)}
+          anchor={explorerMenu.anchor}
+          label="File"
+          onClose={closeExplorerMenu}
+        />
+      )}
       {vaultMenu !== null && (
         <ContextMenu items={vaultItems} anchor={vaultMenu} label="Vault" onClose={closeVaultMenu} />
       )}
@@ -543,6 +655,9 @@ export function App({
                   pending={pendingEntry}
                   onCreate={createEntry}
                   onCancelCreate={() => setPendingEntry(null)}
+                  onContextMenu={(target, anchor) =>
+                    setExplorerMenu(explorerItems(target).length > 0 ? { target, anchor } : null)
+                  }
                 />
               }
               tags={

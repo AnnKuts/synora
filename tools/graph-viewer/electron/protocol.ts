@@ -144,3 +144,27 @@ export function entryRequestHandlers(
     },
   };
 }
+
+export function fileRequestHandlers(
+  service: Pick<NoteService, 'renameNote'>,
+  reveal: (path: string) => Promise<void>,
+  developmentUrl: string | undefined,
+) {
+  return {
+    rename: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'Rename');
+      if (!strings(args, 2)) {
+        throw new Error('The rename request takes a note id and a name');
+      }
+      const [id, name] = args as [string, string];
+      return service.renameNote(id, name);
+    },
+    reveal: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'Reveal');
+      if (!strings(args, 1)) {
+        throw new Error('The reveal request takes one path');
+      }
+      return reveal(args[0] as string);
+    },
+  };
+}
