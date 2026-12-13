@@ -10,6 +10,7 @@ import type {
 } from '../../../../src/markdown/ast.js';
 import { parseMarkdown } from '../../../../src/markdown/markdown-parser.js';
 import { toggleTaskAt } from '../editor/format.js';
+import { CodeBlock, fenceLanguage } from './CodeBlock.js';
 import { type TableCell, tableLayout } from '../editor/table.js';
 import {
   type FormattedNode,
@@ -390,7 +391,9 @@ function block(node: BlockNode, context: Context, text: string, depth: number): 
     case 'thematicBreak':
       return <hr />;
     case 'codeBlock':
-      return (
+      return node.fenced ? (
+        <CodeBlock value={node.value} language={fenceLanguage(text, node.span.start)} />
+      ) : (
         <pre className="md-code">
           <code>{node.value}</code>
         </pre>

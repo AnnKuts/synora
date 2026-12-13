@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { App } from '../src/App.js';
 import { GraphViewToggle } from '../src/components/GraphViewToggle.js';
 import { LayoutControls } from '../src/components/LayoutControls.js';
-import { faFolderOpen, faTag, faTags } from '@fortawesome/free-solid-svg-icons';
+import { faCopy, faFolderOpen, faTag, faTags } from '@fortawesome/free-solid-svg-icons';
 import { FileExplorer } from '../src/components/FileExplorer.js';
 import {
   edgeLinks,
@@ -926,6 +926,8 @@ describe('NoteDetails: links, back and note content (P-2, P-4)', () => {
   });
 });
 
+const COPY_ICON = renderToStaticMarkup(<Icon icon={faCopy} />);
+
 describe('MarkdownView (P-3)', () => {
   it('renders every block and inline kind of the supported subset', () => {
     const html = renderToStaticMarkup(
@@ -962,7 +964,10 @@ describe('MarkdownView (P-3)', () => {
         '<blockquote><p>quoted</p></blockquote>' +
         '<div class="md-callout" data-callout="note"><p>[!note]\ncallout</p></div>' +
         '<hr/>' +
-        '<pre class="md-code"><code>fenced [[x]]\n</code></pre></div>',
+        '<div class="md-code-block"><div class="md-code-header"><span class="md-code-language">Plain text</span>' +
+        '<button type="button" class="icon-button quiet" aria-label="Copy code" title="Copy code">' +
+        COPY_ICON +
+        '</button></div><pre class="md-code"><code>fenced [[x]]\n</code></pre></div></div>',
     );
   });
 
