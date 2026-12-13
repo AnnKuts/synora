@@ -24,7 +24,7 @@ import { Sidebar, SidebarRail } from './components/Sidebar.js';
 import { Splitter } from './components/Splitter.js';
 import { TagBrowser } from './components/TagBrowser.js';
 import { ActiveTagChip } from './components/TagChips.js';
-import { TagLayerControls } from './components/TagLayerControls.js';
+import { clampedThreshold, TagLayerControls } from './components/TagLayerControls.js';
 import { Toolbar } from './components/Toolbar.js';
 import {
   clickOpensNote,
@@ -136,7 +136,10 @@ export function App({
       ),
     [snapshot],
   );
-  const tagThreshold = Math.min(tagThresholdChoice, maxSharedTags);
+  const tagThreshold = clampedThreshold(tagThresholdChoice, maxSharedTags);
+  useEffect(() => {
+    setTagThreshold((choice) => clampedThreshold(choice, maxSharedTags));
+  }, [maxSharedTags]);
   const drawnTagRelations = useMemo(
     () =>
       tagLayer

@@ -20,7 +20,7 @@ import { SnippetMenu } from '../src/components/SnippetMenu.js';
 import { SNIPPETS, type Snippet } from '../src/snippets/definitions.js';
 import { TagBrowser } from '../src/components/TagBrowser.js';
 import { ActiveTagChip } from '../src/components/TagChips.js';
-import { TagLayerControls } from '../src/components/TagLayerControls.js';
+import { clampedThreshold, TagLayerControls } from '../src/components/TagLayerControls.js';
 import { tagIndex, type TagSort } from '../src/tags.js';
 import type { LinkInfo, TagRelation } from '../../../src/index.js';
 import { parseMarkdown } from '../../../src/markdown/markdown-parser.js';
@@ -808,6 +808,19 @@ describe('Tag relations in the viewer (EXT-06.6)', () => {
     );
   });
 
+  it('labels the threshold popover and keeps the chosen threshold within 1 and the largest shared-tag count', () => {
+    expect(controls(true)).toContain(
+      '<span class="graph-popover" role="dialog" aria-label="Minimum shared tags"><span class="graph-popover-label">Minimum shared tags</span>',
+    );
+    expect([
+      clampedThreshold(3, 4),
+      clampedThreshold(6, 4),
+      clampedThreshold(4, 2),
+      clampedThreshold(0, 4),
+      clampedThreshold(3, 0),
+    ]).toEqual([3, 4, 2, 1, 1]);
+  });
+
   it('steps the threshold between 1 and the largest shared-tag count', () => {
     const lowest = controls(true, false, 1, 4);
     const highest = controls(true, false, 4, 4);
@@ -816,10 +829,14 @@ describe('Tag relations in the viewer (EXT-06.6)', () => {
     expect(lowest).toContain('aria-label="Fewer shared tags" disabled="">');
     expect(lowest).toContain('aria-label="More shared tags">');
     expect(highest).toContain('aria-label="Fewer shared tags">');
-    expect(highest).toContain('aria-label="More shared tags" disabled="">');
+    expect(highest).toContain(
+      'aria-label="More shared tags" title="No two notes share more than 4 tags" disabled="">',
+    );
     expect(highest).toContain('≥4</output>');
     expect(only).toContain('aria-label="Fewer shared tags" disabled="">');
-    expect(only).toContain('aria-label="More shared tags" disabled="">');
+    expect(only).toContain(
+      'aria-label="More shared tags" title="No two notes share more than 1 tag" disabled="">',
+    );
   });
 
   it('shows a selected tag relation as undirected, with both notes and the shared tags as chips', () => {

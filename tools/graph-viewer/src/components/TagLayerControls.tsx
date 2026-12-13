@@ -14,6 +14,10 @@ interface TagLayerControlsProps {
   defaultThresholdOpen?: boolean;
 }
 
+export function clampedThreshold(choice: number, max: number): number {
+  return Math.max(1, Math.min(choice, Math.max(1, max)));
+}
+
 const THRESHOLD_HINT =
   'Minimum shared-tag threshold: draw a relation only when both notes share at least this many tags';
 
@@ -88,6 +92,7 @@ export function TagLayerControls({
           </button>
           {showThreshold && (
             <span className="graph-popover" role="dialog" aria-label="Minimum shared tags">
+              <span className="graph-popover-label">Minimum shared tags</span>
               <span
                 className="segmented tag-threshold"
                 role="group"
@@ -110,6 +115,11 @@ export function TagLayerControls({
                   type="button"
                   className="segment"
                   aria-label="More shared tags"
+                  title={
+                    threshold >= max
+                      ? `No two notes share more than ${max} ${max === 1 ? 'tag' : 'tags'}`
+                      : undefined
+                  }
                   disabled={threshold >= max}
                   onClick={() => onThreshold(threshold + 1)}
                 >

@@ -1005,6 +1005,12 @@ button.tag:hover {
   color: var(--accent);
 }
 
+.graph-popover-label {
+  align-self: flex-start;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
 .graph-popover {
   position: absolute;
   z-index: 5;
