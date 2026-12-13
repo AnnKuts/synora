@@ -27,11 +27,13 @@ import {
   edgeSelectionOf,
   endpointId,
   focusDistance,
+  configureOrbit,
   type Graph3DMemory,
   graph3DData,
   hoverLabel,
   type Link3D,
   linkStrengths,
+  type OrbitSettings,
   nearbyNodes,
   type Node3D,
   pin,
@@ -349,11 +351,13 @@ export function GraphCanvas3D({
       fg.cameraPosition(saved.position, saved.target, 0);
       settled.current = true;
     }
-    const controls = fg.controls() as EventTarget & {
-      target: Vector3;
-      addEventListener(type: string, listener: () => void): void;
-      removeEventListener(type: string, listener: () => void): void;
-    };
+    const controls = fg.controls() as EventTarget &
+      Partial<OrbitSettings> & {
+        target: Vector3;
+        addEventListener(type: string, listener: () => void): void;
+        removeEventListener(type: string, listener: () => void): void;
+      };
+    configureOrbit(controls);
     const moved = () => {
       framing.current = null;
     };

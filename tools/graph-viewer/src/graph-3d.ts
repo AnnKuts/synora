@@ -318,6 +318,28 @@ export function hoverLabel(title: string): string {
     .replaceAll("'", '&#39;');
 }
 
+export interface OrbitSettings {
+  rotateSpeed: number;
+  enableDamping: boolean;
+  dampingFactor: number;
+  minPolarAngle: number;
+  maxPolarAngle: number;
+}
+
+const POLE_MARGIN = 0.08;
+
+export const ORBIT_SETTINGS: Readonly<OrbitSettings> = {
+  rotateSpeed: 0.45,
+  enableDamping: true,
+  dampingFactor: 0.2,
+  minPolarAngle: POLE_MARGIN,
+  maxPolarAngle: Math.PI - POLE_MARGIN,
+};
+
+export function configureOrbit(controls: Partial<OrbitSettings>): void {
+  Object.assign(controls, ORBIT_SETTINGS);
+}
+
 export function focusDistance(radius: number, fov: number, aspect: number): number {
   const minimum = 60;
   if (radius <= 0) {
