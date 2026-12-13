@@ -293,6 +293,42 @@ describe('SynoraEngine.renameNote() — permission bits', () => {
       'Link.md': '[[B]]\n',
     });
   });
+
+  it('keeps permission bits that umask would strip: 0666 stays 0666', async () => {
+    const { root, engine } = await built({ 'A.md': 'Shared [[A]]\n', 'Link.md': '[[A]]\n' });
+    await chmod(join(root, 'A.md'), 0o666);
+
+    await engine.renameNote('A.md', 'B.md');
+
+    expect((await stat(join(root, 'B.md'))).mode & 0o7777).toBe(0o666);
+  });
+});
+
+describe('SynoraEngine.renameNote() — filesystem filename limits', () => {
+  it.each([`${'a'.repeat(300)}.md`, `sub/${'a'.repeat(300)}.md`])(
+    'rejects %s with RenameError write-failed and preserves files and graph',
+    async (tooLong) => {
+      const { root, engine } = await built({ 'A.md': 'Note A\n', 'Link.md': 'See [[A]].\n' });
+      const bytes = await filesOf(root);
+      const entries = (await readdir(root)).sort();
+      const state = stateOf(engine);
+
+      const error: unknown = await engine
+        .renameNote('A.md', tooLong)
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(RenameError);
+      expect([(error as RenameError).reason, (error as RenameError).details]).toEqual([
+        'write-failed',
+        [tooLong],
+      ]);
+      expect((error as RenameError).cause).toMatchObject({ code: 'ENAMETOOLONG' });
+      expect(await filesOf(root)).toEqual(bytes);
+      expect((await readdir(root)).sort()).toEqual(entries);
+      expect(stateOf(engine)).toEqual(state);
+      await expectRebuildEqual(root, engine);
+    },
+  );
 });
 
 describe('SynoraEngine.renameNote() — a failed write is rolled back', () => {

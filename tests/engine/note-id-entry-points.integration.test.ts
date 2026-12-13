@@ -1,7 +1,7 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { RenameError, SynoraEngine } from '../../src/index.js';
+import { RenameError, ScanError, SynoraEngine } from '../../src/index.js';
 import { filesOf, stateOf, vaultWith } from './support/vault-files.js';
 
 const roots: string[] = [];
@@ -141,4 +141,29 @@ describe('build(), update() and renameNote() agree on note ids', () => {
       expect(stateOf(engine)).toEqual(before);
     },
   );
+
+  it('clears a stale invalid-note-id diagnostic on update() after the invalid file is deleted', async () => {
+    const { root, engine } = await built({ 'A.md': 'a', '.md': 'invalid' });
+    expect(engine.getDiagnostics().map((d) => [d.kind, d.source])).toEqual([
+      ['invalid-note-id', '.md'],
+    ]);
+
+    await rm(join(root, '.md'));
+    await engine.update({ added: [], modified: [], deleted: [] });
+
+    expect(engine.getDiagnostics()).toEqual([]);
+  });
+
+  it('does not create a case-variant duplicate note on update() when only another casing exists', async () => {
+    const { engine } = await built({ 'A.md': 'a' });
+    const before = stateOf(engine);
+
+    const error: unknown = await engine
+      .update({ added: ['a.md'], modified: [], deleted: [] })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ScanError);
+    expect((error as ScanError).reason).toBe('not-found');
+    expect(stateOf(engine)).toEqual(before);
+  });
 });
