@@ -178,7 +178,7 @@ describe('Toolbar and App', () => {
     expect(html).not.toMatch(/sidebar|data-icon="bars"|angles|square-caret/);
   });
 
-  it('shows the cropped Synora symbol and the lowercase wordmark, with no sidebar button while the sidebar is open', () => {
+  it('shows the cropped synora symbol and the lowercase wordmark, with no sidebar button while the sidebar is open', () => {
     const html = toolbar('notes');
 
     expect(html).toMatch(

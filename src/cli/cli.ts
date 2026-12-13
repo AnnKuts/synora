@@ -19,7 +19,7 @@ export interface CliDependencies {
   launchViewer?: ViewerLauncher;
 }
 
-export const HELP = `Synora — knowledge graph of Markdown notes
+export const HELP = `synora - knowledge graph engine for Markdown notes
 
 Usage:
   synora <command> <directory> [arguments]

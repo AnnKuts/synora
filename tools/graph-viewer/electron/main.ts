@@ -48,8 +48,8 @@ const rendererRoot = join(__dirname, '..', 'desktop');
 const preloadScript = join(__dirname, 'preload.cjs');
 const appIcon = join(__dirname, APP_ICON);
 
-app.setName('Synora');
-app.setAboutPanelOptions({ applicationName: 'Synora', iconPath: appIcon });
+app.setName('synora');
+app.setAboutPanelOptions({ applicationName: 'synora', iconPath: appIcon });
 const developmentUrl = process.env['SYNORA_VIEWER_URL'];
 
 protocol.registerSchemesAsPrivileged([
@@ -77,7 +77,7 @@ function currentVault(): NoteService {
 }
 
 function windowTitle(): string {
-  return vault === null ? 'Synora' : `Synora — ${vault.snapshot().vaultName}`;
+  return vault === null ? 'synora' : `synora — ${vault.snapshot().vaultName}`;
 }
 
 async function useVault(directory: string): Promise<GraphSnapshot> {
@@ -85,7 +85,7 @@ async function useVault(directory: string): Promise<GraphSnapshot> {
   vault = opened;
   const snapshot = opened.snapshot();
   process.stdout.write(
-    `Synora: ${snapshot.notes.length} notes, ${snapshot.edges.length} edges from ${directory}\n`,
+    `synora: ${snapshot.notes.length} notes, ${snapshot.edges.length} edges from ${directory}\n`,
   );
   return snapshot;
 }

@@ -149,12 +149,12 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
   {
     name: 'link reference definition',
     reason:
-      'outside the supported subset (syntax 3.2); Synora keeps the definition and reference links as text',
+      'outside the supported subset (syntax 3.2); synora keeps the definition and reference links as text',
     applies: matches(/^ {0,3}\[[^\]]+\]:/m),
   },
   {
     name: 'entity or numeric character reference',
-    reason: 'outside the subset; Synora keeps references as text, commonmark.js decodes them',
+    reason: 'outside the subset; synora keeps references as text, commonmark.js decodes them',
     applies: matches(/&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/),
   },
   {
@@ -170,7 +170,7 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
   {
     name: 'NUL character',
     reason:
-      'CommonMark 0.31.2 (section 2.3) replaces U+0000 with U+FFFD and commonmark.js does so; Synora keeps U+0000 as text',
+      'CommonMark 0.31.2 (section 2.3) replaces U+0000 with U+FFFD and commonmark.js does so; synora keeps U+0000 as text',
     applies: matches(/\0/),
   },
   {
@@ -182,19 +182,19 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
   {
     name: 'tab around a link destination',
     reason:
-      'the spec allows tabs around a link destination, commonmark.js only spaces; Synora follows the spec',
+      'the spec allows tabs around a link destination, commonmark.js only spaces; synora follows the spec',
     applies: hasTabLinkDivergence,
   },
   {
     name: 'self-closing pre, script, style or textarea tag',
     reason:
-      'spec 0.31.2 HTML block condition 7 excludes open tags named pre, script, style and textarea, and condition 1 needs a space, tab, ">" or line end after the name, so a line "<pre/>" is no HTML block; commonmark.js 0.31.2 starts one. Synora follows the spec',
+      'spec 0.31.2 HTML block condition 7 excludes open tags named pre, script, style and textarea, and condition 1 needs a space, tab, ">" or line end after the name, so a line "<pre/>" is no HTML block; commonmark.js 0.31.2 starts one. synora follows the spec',
     applies: matches(/<(?:pre|script|style|textarea)\/>/i),
   },
   {
     name: 'construct outside the supported subset',
     reason:
-      'syntax 3.2: emphasis, images and hard breaks are text in Synora (block quotes, callouts, thematic breaks and setext headings are parsed since extension x1; HTML blocks and raw inline HTML since x2)',
+      'syntax 3.2: emphasis, images and hard breaks are text in synora (block quotes, callouts, thematic breaks and setext headings are parsed since extension x1; HTML blocks and raw inline HTML since x2)',
     applies: (markdown) => !usesOnlySupportedTypes(referenceDocument(markdown)),
   },
 ];

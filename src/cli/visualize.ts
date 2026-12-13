@@ -37,7 +37,7 @@ export function createElectronLauncher(options: ElectronLauncherOptions): Viewer
       if (!exists(options.mainScript)) {
         reject(
           new Error(
-            `Desktop viewer is not built (${options.mainScript} is missing); run "npm run build" in the Synora repository`,
+            `Desktop viewer is not built (${options.mainScript} is missing); run "npm run build" in the synora repository`,
           ),
         );
         return;
@@ -76,9 +76,9 @@ export function createElectronLauncher(options: ElectronLauncherOptions): Viewer
 }
 
 export const ELECTRON_MISSING =
-  'Electron is not installed (the "electron" package is missing); run "npm ci" in the Synora repository with Node.js >= 22.12';
+  'Electron is not installed (the "electron" package is missing); run "npm ci" in the synora repository with Node.js >= 22.12';
 export const ELECTRON_BINARY_UNAVAILABLE =
-  'Electron binary is missing and could not be downloaded; check the network connection, then run "npx install-electron" in the Synora repository';
+  'Electron binary is missing and could not be downloaded; check the network connection, then run "npx install-electron" in the synora repository';
 
 export function resolveElectron(load: NodeJS.Require = createRequire(import.meta.url)): string {
   try {
