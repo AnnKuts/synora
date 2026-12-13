@@ -1030,7 +1030,7 @@ describe('MarkdownView (P-3)', () => {
         '<ul><li><p>one</p></li><li><p>two</p></li></ul>' +
         '<ol><li><p>first</p></li></ol>' +
         '<blockquote><p>quoted</p></blockquote>' +
-        '<div class="md-callout" data-callout="note"><p>[!note]\ncallout</p></div>' +
+        '<div class="md-callout" data-callout="note"><p class="md-callout-title">Note</p><p>callout</p></div>' +
         '<hr/>' +
         '<div class="md-code-block"><div class="md-code-header"><span class="md-code-language">Plain text</span>' +
         '<button type="button" class="icon-button quiet" aria-label="Copy code" title="Copy code">' +

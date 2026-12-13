@@ -817,6 +817,12 @@ button.tag:hover {
   border-left-color: var(--accent);
 }
 
+.md-callout-title {
+  margin: 0 0 var(--space-1);
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .markdown code,
 .md-code {
   font-family: var(--mono);

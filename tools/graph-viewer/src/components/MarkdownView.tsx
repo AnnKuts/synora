@@ -3,6 +3,7 @@ import type { LinkInfo } from '../../../../src/index.js';
 import { extractWikiLinks } from '../../../../src/knowledge/wiki-links.js';
 import type {
   BlockNode,
+  CalloutNode,
   DocumentNode,
   InlineNode,
   ListItemNode,
@@ -337,6 +338,44 @@ function taskItem(item: ListItemNode, context: Context, text: string, depth: num
   );
 }
 
+const CALLOUT_LINE = /^\[![^\]\s]+\][+-]?[ \t]*/;
+
+function calloutTitle(type: string): string {
+  return type.charAt(0).toUpperCase() + type.slice(1).toLowerCase();
+}
+
+function callout(node: CalloutNode, context: Context, text: string, depth: number): ReactNode {
+  const [first, ...rest] = node.children;
+  const lineBreak = first === undefined ? -1 : text.indexOf('\n', first.span.start);
+  const lineEnd =
+    first === undefined || lineBreak === -1 || lineBreak > first.span.end
+      ? first?.span.end
+      : lineBreak;
+  const marker =
+    first?.type === 'paragraph' && lineEnd !== undefined
+      ? CALLOUT_LINE.exec(text.slice(first.span.start, lineEnd))
+      : null;
+  if (first?.type !== 'paragraph' || lineEnd === undefined || marker === null) {
+    return (
+      <div className="md-callout" data-callout={node.calloutType}>
+        {blocks(node.children, context, text, depth + 1)}
+      </div>
+    );
+  }
+  const titleStart = first.span.start + marker[0].length;
+  return (
+    <div className="md-callout" data-callout={node.calloutType}>
+      <p className="md-callout-title">
+        {titleStart < lineEnd
+          ? inlines(first.children, context, titleStart, lineEnd)
+          : calloutTitle(node.calloutType)}
+      </p>
+      {lineEnd < first.span.end && <p>{inlines(first.children, context, lineEnd + 1)}</p>}
+      {blocks(rest, context, text, depth + 1)}
+    </div>
+  );
+}
+
 function blocks(nodes: BlockNode[], context: Context, text: string, depth: number): ReactNode {
   return nodes.map((node, index) => (
     <Fragment key={index}>{block(node, context, text, depth)}</Fragment>
@@ -383,11 +422,7 @@ function block(node: BlockNode, context: Context, text: string, depth: number): 
     case 'blockQuote':
       return <blockquote>{blocks(node.children, context, text, depth + 1)}</blockquote>;
     case 'callout':
-      return (
-        <div className="md-callout" data-callout={node.calloutType}>
-          {blocks(node.children, context, text, depth + 1)}
-        </div>
-      );
+      return callout(node, context, text, depth);
     case 'thematicBreak':
       return <hr />;
     case 'codeBlock':
