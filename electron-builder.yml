@@ -19,6 +19,8 @@ mac:
   target:
     - target: dmg
       arch: arm64
+    - target: zip
+      arch: arm64
   icon: assets/brand/macos/Synora.icns
   category: public.app-category.productivity
   identity: null

@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [dev]
+    branches: [dev, main]
   push:
     branches: [dev]
 
@@ -27,6 +27,10 @@ jobs:
       - run: npm run package:desktop
       - name: Verify macOS artifacts
         run: |
+          VERSION="$(node -p "require('./package.json').version")"
           test -d release/mac-arm64/synora.app
           lipo release/mac-arm64/synora.app/Contents/MacOS/synora -verify_arch arm64
-          hdiutil verify release/synora-*-arm64.dmg
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' release/mac-arm64/synora.app/Contents/Info.plist)" = "${VERSION}"
+          hdiutil verify "release/synora-${VERSION}-arm64.dmg"
+          test -f "release/synora-${VERSION}-arm64.zip"
+          unzip -t "release/synora-${VERSION}-arm64.zip" >/dev/null

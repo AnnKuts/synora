@@ -19,6 +19,7 @@ Outputs (version comes from `package.json`):
 
 - `release/mac-arm64/synora.app` — standalone application bundle.
 - `release/synora-0.1.0-arm64.dmg` — drag-to-Applications installer.
+- `release/synora-0.1.0-arm64.zip` — ZIP archive containing `synora.app`.
 
 `release/` is ignored by Git. Do not commit application bundles, installers or generated builder
 metadata. This command never publishes artifacts and does not sign, notarize or configure updates.
@@ -68,3 +69,22 @@ Before distributing a build:
 5. Mount the DMG, check the app and Applications shortcut, copy the app out, then eject it.
 
 Packaging configuration follows the [electron-builder v26 documentation](https://www.electron.build/v26/docs/configuration/).
+
+## Publishing a new release
+
+`package.json` is the single source of truth for the application version. Pushing a matching Git tag `v<version>` (for example `v0.2.0`) runs `.github/workflows/release.yml` on `macos-15`, which verifies tag/version parity, runs `npm run typecheck`, `npm run format:check`, `npm test`, `npm run build` and `npm run package:desktop`, checks the arm64 bundle, DMG and ZIP artifacts, and publishes a GitHub Release with generated notes and both artifacts attached.
+
+To publish a subsequent release from an up-to-date `main` branch:
+
+```sh
+git checkout main
+git pull --ff-only origin main
+npm version 0.2.0 --no-git-tag-version
+git add package.json package-lock.json
+git commit -m "chore(release): bump version to 0.2.0"
+git push origin main
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+If the tag does not match `package.json`, the release workflow fails before building. Existing releases can be downloaded from [GitHub Releases](https://github.com/AnnKuts/synora/releases).
