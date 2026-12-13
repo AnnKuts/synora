@@ -7,8 +7,11 @@ import type { GraphSnapshot } from '../src/snapshot.js';
 import { prepareNewVault } from '../vault-directory.js';
 import {
   APP_ICON,
+  CREATE_FOLDER_CHANNEL,
+  CREATE_NOTE_CHANNEL,
   CREATE_VAULT_CHANNEL,
   GET_GRAPH_CHANNEL,
+  LIST_FOLDERS_CHANNEL,
   OPEN_VAULT_CHANNEL,
   READ_NOTE_CHANNEL,
   SAVE_NOTE_CHANNEL,
@@ -17,6 +20,7 @@ import {
   APP_SCHEME,
   CONTENT_SECURITY_POLICY,
   directoryArgument,
+  entryRequestHandlers,
   graphRequestHandler,
   noteRequestHandlers,
   RENDERER_ENTRY,
@@ -138,6 +142,17 @@ async function start(): Promise<void> {
   );
   ipcMain.handle(READ_NOTE_CHANNEL, notes.read);
   ipcMain.handle(SAVE_NOTE_CHANNEL, notes.save);
+  const entries = entryRequestHandlers(
+    {
+      folders: () => currentVault().folders(),
+      createNote: (folder, name) => currentVault().createNote(folder, name),
+      createFolder: (parent, name) => currentVault().createFolder(parent, name),
+    },
+    developmentUrl,
+  );
+  ipcMain.handle(LIST_FOLDERS_CHANNEL, entries.folders);
+  ipcMain.handle(CREATE_NOTE_CHANNEL, entries.createNote);
+  ipcMain.handle(CREATE_FOLDER_CHANNEL, entries.createFolder);
 
   const window = new BrowserWindow({
     width: 1280,

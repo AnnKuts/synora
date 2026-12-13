@@ -20,6 +20,7 @@ export type NoteAction =
   | { type: 'navigate'; navigation: Navigation }
   | { type: 'loaded'; id: string; result: NoteReadResult }
   | { type: 'edit' }
+  | { type: 'created'; note: NoteContent }
   | { type: 'change'; text: string }
   | { type: 'saveStarted' }
   | { type: 'saved'; note: NoteContent }
@@ -105,6 +106,25 @@ export function noteSession(session: NoteSession, action: NoteAction): NoteSessi
           error: null,
         },
       };
+    case 'created': {
+      const navigation: Navigation = { kind: 'open', id: action.note.id };
+      if (isDirty(panel)) {
+        return { ...session, pending: navigation };
+      }
+      const { selectedId, history } = session;
+      return {
+        selectedId: action.note.id,
+        history: selectedId === null ? history : [...history, selectedId],
+        panel: {
+          kind: 'editing',
+          note: action.note,
+          text: editableText(action.note),
+          saving: false,
+          error: null,
+        },
+        pending: null,
+      };
+    }
     case 'change':
       return panel.kind === 'editing'
         ? { ...session, panel: { ...panel, text: action.text } }

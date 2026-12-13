@@ -1,10 +1,17 @@
 import { createHash } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { ScanError, SynoraEngine } from '../../src/index.js';
 import { readFrontmatter } from '../../src/knowledge/frontmatter.js';
 import { isSelectedFile } from '../../src/scanner/markdown-scanner.js';
-import type { NoteContent, NoteReadResult, NoteSaveResult } from './src/note-source.js';
+import { type EntryKind, newEntryPath } from './src/new-entry.js';
+import type {
+  FolderCreateResult,
+  NoteContent,
+  NoteCreateResult,
+  NoteReadResult,
+  NoteSaveResult,
+} from './src/note-source.js';
 import { createSnapshot, type GraphSnapshot } from './src/snapshot.js';
 
 const BYTE_ORDER_MARK = '﻿';
@@ -31,6 +38,17 @@ function lineEndings(text: string): 'lf' | 'crlf' | 'mixed' {
 
 function reasonOf(error: unknown): string {
   return error instanceof ScanError ? error.reason : (error as Error).message;
+}
+
+function createFailure(path: string, error: unknown): string {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === 'EEXIST') {
+    return `${path} already exists`;
+  }
+  if (code === 'ENOENT' || code === 'ENOTDIR') {
+    return `The folder of ${path} no longer exists`;
+  }
+  return `Cannot create ${path}: ${reasonOf(error)}`;
 }
 
 export class NoteService {
@@ -78,6 +96,101 @@ export class NoteService {
     }
     const saved = await this.read(id);
     return saved.ok ? { ok: true, note: saved.note, snapshot: this.snapshot() } : saved;
+  }
+
+  async folders(): Promise<string[]> {
+    const found: string[] = [];
+    const pending = [''];
+    for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
+      const entries = await readdir(join(this.root, folder), { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.isDirectory() && !entry.name.startsWith('.')) {
+          const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
+          found.push(path);
+          pending.push(path);
+        }
+      }
+    }
+    return found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  }
+
+  async createNote(folder: string, name: string): Promise<NoteCreateResult> {
+    const target = await this.target('note', folder, name);
+    if (!target.ok) {
+      return target;
+    }
+    const id = target.path;
+    if (this.engine.getNotes().some((note) => note.id === id)) {
+      return { ok: false, message: `${id} already exists` };
+    }
+    try {
+      await writeFile(join(this.root, id), '', { flag: 'wx' });
+    } catch (error) {
+      return { ok: false, message: createFailure(id, error) };
+    }
+    try {
+      await this.engine.update({ added: [id], modified: [], deleted: [] });
+    } catch (error) {
+      return {
+        ok: false,
+        message: `Created ${id}, but the graph was not updated: ${reasonOf(error)}`,
+      };
+    }
+    const created = await this.read(id);
+    return created.ok
+      ? { ok: true, note: created.note, snapshot: this.snapshot(), folders: await this.folders() }
+      : created;
+  }
+
+  async createFolder(parent: string, name: string): Promise<FolderCreateResult> {
+    const target = await this.target('folder', parent, name);
+    if (!target.ok) {
+      return target;
+    }
+    try {
+      await mkdir(join(this.root, target.path));
+    } catch (error) {
+      return { ok: false, message: createFailure(target.path, error) };
+    }
+    return { ok: true, path: target.path, folders: await this.folders() };
+  }
+
+  private async target(
+    kind: EntryKind,
+    folder: string,
+    name: string,
+  ): Promise<{ ok: true; path: string } | { ok: false; message: string }> {
+    const target = newEntryPath(kind, folder, name);
+    if (!target.ok) {
+      return target;
+    }
+    if (folder !== '' && !(await this.isVaultFolder(folder))) {
+      return { ok: false, message: `${folder} is not a folder inside the vault` };
+    }
+    return target;
+  }
+
+  private async isVaultFolder(folder: string): Promise<boolean> {
+    const segments = folder.split('/');
+    const named = segments.every((segment) => {
+      const checked = newEntryPath('folder', '', segment);
+      return checked.ok && checked.path === segment;
+    });
+    if (!named) {
+      return false;
+    }
+    let path = this.root;
+    for (const segment of segments) {
+      path = join(path, segment);
+      try {
+        if (!(await lstat(path)).isDirectory()) {
+          return false;
+        }
+      } catch {
+        return false;
+      }
+    }
+    return true;
   }
 
   private async load(id: string): Promise<NoteFile | string> {

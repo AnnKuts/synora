@@ -1,6 +1,6 @@
-import { faCrosshairs } from '@fortawesome/free-solid-svg-icons';
+import { faCrosshairs, faFileCirclePlus, faFolderPlus } from '@fortawesome/free-solid-svg-icons';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { FileExplorer } from './components/FileExplorer.js';
+import { FileExplorer, type PendingEntry } from './components/FileExplorer.js';
 import { GraphCanvas, type GraphMemory } from './components/GraphCanvas.js';
 import { Graph3DView } from './components/Graph3DView.js';
 import { GraphLegend } from './components/GraphLegend.js';
@@ -26,6 +26,7 @@ import {
   withExplorerWidth,
   withGraphWidth,
 } from './layout.js';
+import { type EntryKind, folderOf, newEntryPath } from './new-entry.js';
 import type { NoteSource } from './note-source.js';
 import { INITIAL_SESSION, isDirty, type Navigation, noteSession } from './note-session.js';
 import { emptyGraph3DMemory, type Graph3DMemory, type View, webglAvailable } from './graph-3d.js';
@@ -172,7 +173,69 @@ export function App({
     setSelectedEdge(null);
     setGraphNodeId(null);
   }, []);
-  const openFromList = (id: string) => (clickOpensNote(mode) ? open(id) : selectInGraph(id));
+  const [folders, setFolders] = useState<readonly string[]>([]);
+  const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
+  const [pendingEntry, setPendingEntry] = useState<PendingEntry | null>(null);
+  const canCreate = source.createNote !== undefined && source.createFolder !== undefined;
+  useEffect(() => {
+    source.listFolders?.().then(setFolders, () => setFolders([]));
+  }, [source]);
+  const openFromList = (id: string) => {
+    setSelectedFolder(null);
+    return clickOpensNote(mode) ? open(id) : selectInGraph(id);
+  };
+  const startEntry = (kind: EntryKind) => {
+    const folder = selectedFolder ?? (selectedId === null ? '' : folderOf(selectedId));
+    setPendingEntry({ kind, folder, error: null, busy: false });
+  };
+  const failEntry = (message: string) =>
+    setPendingEntry((current) =>
+      current === null ? null : { ...current, error: message, busy: false },
+    );
+  const createEntry = (name: string) => {
+    if (pendingEntry === null || pendingEntry.busy) {
+      return;
+    }
+    const { kind, folder } = pendingEntry;
+    const checked = newEntryPath(kind, folder, name);
+    if (!checked.ok) {
+      failEntry(checked.message);
+      return;
+    }
+    setPendingEntry({ ...pendingEntry, error: null, busy: true });
+    if (kind === 'note' && source.createNote !== undefined) {
+      source.createNote(folder, name).then(
+        (result) => {
+          if (!result.ok) {
+            failEntry(result.message);
+            return;
+          }
+          setPendingEntry(null);
+          setSnapshot(result.snapshot);
+          setFolders(result.folders);
+          setSelectedFolder(null);
+          setLayout((current) =>
+            current.graphMode === 'graph' ? { ...current, graphMode: 'split' } : current,
+          );
+          dispatch({ type: 'created', note: result.note });
+        },
+        (error: unknown) => failEntry(String(error)),
+      );
+    } else if (kind === 'folder' && source.createFolder !== undefined) {
+      source.createFolder(folder, name).then(
+        (result) => {
+          if (!result.ok) {
+            failEntry(result.message);
+            return;
+          }
+          setPendingEntry(null);
+          setFolders(result.folders);
+          setSelectedFolder(result.path);
+        },
+        (error: unknown) => failEntry(String(error)),
+      );
+    }
+  };
 
   useEffect(() => {
     if (selectedId !== null) {
@@ -329,12 +392,42 @@ export function App({
               tab={layout.sidebarTab}
               onCollapse={() => setLayout((current) => ({ ...current, explorerOpen: false }))}
               onTab={(sidebarTab) => setLayout((current) => ({ ...current, sidebarTab }))}
+              fileActions={
+                canCreate && (
+                  <>
+                    <button
+                      type="button"
+                      className="icon-button quiet"
+                      aria-label="New note"
+                      title="New note"
+                      onClick={() => startEntry('note')}
+                    >
+                      <Icon icon={faFileCirclePlus} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button quiet"
+                      aria-label="New folder"
+                      title="New folder"
+                      onClick={() => startEntry('folder')}
+                    >
+                      <Icon icon={faFolderPlus} />
+                    </button>
+                  </>
+                )
+              }
               files={
                 <FileExplorer
                   notes={snapshot.notes}
+                  folders={folders}
                   activeId={mode === 'graph' ? graphNodeId : selectedId}
                   dirty={dirty}
                   onOpen={openFromList}
+                  selectedFolder={selectedFolder}
+                  onSelectFolder={setSelectedFolder}
+                  pending={pendingEntry}
+                  onCreate={createEntry}
+                  onCancelCreate={() => setPendingEntry(null)}
                 />
               }
               tags={

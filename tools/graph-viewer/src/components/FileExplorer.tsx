@@ -6,20 +6,102 @@ import {
   faFolder,
   faFolderOpen,
 } from '@fortawesome/free-solid-svg-icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import type { EntryKind } from '../new-entry.js';
 import { ancestorFolders, buildTree, visibleRows } from '../notes-tree.js';
 import type { SnapshotNote } from '../snapshot.js';
 import { Icon } from './Icon.js';
 
+export interface PendingEntry {
+  kind: EntryKind;
+  folder: string;
+  error: string | null;
+  busy: boolean;
+}
+
 interface FileExplorerProps {
   notes: readonly SnapshotNote[];
+  folders?: readonly string[];
   activeId: string | null;
   dirty: boolean;
   onOpen: (id: string) => void;
+  selectedFolder?: string | null;
+  onSelectFolder?: (path: string) => void;
+  pending?: PendingEntry | null;
+  onCreate?: (name: string) => void;
+  onCancelCreate?: () => void;
 }
 
-export function FileExplorer({ notes, activeId, dirty, onOpen }: FileExplorerProps) {
-  const tree = useMemo(() => buildTree(notes), [notes]);
+function indentOf(depth: number) {
+  return { paddingLeft: `calc(${depth} * var(--indent) + var(--space-2))` };
+}
+
+function EntryInput({
+  entry,
+  depth,
+  onCreate,
+  onCancel,
+}: {
+  entry: PendingEntry;
+  depth: number;
+  onCreate: (name: string) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState('');
+  const label = entry.kind === 'note' ? 'New note name' : 'New folder name';
+  return (
+    <li role="none" className="tree-entry">
+      <div className="tree-row editing" style={indentOf(depth)}>
+        <span className="tree-chevron" />
+        <Icon icon={entry.kind === 'note' ? faFileLines : faFolder} />
+        <input
+          className="tree-input"
+          aria-label={label}
+          aria-invalid={entry.error !== null}
+          placeholder={entry.kind === 'note' ? 'Untitled' : 'Folder'}
+          value={name}
+          disabled={entry.busy}
+          autoFocus
+          spellCheck={false}
+          onChange={(event) => setName(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              onCreate(name);
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              onCancel();
+            }
+          }}
+          onBlur={() => {
+            if (!entry.busy && entry.error === null) {
+              onCancel();
+            }
+          }}
+        />
+      </div>
+      {entry.error !== null && (
+        <p className="tree-error" role="alert" style={indentOf(depth)}>
+          {entry.error}
+        </p>
+      )}
+    </li>
+  );
+}
+
+export function FileExplorer({
+  notes,
+  folders = [],
+  activeId,
+  dirty,
+  onOpen,
+  selectedFolder = null,
+  onSelectFolder,
+  pending = null,
+  onCreate,
+  onCancelCreate,
+}: FileExplorerProps) {
+  const tree = useMemo(() => buildTree(notes, folders), [notes, folders]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const active = useRef<HTMLButtonElement>(null);
 
@@ -35,6 +117,19 @@ export function FileExplorer({ notes, activeId, dirty, onOpen }: FileExplorerPro
     );
   }, [activeId]);
 
+  const pendingFolder = pending?.folder ?? null;
+  useEffect(() => {
+    if (pendingFolder === null || pendingFolder === '') {
+      return;
+    }
+    const opened = [...ancestorFolders(`${pendingFolder}/x`)];
+    setCollapsed((current) =>
+      opened.some((path) => current.has(path))
+        ? new Set([...current].filter((path) => !opened.includes(path)))
+        : current,
+    );
+  }, [pendingFolder]);
+
   useEffect(() => {
     active.current?.scrollIntoView?.({ block: 'nearest' });
   }, [activeId, collapsed]);
@@ -48,32 +143,54 @@ export function FileExplorer({ notes, activeId, dirty, onOpen }: FileExplorerPro
       return next;
     });
 
+  const entryRow = (depth: number): ReactNode =>
+    pending !== null && onCreate !== undefined && onCancelCreate !== undefined ? (
+      <EntryInput
+        key={`entry:${pending.kind}:${pending.folder}`}
+        entry={pending}
+        depth={depth}
+        onCreate={onCreate}
+        onCancel={onCancelCreate}
+      />
+    ) : null;
+
+  const rows = visibleRows(tree, collapsed);
   return (
     <div className="files" aria-label="Notes">
-      {notes.length === 0 ? (
+      {rows.length === 0 && pending === null ? (
         <p className="muted panel-empty">No Markdown notes.</p>
       ) : (
         <ul className="tree" role="tree">
-          {visibleRows(tree, collapsed).map(({ node, depth }) => {
-            const indent = { paddingLeft: `calc(${depth} * var(--indent) + var(--space-2))` };
+          {pending?.folder === '' && entryRow(0)}
+          {rows.map(({ node, depth }) => {
             if (node.kind === 'folder') {
               const open = !collapsed.has(node.path);
+              const selected = node.path === selectedFolder;
               return (
                 <li key={`folder:${node.path}`} role="none">
                   <button
                     type="button"
-                    className="tree-row"
-                    style={indent}
+                    className={selected ? 'tree-row selected' : 'tree-row'}
+                    style={indentOf(depth)}
                     role="treeitem"
                     aria-level={depth + 1}
                     aria-expanded={open}
+                    aria-selected={selected ? true : undefined}
                     title={node.path}
-                    onClick={() => toggle(node.path)}
+                    onClick={() => {
+                      toggle(node.path);
+                      onSelectFolder?.(node.path);
+                    }}
                   >
                     <Icon icon={open ? faChevronDown : faChevronRight} className="tree-chevron" />
                     <Icon icon={open ? faFolderOpen : faFolder} />
                     <span className="tree-label">{node.name}</span>
                   </button>
+                  {pending?.folder === node.path && open && (
+                    <ul className="tree" role="group">
+                      {entryRow(depth + 1)}
+                    </ul>
+                  )}
                 </li>
               );
             }
@@ -84,7 +201,7 @@ export function FileExplorer({ notes, activeId, dirty, onOpen }: FileExplorerPro
                   type="button"
                   ref={isActive ? active : undefined}
                   className={isActive ? 'tree-row active' : 'tree-row'}
-                  style={indent}
+                  style={indentOf(depth)}
                   role="treeitem"
                   aria-level={depth + 1}
                   aria-selected={isActive}

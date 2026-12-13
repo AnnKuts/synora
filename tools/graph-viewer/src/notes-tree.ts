@@ -38,13 +38,15 @@ function sortTree(nodes: TreeNode[]): TreeNode[] {
   return nodes.sort(byName);
 }
 
-export function buildTree(notes: readonly { id: string }[]): TreeNode[] {
+export function buildTree(
+  notes: readonly { id: string }[],
+  emptyFolders: readonly string[] = [],
+): TreeNode[] {
   const root: TreeNode[] = [];
   const folders = new Map<string, TreeFolder>();
-  for (const { id } of notes) {
-    const segments = id.split('/');
+  const folderChildren = (segments: readonly string[]): TreeNode[] => {
     let children = root;
-    for (let index = 0; index < segments.length - 1; index += 1) {
+    for (let index = 0; index < segments.length; index += 1) {
       const path = segments.slice(0, index + 1).join('/');
       let folder = folders.get(path);
       if (folder === undefined) {
@@ -54,6 +56,14 @@ export function buildTree(notes: readonly { id: string }[]): TreeNode[] {
       }
       children = folder.children;
     }
+    return children;
+  };
+  for (const path of emptyFolders) {
+    folderChildren(path.split('/'));
+  }
+  for (const { id } of notes) {
+    const segments = id.split('/');
+    const children = folderChildren(segments.slice(0, -1));
     children.push({
       kind: 'file',
       name: (segments.at(-1) ?? id).replace(MARKDOWN_EXTENSION, ''),

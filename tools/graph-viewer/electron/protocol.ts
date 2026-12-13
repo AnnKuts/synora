@@ -113,3 +113,34 @@ export function noteRequestHandlers(
     },
   };
 }
+
+export function entryRequestHandlers(
+  service: Pick<NoteService, 'folders' | 'createNote' | 'createFolder'>,
+  developmentUrl: string | undefined,
+) {
+  return {
+    folders: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'Folders');
+      if (args.length !== 0) {
+        throw new Error('The folder request takes no arguments');
+      }
+      return service.folders();
+    },
+    createNote: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'New note');
+      if (!strings(args, 2)) {
+        throw new Error('The new note request takes a folder and a name');
+      }
+      const [folder, name] = args as [string, string];
+      return service.createNote(folder, name);
+    },
+    createFolder: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'New folder');
+      if (!strings(args, 2)) {
+        throw new Error('The new folder request takes a parent folder and a name');
+      }
+      const [parent, name] = args as [string, string];
+      return service.createFolder(parent, name);
+    },
+  };
+}

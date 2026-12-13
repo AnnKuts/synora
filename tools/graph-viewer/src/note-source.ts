@@ -24,9 +24,17 @@ export type NoteReadResult = { ok: true; note: NoteContent } | NoteFailure;
 
 export type NoteSaveResult = { ok: true; note: NoteContent; snapshot: GraphSnapshot } | NoteFailure;
 
+export type NoteCreateResult =
+  { ok: true; note: NoteContent; snapshot: GraphSnapshot; folders: string[] } | NoteFailure;
+
+export type FolderCreateResult = { ok: true; path: string; folders: string[] } | NoteFailure;
+
 export interface NoteSource {
   readNote(id: string): Promise<NoteReadResult>;
   saveNote?: (id: string, text: string, baseline: string) => Promise<NoteSaveResult>;
+  listFolders?: () => Promise<string[]>;
+  createNote?: (folder: string, name: string) => Promise<NoteCreateResult>;
+  createFolder?: (parent: string, name: string) => Promise<FolderCreateResult>;
 }
 
 export function editableText(note: NoteContent): string {

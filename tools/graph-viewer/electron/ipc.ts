@@ -5,3 +5,6 @@ export const READ_NOTE_CHANNEL = 'synora:read-note';
 export const SAVE_NOTE_CHANNEL = 'synora:save-note';
 export const OPEN_VAULT_CHANNEL = 'synora:open-vault';
 export const CREATE_VAULT_CHANNEL = 'synora:create-vault';
+export const LIST_FOLDERS_CHANNEL = 'synora:list-folders';
+export const CREATE_NOTE_CHANNEL = 'synora:create-note';
+export const CREATE_FOLDER_CHANNEL = 'synora:create-folder';

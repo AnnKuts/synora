@@ -385,6 +385,43 @@ button {
   color: var(--accent);
 }
 
+.tree-row.selected {
+  background: var(--hover);
+}
+
+.tree .tree {
+  padding: 0;
+}
+
+.tree-row.editing:hover {
+  background: none;
+}
+
+.tree-input {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.tree-input[aria-invalid='true'] {
+  border-color: var(--danger-border);
+}
+
+.tree-error {
+  margin: 0;
+  padding-right: var(--space-2);
+  padding-bottom: var(--space-1);
+  color: var(--danger);
+  font-size: var(--text-xs);
+}
+
 .tree-row .tree-chevron {
   width: 9px;
   height: 9px;

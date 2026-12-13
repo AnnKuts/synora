@@ -15,15 +15,25 @@ interface SidebarProps {
   files: ReactNode;
   tags: ReactNode;
   onCollapse: () => void;
+  fileActions?: ReactNode;
 }
 
-export function Sidebar({ vaultName, tab, onTab, files, tags, onCollapse }: SidebarProps) {
+export function Sidebar({
+  vaultName,
+  tab,
+  onTab,
+  files,
+  tags,
+  onCollapse,
+  fileActions,
+}: SidebarProps) {
   return (
     <nav className="explorer" aria-label="Sidebar">
       <div className="sidebar-header">
         <h2 className="panel-title" title={vaultName}>
           {vaultName}
         </h2>
+        {tab === 'files' && fileActions}
         <button
           type="button"
           className="icon-button quiet"
