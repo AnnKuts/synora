@@ -7,7 +7,7 @@ interface ListMarker {
   ordered: boolean;
   symbol: string;
   length: number;
-  markerOffset: number;
+  markerColumn: number;
   padding: number;
 }
 
@@ -59,7 +59,7 @@ interface FencedCodeBuilder extends BuilderBase {
   kind: 'fencedCode';
   fenceChar: string;
   fenceLength: number;
-  fenceOffset: number;
+  fenceColumn: number;
   lines: string[];
 }
 
@@ -262,8 +262,8 @@ export class BlockParser {
           cursor.advanceNextNonspace();
           return Continuation.Matched;
         }
-        if (cursor.indent >= block.marker.markerOffset + block.marker.padding) {
-          cursor.advanceOffset(block.marker.markerOffset + block.marker.padding, true);
+        if (cursor.indent >= block.marker.markerColumn + block.marker.padding) {
+          cursor.advanceColumns(block.marker.markerColumn + block.marker.padding);
           return Continuation.Matched;
         }
         return Continuation.NotMatched;
@@ -280,7 +280,7 @@ export class BlockParser {
           : Continuation.Matched;
       case 'indentedCode':
         if (cursor.indented) {
-          cursor.advanceOffset(CODE_INDENT, true);
+          cursor.advanceColumns(CODE_INDENT);
         } else if (cursor.blank) {
           cursor.advanceNextNonspace();
         } else {
@@ -293,7 +293,7 @@ export class BlockParser {
   private continueFencedCode(block: FencedCodeBuilder): Continuation {
     const cursor = this.cursor;
     const closing =
-      cursor.indent <= 3 && cursor.charAt(cursor.nextNonspace) === block.fenceChar
+      cursor.indent < CODE_INDENT && cursor.charAt(cursor.nextNonspace) === block.fenceChar
         ? CLOSING_FENCE.exec(cursor.restFromNextNonspace())
         : null;
     if (closing !== null && closing[0].length >= block.fenceLength) {
@@ -302,11 +302,11 @@ export class BlockParser {
       return Continuation.LineConsumed;
     }
     for (
-      let skip = block.fenceOffset;
+      let skip = block.fenceColumn;
       skip > 0 && isSpaceOrTab(cursor.charAt(cursor.offset));
       skip--
     ) {
-      cursor.advanceOffset(1, true);
+      cursor.advanceColumns(1);
     }
     return Continuation.Matched;
   }
@@ -356,9 +356,9 @@ export class BlockParser {
       return false;
     }
     cursor.advanceNextNonspace();
-    cursor.advanceOffset(1, false);
+    cursor.advanceCharacters(1);
     if (isSpaceOrTab(cursor.charAt(cursor.offset))) {
-      cursor.advanceOffset(1, true);
+      cursor.advanceColumns(1);
     }
     return true;
   }
@@ -392,7 +392,7 @@ export class BlockParser {
       start: container.start,
       end: trimEnd(this.source, cursor.nextNonspace, cursor.lineEnd),
     });
-    cursor.advanceOffset(cursor.lineEnd - cursor.offset, false);
+    cursor.advanceCharacters(cursor.lineEnd - cursor.offset);
     return BlockStart.Leaf;
   }
 
@@ -411,7 +411,7 @@ export class BlockParser {
       start: cursor.nextNonspace,
       end: trimEnd(this.source, cursor.nextNonspace, cursor.lineEnd),
     });
-    cursor.advanceOffset(cursor.lineEnd - cursor.offset, false);
+    cursor.advanceCharacters(cursor.lineEnd - cursor.offset);
     return BlockStart.Leaf;
   }
 
@@ -455,7 +455,7 @@ export class BlockParser {
       start: headingStart,
       end: trimEnd(this.source, headingStart, cursor.lineEnd),
     });
-    cursor.advanceOffset(cursor.lineEnd - cursor.offset, false);
+    cursor.advanceCharacters(cursor.lineEnd - cursor.offset);
     return BlockStart.Leaf;
   }
 
@@ -479,13 +479,13 @@ export class BlockParser {
       kind: 'fencedCode',
       fenceChar: fence[0][0] as string,
       fenceLength: fence[0].length,
-      fenceOffset: cursor.indent,
+      fenceColumn: cursor.indent,
       lines: [],
       start: cursor.nextNonspace,
       end: cursor.lineEnd,
     });
     cursor.advanceNextNonspace();
-    cursor.advanceOffset(fence[0].length, false);
+    cursor.advanceCharacters(fence[0].length);
     return BlockStart.Leaf;
   }
 
@@ -522,7 +522,7 @@ export class BlockParser {
       return BlockStart.None;
     }
     const start = cursor.offset;
-    cursor.advanceOffset(CODE_INDENT, true);
+    cursor.advanceColumns(CODE_INDENT);
     this.closeUnmatchedBlocks();
     this.addChild<IndentedCodeBuilder>({ kind: 'indentedCode', lines: [], start, end: start });
     return BlockStart.Leaf;
@@ -580,24 +580,27 @@ export class BlockParser {
     if (container.kind === 'paragraph' && !/[^ \t]/.test(rest.slice(markerText.length))) {
       return null;
     }
-    const markerOffset = cursor.indent;
+    const markerColumn = cursor.indent;
     cursor.advanceNextNonspace();
-    cursor.advanceOffset(markerText.length, true);
+    cursor.advanceColumns(markerText.length);
     const spacesStartColumn = cursor.column;
     const spacesStartOffset = cursor.offset;
     do {
-      cursor.advanceOffset(1, true);
-    } while (cursor.column - spacesStartColumn < 5 && isSpaceOrTab(cursor.charAt(cursor.offset)));
+      cursor.advanceColumns(1);
+    } while (
+      cursor.column - spacesStartColumn <= CODE_INDENT &&
+      isSpaceOrTab(cursor.charAt(cursor.offset))
+    );
     const blankItem = cursor.charAt(cursor.offset) === '';
     const spacesAfterMarker = cursor.column - spacesStartColumn;
     let padding: number;
-    if (spacesAfterMarker >= 5 || spacesAfterMarker < 1 || blankItem) {
+    if (spacesAfterMarker > CODE_INDENT || spacesAfterMarker < 1 || blankItem) {
       padding = markerText.length + 1;
       cursor.column = spacesStartColumn;
       cursor.offset = spacesStartOffset;
       cursor.partiallyConsumedTab = false;
       if (isSpaceOrTab(cursor.charAt(cursor.offset))) {
-        cursor.advanceOffset(1, true);
+        cursor.advanceColumns(1);
       }
     } else {
       padding = markerText.length + spacesAfterMarker;
@@ -606,7 +609,7 @@ export class BlockParser {
       ordered: ordered !== null,
       symbol: ordered === null ? markerText : (ordered[2] as string),
       length: markerText.length,
-      markerOffset,
+      markerColumn,
       padding,
     };
   }
