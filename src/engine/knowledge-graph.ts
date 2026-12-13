@@ -7,10 +7,9 @@ import type { KnowledgeNote } from '../knowledge/types.js';
 import { type LinkResolution, LinkResolver } from '../resolver/link-resolver.js';
 import type { NoteId } from '../types/index.js';
 
-export type LinkId = string;
-
-export function linkId(source: NoteId, index: number): LinkId {
-  return JSON.stringify([source, index]);
+interface LinkEntry {
+  resolution: LinkResolution;
+  readonly targetKey: string;
 }
 
 function addTo<K, V>(index: Map<K, Set<V>>, key: K, value: V): void {
@@ -35,9 +34,8 @@ export class KnowledgeGraph {
   readonly analysis: GraphAnalysis;
   readonly tags = new TagIndex();
   private readonly resolver: LinkResolver;
-  private readonly resolutions = new Map<LinkId, LinkResolution>();
-  private readonly linksBySource = new Map<NoteId, LinkId[]>();
-  private readonly linksByTarget = new Map<string, Set<LinkId>>();
+  private readonly linksBySource = new Map<NoteId, LinkEntry[]>();
+  private readonly linksByTarget = new Map<string, Set<LinkEntry>>();
 
   constructor(notes: readonly KnowledgeNote[]) {
     this.resolver = new LinkResolver(notes);
@@ -54,9 +52,7 @@ export class KnowledgeGraph {
         links = [];
         this.linksBySource.set(source, links);
       }
-      const link = linkId(source, links.length);
-      links.push(link);
-      this.record(link, resolution);
+      links.push(this.record(resolution));
     }
   }
 
@@ -71,7 +67,7 @@ export class KnowledgeGraph {
     return this.graph
       .getNoteIds()
       .sort(compareNoteIds)
-      .flatMap((id) => (this.linksBySource.get(id) ?? []).map((link) => this.requireLink(link)));
+      .flatMap((id) => (this.linksBySource.get(id) ?? []).map((entry) => entry.resolution));
   }
 
   apply(changed: readonly KnowledgeNote[], deleted: readonly NoteId[]): void {
@@ -105,16 +101,16 @@ export class KnowledgeGraph {
     for (const note of ordered) {
       this.addLinksOf(note);
     }
-    const dependents = new Set<LinkId>();
+    const dependents = new Set<LinkEntry>();
     for (const key of changedNames) {
-      for (const link of this.linksByTarget.get(key) ?? []) {
-        if (!changedSources.has(this.requireLink(link).occurrence.source)) {
-          dependents.add(link);
+      for (const entry of this.linksByTarget.get(key) ?? []) {
+        if (!changedSources.has(entry.resolution.occurrence.source)) {
+          dependents.add(entry);
         }
       }
     }
-    for (const link of dependents) {
-      this.reresolve(link);
+    for (const entry of dependents) {
+      this.reresolve(entry);
     }
   }
 
@@ -143,32 +139,29 @@ export class KnowledgeGraph {
   }
 
   private addLinksOf(note: KnowledgeNote): void {
-    const links = note.wikiLinks.map((occurrence, index) => {
-      const link = linkId(note.relativePath, index);
+    const links = note.wikiLinks.map((occurrence) => {
       const resolution = this.resolver.resolve(occurrence);
-      this.record(link, resolution);
       if (resolution.link.status === 'resolved') {
         this.graph.addEdge(resolution.link.source, resolution.link.target);
       }
-      return link;
+      return this.record(resolution);
     });
     this.linksBySource.set(note.relativePath, links);
   }
 
   private removeLinksOf(source: NoteId): void {
-    for (const link of this.linksBySource.get(source) ?? []) {
-      const resolution = this.requireLink(link);
-      if (resolution.link.status === 'resolved') {
-        this.graph.removeEdge(resolution.link.source, resolution.link.target);
+    for (const entry of this.linksBySource.get(source) ?? []) {
+      const { link } = entry.resolution;
+      if (link.status === 'resolved') {
+        this.graph.removeEdge(link.source, link.target);
       }
-      removeFrom(this.linksByTarget, this.resolver.targetKey(resolution.occurrence), link);
-      this.resolutions.delete(link);
+      removeFrom(this.linksByTarget, entry.targetKey, entry);
     }
     this.linksBySource.delete(source);
   }
 
-  private reresolve(link: LinkId): void {
-    const previous = this.requireLink(link);
+  private reresolve(entry: LinkEntry): void {
+    const previous = entry.resolution;
     const resolution = this.resolver.resolve(previous.occurrence);
     if (previous.link.status === 'resolved') {
       this.graph.removeEdge(previous.link.source, previous.link.target);
@@ -176,20 +169,13 @@ export class KnowledgeGraph {
     if (resolution.link.status === 'resolved') {
       this.graph.addEdge(resolution.link.source, resolution.link.target);
     }
-    this.resolutions.set(link, resolution);
+    entry.resolution = resolution;
   }
 
-  private record(link: LinkId, resolution: LinkResolution): void {
-    this.resolutions.set(link, resolution);
-    addTo(this.linksByTarget, this.resolver.targetKey(resolution.occurrence), link);
-  }
-
-  private requireLink(link: LinkId): LinkResolution {
-    const resolution = this.resolutions.get(link);
-    if (resolution === undefined) {
-      throw new Error(`Unknown link ${link}`);
-    }
-    return resolution;
+  private record(resolution: LinkResolution): LinkEntry {
+    const entry = { resolution, targetKey: this.resolver.targetKey(resolution.occurrence) };
+    addTo(this.linksByTarget, entry.targetKey, entry);
+    return entry;
   }
 
   private requireNote(id: NoteId): KnowledgeNote {
