@@ -1,3 +1,5 @@
+// Column and tab handling adapted from commonmark.js (blocks.js), Copyright (c) 2014 John MacFarlane,
+// BSD-2-Clause (see THIRD_PARTY_NOTICES.md).
 export const CODE_INDENT = 4;
 const TAB_STOP = 4;
 

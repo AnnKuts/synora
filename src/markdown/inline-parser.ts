@@ -1,3 +1,5 @@
+// Links use the bracket stack of the CommonMark 0.31.2 appendix "An algorithm for parsing nested emphasis
+// and links", https://spec.commonmark.org/0.31.2/#phase-2-inline-structure
 import type { InlineNode, SourceSpan, TextNode } from './ast.js';
 import { HTML_INLINE } from './html.js';
 

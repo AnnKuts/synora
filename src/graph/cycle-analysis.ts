@@ -1,3 +1,6 @@
+// Strongly connected components: R. Tarjan, "Depth-first search and linear graph algorithms", SIAM J.
+// Comput. 1(2), 1972. Elementary circuits: D. B. Johnson, "Finding all the elementary circuits of a
+// directed graph", SIAM J. Comput. 4(1), 1975. Both made iterative with explicit stacks.
 import { compareNoteIds } from '../notes/note-id.js';
 import type { NoteId } from '../types/index.js';
 

@@ -313,6 +313,7 @@ docs/          дизайн-документація
 ## Документація
 
 - [Документація проєкту](docs/README.md)
+- [Атрибуція та ліцензії сторонніх компонентів](THIRD_PARTY_NOTICES.md)
 - [Дорожня карта дизайн-документації](docs/design/README.md)
 - [Вимоги](docs/design/requirements.md) · [Специфікація синтаксису](docs/design/syntax.md) · [Архітектура](docs/design/architecture.md) · [Стратегія тестування](docs/design/test-strategy.md)
 - Оригінальний дизайн-документ v.0.2.2: [DOCX](docs/design/original/Synora%20_%20Design%20v.0.2.2.docx) (не змінюється); переглянута версія 0.4 з тими самими змінами, що й у Markdown: [DOCX](docs/design/revised/Synora%20_%20Design%20v.0.4%20%28revised%202026-12-08%29.docx)

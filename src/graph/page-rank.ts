@@ -1,3 +1,5 @@
+// PageRank by power iteration with uniform redistribution of dangling rank: S. Brin, L. Page, "The
+// anatomy of a large-scale hypertextual web search engine", 1998.
 import type { NoteId } from '../types/index.js';
 import type { Adjacency } from './cycle-analysis.js';
 

@@ -1,3 +1,7 @@
+// Block structure follows the two-phase algorithm of commonmark.js (blocks.js): open containers are
+// matched line by line, then the line's new blocks are started; names such as closeUnmatchedBlocks and
+// lastMatchedContainer are kept from there. commonmark.js, Copyright (c) 2014 John MacFarlane, BSD-2-Clause
+// (see THIRD_PARTY_NOTICES.md). CommonMark 0.31.2, https://spec.commonmark.org/0.31.2/
 import type { BlockNode, DocumentNode, ListItemNode, SourceSpan } from './ast.js';
 import { HTML_BLOCK_END, HTML_BLOCK_START, LAST_CONDITION_WITH_END } from './html.js';
 import { type InlineSegment, parseInlines } from './inline-parser.js';

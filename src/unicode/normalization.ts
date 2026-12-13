@@ -1,3 +1,5 @@
+// Canonical decomposition, canonical ordering and composition as specified in Unicode Standard Annex #15
+// and Chapter 3 (3.11 normalization, 3.12 Hangul syllables), using UCD 18.0.0 data.
 import { compositionKey, loadNormalizationData, type NormalizationData } from './ucd-reader.js';
 
 const S_BASE = 0xac00;
