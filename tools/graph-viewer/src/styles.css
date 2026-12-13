@@ -169,7 +169,8 @@ button {
 }
 
 .welcome .brand {
-  gap: 16px;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 
 .welcome .brand-mark {
