@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { SynoraDesktopApi, VaultAction } from '../src/desktop-api.js';
+import type { ExternalChange } from '../src/note-source.js';
 import {
   CLOSE_VAULT_CHANNEL,
   CONFIRM_UNSAVED_CHANNEL,
@@ -14,6 +15,7 @@ import {
   RENAME_NOTE_CHANNEL,
   REVEAL_CHANNEL,
   DELETE_ENTRY_CHANNEL,
+  GRAPH_CHANGED_CHANNEL,
   SAVE_NOTE_CHANNEL,
 } from './ipc.js';
 
@@ -36,6 +38,13 @@ const api: SynoraDesktopApi = {
     ipcRenderer.on(MENU_ACTION_CHANNEL, forward);
     return () => {
       ipcRenderer.removeListener(MENU_ACTION_CHANNEL, forward);
+    };
+  },
+  onGraphChanged: (listener) => {
+    const forward = (_event: IpcRendererEvent, change: ExternalChange) => listener(change);
+    ipcRenderer.on(GRAPH_CHANGED_CHANNEL, forward);
+    return () => {
+      ipcRenderer.removeListener(GRAPH_CHANGED_CHANNEL, forward);
     };
   },
   listFolders: () => ipcRenderer.invoke(LIST_FOLDERS_CHANNEL),

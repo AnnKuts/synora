@@ -13,3 +13,4 @@ export const CREATE_FOLDER_CHANNEL = 'synora:create-folder';
 export const RENAME_NOTE_CHANNEL = 'synora:rename-note';
 export const REVEAL_CHANNEL = 'synora:reveal';
 export const DELETE_ENTRY_CHANNEL = 'synora:delete-entry';
+export const GRAPH_CHANGED_CHANNEL = 'synora:graph-changed';

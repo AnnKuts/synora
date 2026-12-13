@@ -7,6 +7,7 @@ import { isSelectedFile } from '../../src/scanner/markdown-scanner.js';
 import { type EntryKind, folderOf, newEntryPath } from './src/new-entry.js';
 import type {
   EntryDeleteResult,
+  ExternalChange,
   FolderCreateResult,
   NoteContent,
   NoteCreateResult,
@@ -17,6 +18,7 @@ import type {
 } from './src/note-source.js';
 import { createSnapshot, type GraphSnapshot } from './src/snapshot.js';
 import { IMAGE_EXTENSION } from './src/vault-image.js';
+import { changesBetween, type Stamps, stampNotes } from './vault-watch.js';
 
 const BYTE_ORDER_MARK = '﻿';
 
@@ -74,10 +76,36 @@ function renameFailure(to: string, error: unknown): string {
 export class NoteService {
   constructor(
     private readonly engine: SynoraEngine,
-    private readonly root: string,
+    readonly root: string,
     private readonly vaultName: string,
     private readonly vaultId: string = root,
   ) {}
+
+  private stamps: Stamps = new Map();
+
+  async restamp(): Promise<void> {
+    this.stamps = await stampNotes(this.root);
+  }
+
+  async syncExternal(): Promise<ExternalChange | null> {
+    const after = await stampNotes(this.root);
+    const changes = changesBetween(this.stamps, after);
+    this.stamps = after;
+    if (changes === null) {
+      return null;
+    }
+    try {
+      await this.engine.update(changes);
+    } catch (error) {
+      return {
+        changes,
+        snapshot: this.snapshot(),
+        folders: await this.folders(),
+        message: reasonOf(error),
+      };
+    }
+    return { changes, snapshot: this.snapshot(), folders: await this.folders(), message: null };
+  }
 
   snapshot(): GraphSnapshot {
     return { ...createSnapshot(this.engine, this.vaultName), vaultId: this.vaultId };
@@ -108,6 +136,7 @@ export class NoteService {
     }
     try {
       await this.engine.update({ added: [], modified: [id], deleted: [] });
+      await this.restamp();
     } catch (error) {
       return {
         ok: false,
@@ -151,6 +180,7 @@ export class NoteService {
     }
     try {
       await this.engine.update({ added: [id], modified: [], deleted: [] });
+      await this.restamp();
     } catch (error) {
       return {
         ok: false,
@@ -189,6 +219,7 @@ export class NoteService {
     }
     try {
       await this.engine.renameNote(id, target.path);
+      await this.restamp();
     } catch (error) {
       return { ok: false, message: renameFailure(target.path, error) };
     }
@@ -233,6 +264,7 @@ export class NoteService {
   async removed(notes: string[]): Promise<EntryDeleteResult> {
     try {
       await this.engine.update({ added: [], modified: [], deleted: notes });
+      await this.restamp();
     } catch (error) {
       return { ok: false, message: `Deleted, but the graph was not updated: ${reasonOf(error)}` };
     }
@@ -328,5 +360,7 @@ export async function openVault(directory: string): Promise<NoteService> {
   const root = resolve(directory);
   const engine = new SynoraEngine();
   await engine.build(root);
-  return new NoteService(engine, root, basename(root), await realpath(root));
+  const service = new NoteService(engine, root, basename(root), await realpath(root));
+  await service.restamp();
+  return service;
 }

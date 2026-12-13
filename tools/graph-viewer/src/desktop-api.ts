@@ -1,5 +1,6 @@
 import type {
   EntryDeleteResult,
+  ExternalChange,
   FolderCreateResult,
   NoteCreateResult,
   NoteReadResult,
@@ -20,6 +21,7 @@ export const VAULT_ACTIONS: readonly VaultAction[] = ['open', 'create', 'close']
 export type UnsavedChoice = 'save' | 'discard' | 'cancel';
 
 export interface VaultControls {
+  onGraphChanged(listener: (change: ExternalChange) => void): () => void;
   openVault(): Promise<VaultOpenResult>;
   createVault(): Promise<VaultOpenResult>;
   closeVault(): Promise<void>;

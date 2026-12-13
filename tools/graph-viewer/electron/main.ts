@@ -16,6 +16,7 @@ import type { UnsavedChoice, VaultAction, VaultOpenResult } from '../src/desktop
 import type { EntryDeleteResult } from '../src/note-source.js';
 import type { GraphSnapshot } from '../src/snapshot.js';
 import { prepareNewVault } from '../vault-directory.js';
+import { watchFolder } from '../vault-watch.js';
 import {
   APP_ICON,
   CLOSE_VAULT_CHANNEL,
@@ -31,6 +32,7 @@ import {
   RENAME_NOTE_CHANNEL,
   REVEAL_CHANNEL,
   DELETE_ENTRY_CHANNEL,
+  GRAPH_CHANGED_CHANNEL,
   SAVE_NOTE_CHANNEL,
 } from './ipc.js';
 import {
@@ -87,6 +89,29 @@ function currentVault(): NoteService {
   return vault;
 }
 
+let stopWatching: () => void = () => undefined;
+let syncing: Promise<void> = Promise.resolve();
+
+function watchVault(window: BrowserWindow): void {
+  stopWatching();
+  const watched = vault;
+  if (watched === null) {
+    stopWatching = () => undefined;
+    return;
+  }
+  stopWatching = watchFolder(watched.root, () => {
+    syncing = syncing.then(async () => {
+      if (vault !== watched) {
+        return;
+      }
+      const change = await watched.syncExternal().catch(() => null);
+      if (change !== null && vault === watched && !window.isDestroyed()) {
+        window.webContents.send(GRAPH_CHANGED_CHANNEL, change);
+      }
+    });
+  });
+}
+
 function windowTitle(): string {
   return vault === null ? 'synora' : `synora — ${vault.snapshot().vaultName}`;
 }
@@ -117,6 +142,7 @@ async function openChosen(
     if (problem === null) {
       const snapshot = await useVault(directory);
       window.setTitle(windowTitle());
+      watchVault(window);
       return { ok: true, snapshot };
     }
     message = problem;
@@ -298,6 +324,7 @@ async function start(): Promise<void> {
     CLOSE_VAULT_CHANNEL,
     vaultRequestHandler(async () => {
       vault = null;
+      watchVault(window);
       window.setTitle(windowTitle());
     }, developmentUrl),
   );
@@ -320,6 +347,8 @@ async function start(): Promise<void> {
     }, developmentUrl),
   );
   Menu.setApplicationMenu(vaultMenu(window));
+  watchVault(window);
+  window.on('closed', () => stopWatching());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.on('will-prevent-unload', (event) => {

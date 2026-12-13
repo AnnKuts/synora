@@ -37,6 +37,13 @@ export type EntryDeleteResult =
   | { ok: false; cancelled: true }
   | NoteFailure;
 
+export interface ExternalChange {
+  changes: { added: string[]; modified: string[]; deleted: string[] };
+  snapshot: GraphSnapshot;
+  folders: string[];
+  message: string | null;
+}
+
 export interface NoteSource {
   readNote(id: string): Promise<NoteReadResult>;
   saveNote?: (id: string, text: string, baseline: string) => Promise<NoteSaveResult>;

@@ -39,7 +39,7 @@ import {
   withGraphWidth,
 } from './layout.js';
 import { type EntryKind, folderOf, newEntryPath } from './new-entry.js';
-import type { NoteSource } from './note-source.js';
+import type { ExternalChange, NoteSource } from './note-source.js';
 import { INITIAL_SESSION, isDirty, type Navigation, noteSession } from './note-session.js';
 import { emptyGraph3DMemory, type Graph3DMemory, type View, webglAvailable } from './graph-3d.js';
 import { browserStorage, load2D, load3D, store2D, store3D } from './layout-store.js';
@@ -504,6 +504,29 @@ export function App({
       vaultControls?.onMenuAction((action) => {
         void latestVaultAction.current(action);
       }),
+    [vaultControls],
+  );
+  const applyExternal = (change: ExternalChange) => {
+    setSnapshot(change.snapshot);
+    setFolders(change.folders);
+    if (change.message !== null) {
+      setTaskNotice(`The graph could not follow a change on disk: ${change.message}`);
+    }
+    if (!dirty) {
+      dispatch({ type: 'removed', ids: change.changes.deleted });
+    }
+    const id = selectedId;
+    if (id !== null && panel.kind === 'viewing' && change.changes.modified.includes(id)) {
+      source.readNote(id).then(
+        (result) => result.ok && dispatch({ type: 'refreshed', note: result.note }),
+        () => undefined,
+      );
+    }
+  };
+  const latestExternal = useRef(applyExternal);
+  latestExternal.current = applyExternal;
+  useEffect(
+    () => vaultControls?.onGraphChanged((change) => latestExternal.current(change)),
     [vaultControls],
   );
   const vaultItems: MenuItem[] = [
