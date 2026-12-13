@@ -73,5 +73,7 @@ describe('note ids: file name, final ".md" and order', () => {
     ]);
     expect(compareNoteIds('a.md', 'a.md')).toBe(0);
     expect(compareNoteIds('a.md', 'a.md/b.md')).toBeLessThan(0);
+    expect(compareNoteIds('a.md/b.md', 'a.md')).toBeGreaterThan(0);
+    expect(compareNoteIds('b.md', 'B.md')).toBe(1);
   });
 });
