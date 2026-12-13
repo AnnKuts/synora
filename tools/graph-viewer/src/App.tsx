@@ -840,10 +840,12 @@ export function App({
                         data={snapshot.tagRelations}
                         shown={drawnTagRelations.length}
                       />
-                      {activeEntry !== undefined && (
-                        <ActiveTagChip tag={activeEntry.tag} onClear={() => setActiveTag(null)} />
-                      )}
                     </div>
+                    {activeEntry !== undefined && (
+                      <div className="graph-control-group" role="group" aria-label="Tag filter">
+                        <ActiveTagChip tag={activeEntry.tag} onClear={() => setActiveTag(null)} />
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
