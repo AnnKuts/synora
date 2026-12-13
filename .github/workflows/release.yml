@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+
+permissions:
+  contents: write
+
+jobs:
+  release-macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Verify tag matches package.json version
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          EXPECTED_TAG="v${VERSION}"
+          if [ "${GITHUB_REF_NAME}" != "${EXPECTED_TAG}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version (${EXPECTED_TAG})" >&2
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+      - run: npm run package:desktop
+      - name: Verify macOS artifacts
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          test -d release/mac-arm64/synora.app
+          lipo release/mac-arm64/synora.app/Contents/MacOS/synora -verify_arch arm64
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' release/mac-arm64/synora.app/Contents/Info.plist)" = "${VERSION}"
+          hdiutil verify "release/synora-${VERSION}-arm64.dmg"
+          test -f "release/synora-${VERSION}-arm64.zip"
+          unzip -t "release/synora-${VERSION}-arm64.zip" >/dev/null
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="${GITHUB_REF_NAME}"
+          DMG="release/synora-${VERSION}-arm64.dmg"
+          ZIP="release/synora-${VERSION}-arm64.zip"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${DMG}" "${ZIP}" --clobber
+          else
+            gh release create "${TAG}" "${DMG}" "${ZIP}" \
+              --title "synora ${TAG}" \
+              --generate-notes
+          fi
