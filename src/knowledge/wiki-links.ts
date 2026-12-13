@@ -77,7 +77,12 @@ class WikiLinkCollector {
           this.visitInlines(block.children);
           break;
         case 'list':
-        case 'listItem':
+          for (const item of [...block.children].reverse()) {
+            for (const child of [...item.children].reverse()) {
+              pending.push(child);
+            }
+          }
+          break;
         case 'blockQuote':
         case 'callout':
           for (const child of [...block.children].reverse()) {

@@ -1,0 +1,366 @@
+import { createHash } from 'node:crypto';
+import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
+import { RenameError, ScanError, SynoraEngine } from '../../src/index.js';
+import { readFrontmatter } from '../../src/knowledge/frontmatter.js';
+import { isSelectedFile } from '../../src/scanner/markdown-scanner.js';
+import { type EntryKind, folderOf, newEntryPath } from './src/new-entry.js';
+import type {
+  EntryDeleteResult,
+  ExternalChange,
+  FolderCreateResult,
+  NoteContent,
+  NoteCreateResult,
+  NoteFailure,
+  NoteReadResult,
+  NoteRenameResult,
+  NoteSaveResult,
+} from './src/note-source.js';
+import { createSnapshot, type GraphSnapshot } from './src/snapshot.js';
+import { IMAGE_EXTENSION } from './src/vault-image.js';
+import { changesBetween, type Stamps, stampNotes } from './vault-watch.js';
+
+const BYTE_ORDER_MARK = '﻿';
+
+interface NoteFile {
+  note: NoteContent;
+  byteOrderMark: string;
+  crlf: boolean;
+}
+
+function hash(bytes: Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function lineEndings(text: string): 'lf' | 'crlf' | 'mixed' {
+  const cr = text.match(/\r/g)?.length ?? 0;
+  if (cr === 0) {
+    return 'lf';
+  }
+  const crlf = text.match(/\r\n/g)?.length ?? 0;
+  const lf = text.match(/\n/g)?.length ?? 0;
+  return crlf === cr && crlf === lf ? 'crlf' : 'mixed';
+}
+
+function reasonOf(error: unknown): string {
+  return error instanceof ScanError ? error.reason : (error as Error).message;
+}
+
+function createFailure(path: string, error: unknown): string {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === 'EEXIST') {
+    return `${path} already exists`;
+  }
+  if (code === 'ENOENT' || code === 'ENOTDIR') {
+    return `The folder of ${path} no longer exists`;
+  }
+  return `Cannot create ${path}: ${reasonOf(error)}`;
+}
+
+function renameFailure(to: string, error: unknown): string {
+  if (!(error instanceof RenameError)) {
+    return `Cannot rename: ${reasonOf(error)}`;
+  }
+  switch (error.reason) {
+    case 'destination-exists':
+      return `${to} already exists`;
+    case 'meaning-changed':
+      return 'Renaming would change where other links lead';
+    case 'stale-note':
+      return 'A note changed on disk; save or reopen it first';
+    default:
+      return error.message;
+  }
+}
+
+export class NoteService {
+  constructor(
+    private readonly engine: SynoraEngine,
+    readonly root: string,
+    private readonly vaultName: string,
+    private readonly vaultId: string = root,
+  ) {}
+
+  private stamps: Stamps = new Map();
+
+  async restamp(): Promise<void> {
+    this.stamps = await stampNotes(this.root);
+  }
+
+  async syncExternal(): Promise<ExternalChange | null> {
+    const after = await stampNotes(this.root);
+    const changes = changesBetween(this.stamps, after);
+    this.stamps = after;
+    if (changes === null) {
+      return null;
+    }
+    try {
+      await this.engine.update(changes);
+    } catch (error) {
+      return {
+        changes,
+        snapshot: this.snapshot(),
+        folders: await this.folders(),
+        message: reasonOf(error),
+      };
+    }
+    return { changes, snapshot: this.snapshot(), folders: await this.folders(), message: null };
+  }
+
+  snapshot(): GraphSnapshot {
+    return { ...createSnapshot(this.engine, this.vaultName), vaultId: this.vaultId };
+  }
+
+  async read(id: string): Promise<NoteReadResult> {
+    const file = await this.load(id);
+    return typeof file === 'string' ? { ok: false, message: file } : { ok: true, note: file.note };
+  }
+
+  async save(id: string, text: string, baseline: string): Promise<NoteSaveResult> {
+    const file = await this.load(id);
+    if (typeof file === 'string') {
+      return { ok: false, message: file };
+    }
+    if (file.note.readOnly !== null) {
+      return { ok: false, message: `${id} is read-only (${file.note.readOnly})` };
+    }
+    if (file.note.baseline !== baseline) {
+      return { ok: false, message: `${id} changed on disk after it was opened; reopen it first` };
+    }
+    const lf = text.replace(/\r\n?/g, '\n');
+    const bytes = Buffer.from(file.byteOrderMark + (file.crlf ? lf.replace(/\n/g, '\r\n') : lf));
+    try {
+      await writeFile(join(this.root, id), bytes);
+    } catch (error) {
+      return { ok: false, message: `Cannot write ${id}: ${reasonOf(error)}` };
+    }
+    try {
+      await this.engine.update({ added: [], modified: [id], deleted: [] });
+      await this.restamp();
+    } catch (error) {
+      return {
+        ok: false,
+        message: `Saved ${id}, but the graph was not updated: ${reasonOf(error)}`,
+        baseline: hash(bytes),
+      };
+    }
+    const saved = await this.read(id);
+    return saved.ok ? { ok: true, note: saved.note, snapshot: this.snapshot() } : saved;
+  }
+
+  async folders(): Promise<string[]> {
+    const found: string[] = [];
+    const pending = [''];
+    for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
+      const entries = await readdir(join(this.root, folder), { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.isDirectory() && !entry.name.startsWith('.')) {
+          const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
+          found.push(path);
+          pending.push(path);
+        }
+      }
+    }
+    return found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  }
+
+  async createNote(folder: string, name: string): Promise<NoteCreateResult> {
+    const target = await this.target('note', folder, name);
+    if (!target.ok) {
+      return target;
+    }
+    const id = target.path;
+    if (this.engine.getNotes().some((note) => note.id === id)) {
+      return { ok: false, message: `${id} already exists` };
+    }
+    try {
+      await writeFile(join(this.root, id), '', { flag: 'wx' });
+    } catch (error) {
+      return { ok: false, message: createFailure(id, error) };
+    }
+    try {
+      await this.engine.update({ added: [id], modified: [], deleted: [] });
+      await this.restamp();
+    } catch (error) {
+      return {
+        ok: false,
+        message: `Created ${id}, but the graph was not updated: ${reasonOf(error)}`,
+      };
+    }
+    const created = await this.read(id);
+    return created.ok
+      ? { ok: true, note: created.note, snapshot: this.snapshot(), folders: await this.folders() }
+      : created;
+  }
+
+  async createFolder(parent: string, name: string): Promise<FolderCreateResult> {
+    const target = await this.target('folder', parent, name);
+    if (!target.ok) {
+      return target;
+    }
+    try {
+      await mkdir(join(this.root, target.path));
+    } catch (error) {
+      return { ok: false, message: createFailure(target.path, error) };
+    }
+    return { ok: true, path: target.path, folders: await this.folders() };
+  }
+
+  async renameNote(id: string, name: string): Promise<NoteRenameResult> {
+    if (!this.engine.getNotes().some((note) => note.id === id)) {
+      return { ok: false, message: `${id} is not a note of this vault` };
+    }
+    const target = newEntryPath('note', folderOf(id), name);
+    if (!target.ok) {
+      return target;
+    }
+    if (target.path === id) {
+      return { ok: false, message: 'The name is unchanged' };
+    }
+    try {
+      await this.engine.renameNote(id, target.path);
+      await this.restamp();
+    } catch (error) {
+      return { ok: false, message: renameFailure(target.path, error) };
+    }
+    const renamed = await this.read(target.path);
+    return renamed.ok
+      ? { ok: true, from: id, note: renamed.note, snapshot: this.snapshot() }
+      : renamed;
+  }
+
+  async imageFile(path: string): Promise<string | null> {
+    const segments = path.split('/');
+    const named = segments.every(
+      (segment) => segment !== '' && segment !== '.' && segment !== '..',
+    );
+    if (!named || !IMAGE_EXTENSION.test(path) || path.includes('\\') || path.includes('\0')) {
+      return null;
+    }
+    return (await isSelectedFile(this.root, path).catch(() => false))
+      ? join(this.root, path)
+      : null;
+  }
+
+  async deletionTarget(
+    path: string,
+  ): Promise<{ ok: true; absolute: string; notes: string[]; folder: boolean } | NoteFailure> {
+    if (path === '') {
+      return { ok: false, message: 'The vault itself cannot be deleted' };
+    }
+    const ids = this.engine.getNotes().map((note) => note.id);
+    if (ids.includes(path)) {
+      return (await isSelectedFile(this.root, path).catch(() => false))
+        ? { ok: true, absolute: join(this.root, path), notes: [path], folder: false }
+        : { ok: false, message: `${path} is no longer a regular file inside the vault` };
+    }
+    if (!(await this.isVaultFolder(path))) {
+      return { ok: false, message: `${path} is not a note or folder of this vault` };
+    }
+    const notes = ids.filter((id) => id.startsWith(`${path}/`));
+    return { ok: true, absolute: join(this.root, path), notes, folder: true };
+  }
+
+  async removed(notes: string[]): Promise<EntryDeleteResult> {
+    try {
+      await this.engine.update({ added: [], modified: [], deleted: notes });
+      await this.restamp();
+    } catch (error) {
+      return { ok: false, message: `Deleted, but the graph was not updated: ${reasonOf(error)}` };
+    }
+    return { ok: true, deleted: notes, snapshot: this.snapshot(), folders: await this.folders() };
+  }
+
+  async revealPath(path: string): Promise<string | null> {
+    if (path === '') {
+      return this.root;
+    }
+    if (this.engine.getNotes().some((note) => note.id === path)) {
+      return (await isSelectedFile(this.root, path).catch(() => false))
+        ? join(this.root, path)
+        : null;
+    }
+    return (await this.isVaultFolder(path)) ? join(this.root, path) : null;
+  }
+
+  private async target(
+    kind: EntryKind,
+    folder: string,
+    name: string,
+  ): Promise<{ ok: true; path: string } | { ok: false; message: string }> {
+    const target = newEntryPath(kind, folder, name);
+    if (!target.ok) {
+      return target;
+    }
+    if (folder !== '' && !(await this.isVaultFolder(folder))) {
+      return { ok: false, message: `${folder} is not a folder inside the vault` };
+    }
+    return target;
+  }
+
+  private async isVaultFolder(folder: string): Promise<boolean> {
+    const segments = folder.split('/');
+    const named = segments.every((segment) => {
+      const checked = newEntryPath('folder', '', segment);
+      return checked.ok && checked.path === segment;
+    });
+    if (!named) {
+      return false;
+    }
+    let path = this.root;
+    for (const segment of segments) {
+      path = join(path, segment);
+      try {
+        if (!(await lstat(path)).isDirectory()) {
+          return false;
+        }
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private async load(id: string): Promise<NoteFile | string> {
+    const info = this.engine.getNotes().find((note) => note.id === id);
+    if (info === undefined) {
+      return `${id} is not a note of this vault`;
+    }
+    let bytes: Buffer;
+    try {
+      if (!(await isSelectedFile(this.root, id))) {
+        return `${id} is no longer a regular file inside the vault`;
+      }
+      bytes = await readFile(join(this.root, id));
+    } catch (error) {
+      return `Cannot read ${id}: ${reasonOf(error)}`;
+    }
+    const text = bytes.toString('utf8');
+    const byteOrderMark = text.startsWith(BYTE_ORDER_MARK) ? BYTE_ORDER_MARK : '';
+    const content = text.slice(byteOrderMark.length);
+    const endings = lineEndings(content);
+    const utf8 = Buffer.from(text, 'utf8').equals(bytes);
+    return {
+      note: {
+        id,
+        title: info.title,
+        path: info.path,
+        content,
+        bodyStart: readFrontmatter(content).bodyStart,
+        readOnly: !utf8 ? 'not-utf8' : endings === 'mixed' ? 'mixed-line-endings' : null,
+        baseline: hash(bytes),
+      },
+      byteOrderMark,
+      crlf: endings === 'crlf',
+    };
+  }
+}
+
+export async function openVault(directory: string): Promise<NoteService> {
+  const root = resolve(directory);
+  const engine = new SynoraEngine();
+  await engine.build(root);
+  const service = new NoteService(engine, root, basename(root), await realpath(root));
+  await service.restamp();
+  return service;
+}

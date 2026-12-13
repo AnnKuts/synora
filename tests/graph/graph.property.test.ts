@@ -110,6 +110,7 @@ describe('GraphModel — model-based property test against a reference multiset 
 
           const edges = reference.edges();
           expect(new Set(graph.getNoteIds())).toEqual(reference.notes);
+          expect([graph.noteCount, graph.edgeCount]).toEqual([reference.notes.size, edges.length]);
           expect(sortedEdgeKeys(graph.getEdges())).toEqual(
             sortedEdgeKeys(edges.map(([from, to]) => ({ from, to }))),
           );

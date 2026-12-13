@@ -33,7 +33,7 @@ function texts(nodes: readonly InlineNode[]): string[] {
 }
 
 function codeValues(source: string): string[] {
-  const collect = (nodes: readonly (BlockNode | InlineNode)[]): string[] =>
+  const collect = (nodes: readonly (BlockNode | ListItemNode | InlineNode)[]): string[] =>
     nodes.flatMap((node) => {
       if (node.type === 'codeBlock' || node.type === 'inlineCode') return [node.value];
       return 'children' in node ? collect(node.children) : [];
@@ -42,7 +42,7 @@ function codeValues(source: string): string[] {
 }
 
 function textValues(source: string): string[] {
-  const collect = (nodes: readonly (BlockNode | InlineNode)[]): string[] =>
+  const collect = (nodes: readonly (BlockNode | ListItemNode | InlineNode)[]): string[] =>
     nodes.flatMap((node) => {
       if (node.type === 'text') return [node.value];
       return 'children' in node ? collect(node.children) : [];
@@ -505,7 +505,7 @@ function paragraph(value: string, start: number): ParagraphNode {
   };
 }
 
-describe('Markdown Parser — block quotes and callouts (extension x1, CommonMark 0.31.2 §5.1)', () => {
+describe('Markdown Parser — block quotes and callouts (EXT-01, CommonMark 0.31.2 §5.1)', () => {
   it('parses a block quote as a container whose lines may omit the space after ">"', () => {
     expect(blocks('> one\n>two\n\nafter')).toEqual([
       {
@@ -589,7 +589,7 @@ describe('Markdown Parser — block quotes and callouts (extension x1, CommonMar
   });
 });
 
-describe('Markdown Parser — thematic breaks and setext headings (extension x1, CommonMark 0.31.2 §4.1, §4.3)', () => {
+describe('Markdown Parser — thematic breaks and setext headings (EXT-01, CommonMark 0.31.2 §4.1, §4.3)', () => {
   it('reads three or more "*", "-" or "_", optionally spaced, as a thematic break that ends a paragraph', () => {
     expect(blocks('Text\n***\n- - -\n _ _ _ \n**')).toEqual([
       paragraph('Text', 0),
@@ -637,7 +637,7 @@ describe('Markdown Parser — thematic breaks and setext headings (extension x1,
     ]);
   });
 
-  it('feedback §14: a thematic break or a setext underline ends a paragraph, so the next indented line is code', () => {
+  it('a thematic break or a setext underline ends a paragraph, so the next indented line is code', () => {
     expect(codeValues('Text\n\n***\n    [[InCode]]')).toEqual(['[[InCode]]\n']);
     expect(codeValues('Title\n---\n    [[InCode]]')).toEqual(['[[InCode]]\n']);
   });
@@ -662,7 +662,7 @@ describe('Markdown Parser — deep block quotes', () => {
   });
 });
 
-describe('Markdown Parser — HTML blocks (extension x2, CommonMark 0.31.2 §4.6)', () => {
+describe('Markdown Parser — HTML blocks (EXT-02, CommonMark 0.31.2 §4.6)', () => {
   it('starts a block for each of the seven start conditions and keeps its lines, indentation included, as the value', () => {
     const cases: Array<[string, string]> = [
       ['<pre class="x">\n  code\n</pre>', 'condition 1'],
@@ -709,7 +709,7 @@ describe('Markdown Parser — HTML blocks (extension x2, CommonMark 0.31.2 §4.6
     expect(blocks('    <div>').map((block) => block.type)).toEqual(['codeBlock']);
   });
 
-  it('does not start a block for a self-closing <pre/> (condition 7 excludes the name; commonmark.js differs, D-033)', () => {
+  it('does not start a block for a self-closing <pre/> (condition 7 excludes the name; commonmark.js differs)', () => {
     expect(inlines('<pre/>')).toEqual([
       { type: 'htmlInline', value: '<pre/>', span: { start: 0, end: 6 } },
     ]);
@@ -734,7 +734,7 @@ describe('Markdown Parser — HTML blocks (extension x2, CommonMark 0.31.2 §4.6
   });
 });
 
-describe('Markdown Parser — raw inline HTML (extension x2, CommonMark 0.31.2 §6.6)', () => {
+describe('Markdown Parser — raw inline HTML (EXT-02, CommonMark 0.31.2 §6.6)', () => {
   it('reads open and closing tags, comments, processing instructions, declarations and CDATA as HTML nodes', () => {
     const source = 'a <b c="d" e=f g /></b> <!-- x --> <?p?> <!X y> <![CDATA[z]]> h';
 

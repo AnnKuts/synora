@@ -1,10 +1,16 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ScanError, SynoraEngine } from '../../../src/index.js';
 import { loadSnapshot, synoraGraph } from '../synora-graph.js';
-import { createSnapshot, type GraphSnapshot, type SnapshotNote } from '../src/snapshot.js';
+import { positionsKey } from '../src/layout-store.js';
+import {
+  createSnapshot,
+  type GraphSnapshot,
+  NO_TAG_RELATIONS,
+  type SnapshotNote,
+} from '../src/snapshot.js';
 
 const VAULT = {
   'A.md': 'To [[B]], [[Graph]] and [[Missing]].',
@@ -58,6 +64,16 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
         outDegree: 1,
         incoming: ['B.md', 'C.md'],
         outgoing: ['B.md'],
+        links: [
+          { text: '[[B]]', source: 'A.md', status: 'resolved', target: 'B.md' },
+          {
+            text: '[[Graph]]',
+            source: 'A.md',
+            status: 'ambiguous',
+            candidates: ['x/Graph.md', 'y/Graph.md'],
+          },
+          { text: '[[Missing]]', source: 'A.md', status: 'unresolved' },
+        ],
       },
       {
         id: 'Alone.md',
@@ -69,6 +85,7 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
         outDegree: 0,
         incoming: [],
         outgoing: [],
+        links: [],
       },
       {
         id: 'B.md',
@@ -80,6 +97,10 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
         outDegree: 2,
         incoming: ['A.md', 'B.md'],
         outgoing: ['A.md', 'B.md'],
+        links: [
+          { text: '[[A]]', source: 'B.md', status: 'resolved', target: 'A.md' },
+          { text: '[[B]]', source: 'B.md', status: 'resolved', target: 'B.md' },
+        ],
       },
       {
         id: 'C.md',
@@ -91,6 +112,7 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
         outDegree: 1,
         incoming: [],
         outgoing: ['A.md'],
+        links: [{ text: '[[A]]', source: 'C.md', status: 'resolved', target: 'A.md' }],
       },
       {
         id: 'x/Graph.md',
@@ -102,6 +124,7 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
         outDegree: 0,
         incoming: [],
         outgoing: [],
+        links: [],
       },
       {
         id: 'y/Graph.md',
@@ -113,6 +136,7 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
         outDegree: 0,
         incoming: [],
         outgoing: [],
+        links: [],
       },
     ]);
   });
@@ -141,10 +165,31 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
     );
   });
 
+  it('identifies a vault by its real absolute path, so vaults with the same folder name keep separate layouts', async () => {
+    const first = await directoryWith({ 'notes/A.md': 'a' });
+    const second = await directoryWith({ 'notes/A.md': 'a' });
+    const [one, two] = await Promise.all([
+      loadSnapshot(join(first, 'notes')),
+      loadSnapshot(join(second, 'notes')),
+    ]);
+
+    expect([one.vaultName, two.vaultName]).toEqual(['notes', 'notes']);
+    expect(one.vaultId).toBe(await realpath(join(first, 'notes')));
+    expect(two.vaultId).toBe(await realpath(join(second, 'notes')));
+    expect(positionsKey('2d', one.vaultId ?? '')).not.toBe(positionsKey('2d', two.vaultId ?? ''));
+    expect(positionsKey('2d', one.vaultId ?? '')).not.toBe(positionsKey('2d', 'notes'));
+  });
+
   it('returns an empty snapshot for an empty directory', async () => {
     const root = await directoryWith({});
 
-    expect(await loadSnapshot(root)).toEqual({ vaultName: basename(root), notes: [], edges: [] });
+    expect(await loadSnapshot(root)).toEqual({
+      vaultName: basename(root),
+      vaultId: await realpath(root),
+      notes: [],
+      edges: [],
+      tagRelations: NO_TAG_RELATIONS,
+    });
   });
 
   it('rejects a missing directory with the engine ScanError', async () => {
@@ -187,8 +232,39 @@ describe('graph viewer snapshot (data preparation with SynoraEngine)', () => {
     expect(resolveId('react')).toBeNull();
     expect(await load('/src/main.tsx')).toBeNull();
     expect(code.startsWith('export default ')).toBe(true);
-    expect(JSON.parse(code.slice('export default '.length).replace(/;$/, ''))).toEqual(
-      await loadSnapshot(root),
-    );
+    const { vaultId, ...published } = await loadSnapshot(root);
+    expect(vaultId).toBe(await realpath(root));
+    expect(JSON.parse(code.slice('export default '.length).replace(/;$/, ''))).toEqual(published);
+    expect(code).not.toContain(root);
+  });
+
+  it('carries the tag relations from the engine, up to the drawing limit, and says when it stopped', async () => {
+    const root = await directoryWith({
+      'A.md': '---\ntags: [x, y]\n---\n',
+      'B.md': '---\ntags: [x]\n---\n',
+      'C.md': '---\ntags: [x, y]\n---\n',
+      'D.md': 'no tags',
+    });
+    const engine = new SynoraEngine();
+    await engine.build(root);
+
+    expect(createSnapshot(engine, 'v').tagRelations).toEqual({
+      relations: [
+        { notes: ['A.md', 'B.md'], sharedTags: ['x'] },
+        { notes: ['A.md', 'C.md'], sharedTags: ['x', 'y'] },
+        { notes: ['B.md', 'C.md'], sharedTags: ['x'] },
+      ],
+      truncated: false,
+      limit: 3000,
+    });
+    expect(createSnapshot(engine, 'v', 2).tagRelations).toEqual({
+      relations: [
+        { notes: ['A.md', 'B.md'], sharedTags: ['x'] },
+        { notes: ['A.md', 'C.md'], sharedTags: ['x', 'y'] },
+      ],
+      truncated: true,
+      limit: 2,
+    });
+    expect(createSnapshot(engine, 'v', 3).tagRelations.truncated).toBe(false);
   });
 });

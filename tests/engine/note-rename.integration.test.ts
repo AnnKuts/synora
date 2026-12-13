@@ -53,7 +53,7 @@ async function expectRejected(
   return error as RenameError;
 }
 
-describe('SynoraEngine.renameNote() — link rewriting (extension x3)', () => {
+describe('SynoraEngine.renameNote() — link rewriting (EXT-03)', () => {
   it('rewrites every occurrence that resolved to the note, keeps headings, labels and all other bytes, and matches a fresh build', async () => {
     const { root, engine } = await built({
       'CS/Graph.md':
@@ -266,7 +266,7 @@ describe('SynoraEngine.renameNote() — rejected renames leave files and graph i
 });
 
 describe('SynoraEngine.renameNote() — a link that cannot address the new path', () => {
-  it('rejects a move to the root when another file has the same name, because no link text resolves to it (D-022)', async () => {
+  it('rejects a move to the root when another file has the same name, because no link text resolves to it', async () => {
     const error = await expectRejected(
       { 'f/A.md': '', 'Old.md': '', 'Index.md': '[[Old]]\n' },
       'Old.md',
@@ -293,6 +293,42 @@ describe('SynoraEngine.renameNote() — permission bits', () => {
       'Link.md': '[[B]]\n',
     });
   });
+
+  it('keeps permission bits that umask would strip: 0666 stays 0666', async () => {
+    const { root, engine } = await built({ 'A.md': 'Shared [[A]]\n', 'Link.md': '[[A]]\n' });
+    await chmod(join(root, 'A.md'), 0o666);
+
+    await engine.renameNote('A.md', 'B.md');
+
+    expect((await stat(join(root, 'B.md'))).mode & 0o7777).toBe(0o666);
+  });
+});
+
+describe('SynoraEngine.renameNote() — filesystem filename limits', () => {
+  it.each([`${'a'.repeat(300)}.md`, `sub/${'a'.repeat(300)}.md`])(
+    'rejects %s with RenameError invalid-path and preserves files and graph',
+    async (tooLong) => {
+      const { root, engine } = await built({ 'A.md': 'Note A\n', 'Link.md': 'See [[A]].\n' });
+      const bytes = await filesOf(root);
+      const entries = (await readdir(root)).sort();
+      const state = stateOf(engine);
+
+      const error: unknown = await engine
+        .renameNote('A.md', tooLong)
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(RenameError);
+      expect([(error as RenameError).reason, (error as RenameError).details]).toEqual([
+        'invalid-path',
+        [tooLong],
+      ]);
+      expect((error as RenameError).cause).toMatchObject({ code: 'ENAMETOOLONG' });
+      expect(await filesOf(root)).toEqual(bytes);
+      expect((await readdir(root)).sort()).toEqual(entries);
+      expect(stateOf(engine)).toEqual(state);
+      await expectRebuildEqual(root, engine);
+    },
+  );
 });
 
 describe('SynoraEngine.renameNote() — a failed write is rolled back', () => {
@@ -345,4 +381,103 @@ describe('SynoraEngine.renameNote() — a failed write is rolled back', () => {
       );
     },
   );
+});
+
+describe('SynoraEngine.renameNote() — what a refusal names, and ambiguity kept as it was (EXT-03)', () => {
+  it('names the path in the details of each refusal', async () => {
+    const exists = await expectRejected(
+      { 'A.md': '', 'B.md': '' },
+      'A.md',
+      'B.md',
+      'destination-exists',
+    );
+    const onDisk = await expectRejected(
+      { 'A.md': '', 'F.md/x.txt': '' },
+      'A.md',
+      'F.md',
+      'destination-exists',
+    );
+    const same = await expectRejected({ 'Old.md': '' }, 'Old.md', 'Old.md', 'same-path');
+    const binary = await expectRejected(
+      { 'Old.md': '', 'Index.md': Buffer.from([0x5b, 0x5b, 0x4f, 0x6c, 0x64, 0x5d, 0x5d, 0xff]) },
+      'Old.md',
+      'New.md',
+      'not-utf8',
+    );
+
+    expect([exists.details, onDisk.details, same.details, binary.details]).toEqual([
+      ['B.md'],
+      ['F.md'],
+      ['Old.md'],
+      ['Index.md'],
+    ]);
+  });
+
+  it('names the ambiguous link whose candidates would change', async () => {
+    const error = await expectRejected(
+      { 'A/Note.md': '', 'B/Note.md': '', 'Index.md': '[[Note]]\n' },
+      'A/Note.md',
+      'A/Other.md',
+      'meaning-changed',
+    );
+
+    expect(error.details).toEqual([
+      'Index.md: [[Note]] ambiguous between A/Note.md, B/Note.md -> resolved to B/Note.md',
+    ]);
+  });
+
+  it('rejects a rename that adds a candidate to a link that stays ambiguous', async () => {
+    const error = await expectRejected(
+      { 'A/Note.md': '', 'B/Note.md': '', 'C/Other.md': '', 'Index.md': '[[Note]]\n' },
+      'C/Other.md',
+      'C/Note.md',
+      'meaning-changed',
+    );
+
+    expect(error.details).toEqual([
+      'Index.md: [[Note]] ambiguous between A/Note.md, B/Note.md -> ambiguous between A/Note.md, B/Note.md, C/Note.md',
+    ]);
+  });
+
+  it('moves one candidate of an ambiguous link and keeps the link ambiguous between the same notes', async () => {
+    const { root, engine } = await built({
+      'A/Note.md': '',
+      'B/Note.md': '',
+      'Index.md': '[[Note]]\n',
+    });
+
+    await engine.renameNote('A/Note.md', 'C/Note.md');
+
+    expect(textOf(await filesOf(root))['Index.md']).toBe('[[Note]]\n');
+    expect(
+      engine
+        .getLinks()
+        .map((link) => [link.status, link.status === 'ambiguous' ? link.candidates : []]),
+    ).toEqual([['ambiguous', ['B/Note.md', 'C/Note.md']]]);
+    await expectRebuildEqual(root, engine);
+  });
+
+  it('says why update and renameNote need a build first', async () => {
+    const engine = new SynoraEngine();
+
+    expect(
+      await engine
+        .update({ added: [], modified: [], deleted: [] })
+        .catch((caught: unknown) => caught),
+    ).toEqual(new UnsupportedOperationError('update', 'build() must succeed before update()'));
+    expect(
+      String(
+        await engine
+          .update({ added: [], modified: [], deleted: [] })
+          .catch((caught: unknown) => caught),
+      ),
+    ).toBe(
+      'UnsupportedOperationError: update is not supported: build() must succeed before update()',
+    );
+    expect(
+      String(await engine.renameNote('A.md', 'B.md').catch((caught: unknown) => caught)),
+    ).toMatch(
+      /^UnsupportedOperationError: renameNote is not supported: build\(\) must succeed before /,
+    );
+  });
 });

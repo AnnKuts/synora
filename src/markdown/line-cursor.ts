@@ -1,3 +1,5 @@
+// Column and tab handling adapted from commonmark.js (blocks.js), Copyright (c) 2014 John MacFarlane,
+// BSD-2-Clause (see THIRD_PARTY_NOTICES.md).
 export const CODE_INDENT = 4;
 const TAB_STOP = 4;
 
@@ -65,33 +67,31 @@ export class LineCursor {
     this.partiallyConsumedTab = false;
   }
 
-  advanceOffset(count: number, countColumns: boolean): void {
+  advanceColumns(count: number): void {
     let remaining = count;
     for (
       let char = this.charAt(this.offset);
       remaining > 0 && char !== '';
       char = this.charAt(this.offset)
     ) {
-      if (char === '\t') {
-        const columnsToTab = TAB_STOP - (this.column % TAB_STOP);
-        if (countColumns) {
-          this.partiallyConsumedTab = columnsToTab > remaining;
-          const advance = Math.min(columnsToTab, remaining);
-          this.column += advance;
-          this.offset += this.partiallyConsumedTab ? 0 : 1;
-          remaining -= advance;
-        } else {
-          this.partiallyConsumedTab = false;
-          this.column += columnsToTab;
-          this.offset += 1;
-          remaining -= 1;
-        }
-      } else {
-        this.partiallyConsumedTab = false;
-        this.offset += 1;
-        this.column += 1;
-        remaining -= 1;
-      }
+      const width = char === '\t' ? TAB_STOP - (this.column % TAB_STOP) : 1;
+      this.partiallyConsumedTab = width > remaining;
+      const advance = Math.min(width, remaining);
+      this.column += advance;
+      this.offset += this.partiallyConsumedTab ? 0 : 1;
+      remaining -= advance;
+    }
+  }
+
+  advanceCharacters(count: number): void {
+    for (
+      let remaining = count, char = this.charAt(this.offset);
+      remaining > 0 && char !== '';
+      remaining--, char = this.charAt(this.offset)
+    ) {
+      this.partiallyConsumedTab = false;
+      this.column += char === '\t' ? TAB_STOP - (this.column % TAB_STOP) : 1;
+      this.offset += 1;
     }
   }
 

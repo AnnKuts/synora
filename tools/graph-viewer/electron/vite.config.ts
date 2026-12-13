@@ -1,9 +1,21 @@
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import { APP_ICON } from './ipc.js';
 
 const electronRoot = dirname(fileURLToPath(import.meta.url));
 const ENTRIES = { main: 'main.ts', preload: 'preload.ts' } as const;
+const ICON_SOURCE = join(electronRoot, '..', '..', '..', 'assets', 'brand', 'app-icon.png');
+
+function appIcon(): Plugin {
+  return {
+    name: 'synora-app-icon',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: APP_ICON, source: readFileSync(ICON_SOURCE) });
+    },
+  };
+}
 
 export default defineConfig(({ mode }) => {
   if (mode !== 'main' && mode !== 'preload') {
@@ -11,6 +23,7 @@ export default defineConfig(({ mode }) => {
   }
   return {
     root: electronRoot,
+    plugins: mode === 'main' ? [appIcon()] : [],
     ssr: { noExternal: true, external: ['electron'] },
     build: {
       ssr: true,

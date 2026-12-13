@@ -1,5 +1,6 @@
-import { lstat, readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { compareNoteIds, fileNameOf, isValidNoteId } from '../notes/note-id.js';
+import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
 
 export interface ScannedFile {
   fileName: string;
@@ -24,7 +25,7 @@ export class ScanError extends Error {
 const MARKDOWN_EXTENSION = '.md';
 const BYTE_ORDER_MARK = '﻿';
 
-function reasonFor(error: unknown): ScanErrorReason {
+export function reasonFor(error: unknown): ScanErrorReason {
   const code = (error as NodeJS.ErrnoException).code;
   if (code === 'ENOENT') return 'not-found';
   if (code === 'ENOTDIR') return 'not-a-directory';
@@ -43,16 +44,13 @@ export async function readMarkdownFile(root: string, relativePath: string): Prom
   const path = join(root, relativePath);
   const content = await attempt(path, () => readFile(path, 'utf8'));
   return {
-    fileName: relativePath.slice(relativePath.lastIndexOf('/') + 1),
+    fileName: fileNameOf(relativePath),
     relativePath,
     content: content.startsWith(BYTE_ORDER_MARK) ? content.slice(1) : content,
   };
 }
 
-export async function readSelectedMarkdownFile(
-  root: string,
-  relativePath: string,
-): Promise<ScannedFile | null> {
+export async function isSelectedFile(root: string, relativePath: string): Promise<boolean> {
   const segments = relativePath.split('/');
   let path = root;
   for (const [index, segment] of segments.entries()) {
@@ -61,16 +59,32 @@ export async function readSelectedMarkdownFile(
     const stats = await attempt(current, () => lstat(current));
     const included = index === segments.length - 1 ? stats.isFile() : stats.isDirectory();
     if (!included) {
-      return null;
+      return false;
     }
   }
-  return readMarkdownFile(root, relativePath);
+  const [realRoot, realPath] = await Promise.all([
+    attempt(root, () => realpath(root)),
+    attempt(path, () => realpath(path)),
+  ]);
+  const actual = relative(realRoot, realPath).split(sep).join('/');
+  if (actual !== relativePath) {
+    throw new ScanError(path, 'not-found', undefined);
+  }
+  return true;
+}
+
+export async function readSelectedMarkdownFile(
+  root: string,
+  relativePath: string,
+): Promise<ScannedFile | null> {
+  return (await isSelectedFile(root, relativePath)) ? readMarkdownFile(root, relativePath) : null;
 }
 
 async function collect(
   root: string,
   relativeDirectory: string,
   files: ScannedFile[],
+  invalid: string[],
 ): Promise<void> {
   const directory = join(root, relativeDirectory);
   const entries = await attempt(directory, () => readdir(directory, { withFileTypes: true }));
@@ -78,21 +92,28 @@ async function collect(
     const relativePath =
       relativeDirectory === '' ? entry.name : `${relativeDirectory}/${entry.name}`;
     if (entry.isDirectory()) {
-      await collect(root, relativePath, files);
+      await collect(root, relativePath, files, invalid);
     } else if (entry.isFile() && entry.name.endsWith(MARKDOWN_EXTENSION)) {
-      files.push(await readMarkdownFile(root, relativePath));
+      if (isValidNoteId(relativePath)) {
+        files.push(await readMarkdownFile(root, relativePath));
+      } else {
+        invalid.push(relativePath);
+      }
     }
   }
 }
 
-export async function scanMarkdownFiles(root: string): Promise<ScannedFile[]> {
+export async function scanMarkdownFiles(
+  root: string,
+  invalid: string[] = [],
+): Promise<ScannedFile[]> {
   const rootStats = await attempt(root, () => stat(root));
   if (!rootStats.isDirectory()) {
     throw new ScanError(root, 'not-a-directory', undefined);
   }
   const files: ScannedFile[] = [];
-  await collect(root, '', files);
-  return files.sort((a, b) =>
-    a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0,
-  );
+  const skipped: string[] = [];
+  await collect(root, '', files, skipped);
+  invalid.push(...skipped.sort(compareNoteIds));
+  return files.sort((a, b) => compareNoteIds(a.relativePath, b.relativePath));
 }

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { scaled } from '../support/timeouts.js';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -44,7 +45,7 @@ beforeAll(async () => {
   await mkdir(join(vault, 'sub'), { recursive: true });
   await writeFile(join(vault, 'A.md'), '[[sub/B]] and [[Missing]]');
   await writeFile(join(vault, 'sub', 'B.md'), 'end');
-}, 120_000);
+}, scaled(120_000));
 
 afterAll(async () => {
   await rm(outDir, { recursive: true, force: true });

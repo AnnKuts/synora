@@ -32,20 +32,26 @@
     }
   },
   "scripts": {
+    "start": "node dist/cli.js open",
+    "dev": "npm run build && node dist/cli.js open",
     "build": "tsc -p tsconfig.build.json && npm run build:desktop",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tools/graph-viewer/tsconfig.json && tsc --noEmit -p tools/graph-viewer/electron/tsconfig.json",
     "test": "vitest run",
-    "test:fuzz": "SYNORA_FUZZ=1 vitest run --testTimeout=600000",
+    "test:fuzz": "node tests/support/run-fuzz.mjs",
     "format": "prettier --ignore-path .prettierignore --write .",
     "format:check": "prettier --ignore-path .prettierignore --check .",
     "test:coverage": "vitest run --coverage",
     "test:mutation": "stryker run",
     "graph:visualize": "vite --config tools/graph-viewer/vite.config.ts --",
     "graph:build": "vite build --config tools/graph-viewer/vite.config.ts --",
-    "graph:desktop": "npm run build:desktop && electron dist/viewer/electron/main.cjs",
-    "build:desktop": "vite build --config tools/graph-viewer/electron/vite.config.ts --mode main && vite build --config tools/graph-viewer/electron/vite.config.ts --mode preload && vite build --config tools/graph-viewer/vite.desktop.config.ts"
+    "graph:desktop": "npm run dev --",
+    "build:desktop": "vite build --config tools/graph-viewer/electron/vite.config.ts --mode main && vite build --config tools/graph-viewer/electron/vite.config.ts --mode preload && vite build --config tools/graph-viewer/vite.desktop.config.ts",
+    "package:desktop": "npm run build:desktop && electron-builder --config electron-builder.yml --mac --arm64 --publish never"
   },
   "devDependencies": {
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@fontsource/ibm-plex-sans": "5.3.1",
+    "@fortawesome/free-solid-svg-icons": "7.3.1",
     "@stryker-mutator/core": "^9.6.1",
     "@stryker-mutator/typescript-checker": "^9.6.1",
     "@stryker-mutator/vitest-runner": "^9.6.1",
@@ -53,20 +59,31 @@
     "@types/node": "^20.19.43",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
     "@vitest/coverage-v8": "^4.1.12",
     "commonmark": "0.31.2",
     "commonmark-spec": "0.31.2",
     "cytoscape": "^3.35.0",
     "electron": "45.4.1",
+    "electron-builder": "26.18.0",
     "fast-check": "^4.11.0",
+    "markdown-it": "^15.0.3",
+    "markdown-it-mark": "^4.0.0",
     "prettier": "^3.10.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-force-graph-3d": "^1.29.3",
+    "three": "^0.187.0",
     "typescript": "5.9.3",
     "vite": "^8.3.8",
     "vitest": "^4.1.12"
   },
   "dependencies": {
     "yaml": "^2.9.1"
+  },
+  "overrides": {
+    "three-render-objects": {
+      "@tweenjs/tween.js": "^25.0.0"
+    }
   }
 }

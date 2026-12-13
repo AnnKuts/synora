@@ -224,7 +224,7 @@ describe('Knowledge Syntax Parser — YAML frontmatter (syntax §3.3)', () => {
   });
 });
 
-describe('Knowledge Syntax Parser — frontmatter edge cases (syntax §3.3, D-020)', () => {
+describe('Knowledge Syntax Parser — frontmatter edge cases (syntax §3.3)', () => {
   it('AC-02.4: does not extract links from a frontmatter block with a YAML syntax error', () => {
     const content = '---\ntitle: [unclosed\nsee: "[[InYaml]]"\n---\nBody [[Kept]]\n';
 

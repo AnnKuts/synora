@@ -1,3 +1,4 @@
+import { compareNoteIds } from '../notes/note-id.js';
 import type { NoteId } from '../types/index.js';
 import { elementaryCycles, stronglyConnectedComponents } from './cycle-analysis.js';
 import { type PageRankOptions, type PageRankResult, pageRank } from './page-rank.js';
@@ -42,14 +43,14 @@ export class GraphAnalysis {
   }
 
   getIsolatedNotes(): NoteId[] {
-    return this.graph.getNoteIds().filter((id) => {
+    return this.orderedIds().filter((id) => {
       const { inDegree, outDegree } = this.graph.getDegree(id);
       return inDegree === 0 && outDegree === 0;
     });
   }
 
   getWeaklyConnectedComponents(): NoteId[][] {
-    const ids = this.graph.getNoteIds();
+    const ids = this.orderedIds();
     const componentOf = new Map<NoteId, number>();
     let componentCount = 0;
     for (const start of ids) {
@@ -106,9 +107,13 @@ export class GraphAnalysis {
   private adjacency(): Map<NoteId, NoteId[]> {
     return new Map(
       [...this.graph.getNoteIds()]
-        .sort(byCodeUnits)
-        .map((id) => [id, this.graph.getOutgoing(id).sort(byCodeUnits)]),
+        .sort(compareNoteIds)
+        .map((id) => [id, this.graph.getOutgoing(id).sort(compareNoteIds)]),
     );
+  }
+
+  private orderedIds(): NoteId[] {
+    return this.graph.getNoteIds().sort(compareNoteIds);
   }
 
   private searchCycleFrom(root: NoteId, finished: Set<NoteId>): NoteId[] | null {
@@ -152,8 +157,4 @@ export class GraphAnalysis {
     }
     return path.reverse();
   }
-}
-
-function byCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }

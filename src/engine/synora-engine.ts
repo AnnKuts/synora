@@ -1,3 +1,10 @@
+import { fileNameOf, isValidNoteId } from '../notes/note-id.js';
+import {
+  minSharedTags,
+  type TagRelatedNote,
+  type TagRelation,
+  type TagRelationOptions,
+} from '../graph/tag-relations.js';
 import {
   chmod,
   lstat,
@@ -15,9 +22,10 @@ import type { PageRankOptions, PageRankResult } from '../graph/page-rank.js';
 import { parseNote } from '../knowledge/knowledge-parser.js';
 import type { Diagnostic, KnowledgeNote } from '../knowledge/types.js';
 import { RenameError } from '../rename/errors.js';
-import { NoteRename, type RewrittenLink } from '../rename/note-rename.js';
+import { NoteRename, type RenamePlan, type RewrittenLink } from '../rename/note-rename.js';
 import { problemLinks } from '../resolver/link-resolver.js';
 import {
+  reasonFor,
   readSelectedMarkdownFile,
   ScanError,
   type ScannedFile,
@@ -69,7 +77,7 @@ async function readOriginal(root: string, relativePath: NoteId): Promise<Origina
     bytes = await readFile(path);
     mode = (await stat(path)).mode & 0o7777;
   } catch (error) {
-    throw new ScanError(path, 'unreadable', error);
+    throw new ScanError(path, reasonFor(error), error);
   }
   const text = bytes.toString('utf8');
   if (!Buffer.from(text, 'utf8').equals(bytes)) {
@@ -79,7 +87,7 @@ async function readOriginal(root: string, relativePath: NoteId): Promise<Origina
   return {
     file: {
       relativePath,
-      fileName: relativePath.slice(relativePath.lastIndexOf('/') + 1),
+      fileName: fileNameOf(relativePath),
       content: text.slice(byteOrderMark.length),
     },
     byteOrderMark,
@@ -167,10 +175,14 @@ async function checkDestination(root: string, to: NoteId): Promise<void> {
     try {
       isDirectory = (await lstat(path)).isDirectory();
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') {
         return;
       }
-      throw new ScanError(path, 'unreadable', error);
+      if (code === 'ENAMETOOLONG') {
+        throw new RenameError('invalid-path', [to], { cause: error });
+      }
+      throw new ScanError(path, reasonFor(error), error);
     }
     if (index === segments.length - 1) {
       throw new RenameError('destination-exists', [to]);
@@ -181,22 +193,21 @@ async function checkDestination(root: string, to: NoteId): Promise<void> {
   }
 }
 
+interface PlannedRename {
+  from: NoteId;
+  to: NoteId;
+  renamed: OriginalFile;
+  sources: OriginalFile[];
+  plan: RenamePlan;
+}
+
 export interface SynoraEngineOptions {
   parse?: (file: ScannedFile) => KnowledgeNote;
 }
 
-function validChangePath(path: string): boolean {
-  const segments = path.split('/');
-  return (
-    path.endsWith('.md') &&
-    !path.includes('\\') &&
-    segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..')
-  );
-}
-
 function changedPaths(changes: FileChanges): { changed: string[]; deleted: string[] } {
   const all = [...changes.added, ...changes.modified, ...changes.deleted];
-  const invalid = all.find((path) => !validChangePath(path));
+  const invalid = all.find((path) => !isValidNoteId(path));
   if (invalid !== undefined) {
     throw new TypeError(
       `Invalid changed path "${invalid}": expected a path relative to the notes root, with "/" separators and ".md"`,
@@ -216,25 +227,58 @@ function copyLink(link: LinkInfo): LinkInfo {
 export class SynoraEngine implements SynoraApi {
   private state = new KnowledgeGraph([]);
   private root: string | null = null;
+  private invalidIds: string[] = [];
+  private queue: Promise<void> = Promise.resolve();
   private readonly parse: (file: ScannedFile) => KnowledgeNote;
 
   constructor(options: SynoraEngineOptions = {}) {
     this.parse = options.parse ?? parseNote;
   }
 
-  async build(directory: string): Promise<void> {
-    const root = resolve(directory);
-    const files = await scanMarkdownFiles(root);
-    this.state = new KnowledgeGraph(files.map((file) => this.parse(file)));
-    this.root = root;
+  build(directory: string): Promise<void> {
+    return this.exclusive(() => this.buildNow(directory));
   }
 
-  async update(changes: FileChanges): Promise<void> {
+  update(changes: FileChanges): Promise<void> {
+    return this.exclusive(() => this.updateNow(changes));
+  }
+
+  renameNote(from: NoteId, to: NoteId): Promise<RenameResult> {
+    return this.exclusive(() => this.renameNow(from, to));
+  }
+
+  private exclusive<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(operation);
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private async buildNow(directory: string): Promise<void> {
+    const root = resolve(directory);
+    const invalid: string[] = [];
+    const files = await scanMarkdownFiles(root, invalid);
+    this.state = new KnowledgeGraph(files.map((file) => this.parse(file)));
+    this.root = root;
+    this.invalidIds = invalid;
+  }
+
+  private async updateNow(changes: FileChanges): Promise<void> {
     const root = this.root;
     if (root === null) {
       throw new UnsupportedOperationError('update', 'build() must succeed before update()');
     }
     const { changed, deleted } = changedPaths(changes);
+    await this.commit(root, changed, deleted);
+  }
+
+  private async commit(
+    root: string,
+    changed: readonly NoteId[],
+    deleted: readonly NoteId[],
+  ): Promise<void> {
     const reads = await Promise.all(
       changed.map(async (path) => ({ path, file: await readSelectedMarkdownFile(root, path) })),
     );
@@ -247,19 +291,42 @@ export class SynoraEngine implements SynoraApi {
         notes.push(this.parse(file));
       }
     }
+    const invalidIds = await this.existingInvalidIds(root);
     this.state.apply(notes, [...deleted, ...excluded]);
+    this.invalidIds = invalidIds;
   }
 
-  async renameNote(from: NoteId, to: NoteId): Promise<RenameResult> {
+  private async existingInvalidIds(root: string): Promise<string[]> {
+    if (this.invalidIds.length === 0) {
+      return this.invalidIds;
+    }
+    const checks = await Promise.all(
+      this.invalidIds.map((path) =>
+        lstat(join(root, path)).then(
+          (stats) => (stats.isFile() ? path : null),
+          () => null,
+        ),
+      ),
+    );
+    return checks.filter((path): path is string => path !== null);
+  }
+
+  private async renameNow(from: NoteId, to: NoteId): Promise<RenameResult> {
     const root = this.root;
     if (root === null) {
       throw new UnsupportedOperationError('renameNote', 'build() must succeed before renameNote()');
     }
+    const planned = await this.planRename(root, from, to);
+    await this.applyRename(root, planned);
+    return { from, to, rewritten: planned.plan.rewritten };
+  }
+
+  private async planRename(root: string, from: NoteId, to: NoteId): Promise<PlannedRename> {
     const notes = this.state.notes();
     if (!notes.some((note) => note.relativePath === from)) {
       throw new UnknownNoteError(from);
     }
-    if (!validChangePath(to) || /[\r\n]/.test(to)) {
+    if (!isValidNoteId(to)) {
       throw new RenameError('invalid-path', [to]);
     }
     if (to === from) {
@@ -268,16 +335,22 @@ export class SynoraEngine implements SynoraApi {
     if (notes.some((note) => note.relativePath === to)) {
       throw new RenameError('destination-exists', [to]);
     }
+    const sourcePaths = [
+      ...new Set(
+        this.state
+          .links()
+          .filter(({ link }) => link.status === 'resolved' && link.target === from)
+          .map(({ occurrence }) => occurrence.source)
+          .filter((source) => source !== from),
+      ),
+    ];
+    const invalid = [from, ...sourcePaths].filter((path) => !isValidNoteId(path));
+    if (invalid.length > 0) {
+      throw new RenameError('invalid-path', invalid);
+    }
     await checkDestination(root, to);
-    const sourcePaths = new Set(
-      this.state
-        .links()
-        .filter(({ link }) => link.status === 'resolved' && link.target === from)
-        .map(({ occurrence }) => occurrence.source)
-        .filter((source) => source !== from),
-    );
     const renamed = await readOriginal(root, from);
-    const sources = await Promise.all([...sourcePaths].map((path) => readOriginal(root, path)));
+    const sources = await Promise.all(sourcePaths.map((path) => readOriginal(root, path)));
     const plan = new NoteRename({
       notes,
       renamed: renamed.file,
@@ -285,6 +358,11 @@ export class SynoraEngine implements SynoraApi {
       to,
       parse: this.parse,
     }).plan();
+    return { from, to, renamed, sources, plan };
+  }
+
+  private async applyRename(root: string, planned: PlannedRename): Promise<void> {
+    const { from, to, renamed, sources, plan } = planned;
     const originals = new Map(sources.map((source) => [source.file.relativePath, source]));
     const [moved, ...changed] = plan.files;
     const journal = new RenameJournal(root);
@@ -300,19 +378,16 @@ export class SynoraEngine implements SynoraApi {
       failedPath = from;
       await journal.deleteFile(renamed);
       failedPath = to;
-      await this.update({
-        added: [to],
-        modified: changed.map((file) => file.relativePath),
-        deleted: [from],
-      });
+      await this.commit(root, [to, ...changed.map((file) => file.relativePath)], [from]);
     } catch (error) {
       const failures = await journal.rollback();
       if (failures.length > 0) {
         throw new RenameError('rollback-failed', failures, { cause: error });
       }
-      throw new RenameError('write-failed', [failedPath], { cause: error });
+      const reason =
+        (error as NodeJS.ErrnoException).code === 'ENAMETOOLONG' ? 'invalid-path' : 'write-failed';
+      throw new RenameError(reason, [failedPath], { cause: error });
     }
-    return { from, to, rewritten: plan.rewritten };
   }
 
   getNotes(): NoteInfo[] {
@@ -378,13 +453,42 @@ export class SynoraEngine implements SynoraApi {
     return this.state.analysis.getPageRank(options);
   }
 
+  iterateTagRelations(options?: TagRelationOptions): Generator<TagRelation, void, undefined> {
+    return this.state.tags.relations(minSharedTags(options));
+  }
+
+  getTagRelatedNotes(noteId: NoteId, options?: TagRelationOptions): TagRelatedNote[] {
+    const minShared = minSharedTags(options);
+    this.requireNote(noteId);
+    return this.state.tags.related(noteId, minShared);
+  }
+
+  getSharedTags(a: NoteId, b: NoteId): string[] {
+    this.requireNote(a);
+    this.requireNote(b);
+    return a === b ? [] : this.state.tags.shared(a, b);
+  }
+
+  private requireNote(noteId: NoteId): void {
+    if (!this.state.graph.hasNote(noteId)) {
+      throw new UnknownNoteError(noteId);
+    }
+  }
+
   getDiagnostics(): NoteDiagnostic[] {
-    return this.state.notes().flatMap((note) =>
+    const notes = this.state.notes().flatMap((note) =>
       note.diagnostics.map((diagnostic) => ({
         ...diagnostic,
         span: { ...diagnostic.span },
         source: note.relativePath,
       })),
     );
+    const skipped = this.invalidIds.map((path) => ({
+      kind: 'invalid-note-id' as const,
+      message: `"${path}" is not a valid note id and was not added to the graph`,
+      span: { start: 0, end: 0 },
+      source: path,
+    }));
+    return [...notes, ...skipped];
   }
 }

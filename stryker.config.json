@@ -16,6 +16,11 @@
     "src/unicode/**/*.ts",
     "src/engine/knowledge-graph.ts",
     "src/rename/note-rename.ts",
+    "src/graph/cycle-analysis.ts",
+    "src/graph/page-rank.ts",
+    "src/graph/tag-relations.ts",
+    "src/notes/note-id.ts",
+    "src/engine/synora-engine.ts",
     "src/scanner/**/*.ts"
   ],
   "coverageAnalysis": "perTest",

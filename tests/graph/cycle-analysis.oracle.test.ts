@@ -33,7 +33,7 @@ function bruteForceCycles(ids: readonly string[], edges: readonly Edge[]): strin
   return found.sort();
 }
 
-describe('Strongly connected components and elementary cycles against independent oracles (extension x4)', () => {
+describe('Strongly connected components and elementary cycles against independent oracles (EXT-04)', () => {
   it('two notes share a strongly connected component exactly when each reaches the other (Floyd–Warshall)', () => {
     fc.assert(
       fc.property(edgeListGraph(8), (input) => {
@@ -43,7 +43,7 @@ describe('Strongly connected components and elementary cycles against independen
           components.flatMap((component, index) => component.map((id) => [id, index] as const)),
         );
 
-        expect([...componentOf.keys()].sort()).toEqual([...input.ids].sort());
+        expect(components.flat().sort()).toEqual([...input.ids].sort());
         for (const a of input.ids) {
           for (const b of input.ids) {
             const mutual =
@@ -53,6 +53,7 @@ describe('Strongly connected components and elementary cycles against independen
           }
         }
         for (const component of components) {
+          expect(component.length).toBeGreaterThan(0);
           expect(component).toEqual([...component].sort());
         }
         expect(components.map((component) => component[0])).toEqual(

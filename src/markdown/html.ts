@@ -1,6 +1,6 @@
 const TAG_NAME = '[A-Za-z][A-Za-z0-9-]*';
-const SPACE = '(?:[ \\t]+\\n?[ \\t]*|\\n[ \\t]*)';
-const OPTIONAL_SPACE = '[ \\t]*\\n?[ \\t]*';
+const SPACE = '(?:[ \\t]+(?:\\n[ \\t]*)?|\\n[ \\t]*)';
+const OPTIONAL_SPACE = '[ \\t]*(?:\\n[ \\t]*)?';
 const ATTRIBUTE_VALUE = `(?:[^"'=<>\`\\x00-\\x20]+|'[^']*'|"[^"]*")`;
 const ATTRIBUTE = `${SPACE}[A-Za-z_:][A-Za-z0-9_.:-]*(?:${OPTIONAL_SPACE}=${OPTIONAL_SPACE}${ATTRIBUTE_VALUE})?`;
 const OPEN_TAG = `<${TAG_NAME}(?:${ATTRIBUTE})*${OPTIONAL_SPACE}/?>`;

@@ -1,0 +1,28 @@
+appId: app.synora.desktop
+productName: synora
+directories:
+  output: release
+extraMetadata:
+  main: dist/viewer/electron/main.cjs
+files:
+  - dist/viewer/electron/**
+  - dist/viewer/desktop/**
+  - data/ucd/license.txt
+  - data/ucd/18.0.0/UnicodeData.txt
+  - data/ucd/18.0.0/DerivedNormalizationProps.txt
+  - LICENSE
+  - THIRD_PARTY_NOTICES.md
+  - '!node_modules/**'
+asar: true
+npmRebuild: false
+mac:
+  target:
+    - target: dmg
+      arch: arm64
+  icon: assets/brand/macos/Synora.icns
+  category: public.app-category.productivity
+  identity: null
+  notarize: false
+dmg:
+  sign: false
+artifactName: ${productName}-${version}-${arch}.${ext}

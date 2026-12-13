@@ -1,3 +1,4 @@
+import { compareNoteIds, fileNameOf, withoutExtension } from '../notes/note-id.js';
 import type { KnowledgeNote, WikiLinkOccurrence } from '../knowledge/types.js';
 import { type LinkResolution, LinkResolver } from '../resolver/link-resolver.js';
 import type { ScannedFile } from '../scanner/markdown-scanner.js';
@@ -23,13 +24,8 @@ export interface RenamePlan {
   rewritten: RewrittenLink[];
 }
 
-const MARKDOWN_EXTENSION = /\.md$/;
 const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/;
 const INLINE_SYNTAX = /[\\`[\]|#<]/g;
-
-function fileNameOf(path: string): string {
-  return path.slice(path.lastIndexOf('/') + 1);
-}
 
 function bySource(resolutions: readonly LinkResolution[]): Map<NoteId, LinkResolution[]> {
   const grouped = new Map<NoteId, LinkResolution[]>();
@@ -140,7 +136,7 @@ export class NoteRename {
 
   private chooseTarget(provisional: LinkResolver, occurrence: WikiLinkOccurrence): string | null {
     const to = this.request.to;
-    const path = to.replace(MARKDOWN_EXTENSION, '');
+    const path = withoutExtension(to);
     const name = fileNameOf(path);
     const options = occurrence.target.includes('/')
       ? [occurrence.target, path]
@@ -205,7 +201,9 @@ export class NoteRename {
       return this.moved(before.target) === after.target;
     }
     if (before.status === 'ambiguous' && after.status === 'ambiguous') {
-      const moved = before.candidates.map((candidate) => this.moved(candidate)).sort();
+      const moved = before.candidates
+        .map((candidate) => this.moved(candidate))
+        .sort(compareNoteIds);
       return JSON.stringify(moved) === JSON.stringify(after.candidates);
     }
     return before.status === after.status;

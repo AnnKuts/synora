@@ -37,7 +37,7 @@ afterAll(async () => {
 });
 
 function recordingLauncher(code = EXIT_OK) {
-  const calls: string[] = [];
+  const calls: Array<string | null> = [];
   const launchViewer: ViewerLauncher = (directory) => {
     calls.push(directory);
     return Promise.resolve(code);
@@ -301,5 +301,90 @@ describe('resolveElectron', () => {
     expect(ELECTRON_MISSING).toContain('npm ci');
     expect(ELECTRON_BINARY_UNAVAILABLE).toContain('npx install-electron');
     expect(ELECTRON_MISSING).not.toBe(ELECTRON_BINARY_UNAVAILABLE);
+  });
+});
+
+describe('synora open', () => {
+  it('opens the welcome screen without a directory', async () => {
+    const { calls, launchViewer } = recordingLauncher();
+
+    expect((await run(launchViewer, 'open')).code).toBe(EXIT_OK);
+    expect(calls).toEqual([null]);
+  });
+
+  it('opens a vault given as an argument or with --dir, relative or absolute, with spaces and Unicode', async () => {
+    const unicode = join(parent, 'нотатки é');
+    await mkdir(unicode, { recursive: true });
+    const { calls, launchViewer } = recordingLauncher();
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(vault);
+    try {
+      await run(launchViewer, 'open', '.');
+      await run(launchViewer, 'open', '--dir', relative(vault, unicode));
+    } finally {
+      cwd.mockRestore();
+    }
+    await run(launchViewer, 'open', vault);
+
+    expect(calls.map((path) => path?.normalize('NFC'))).toEqual(
+      [vault, unicode, vault].map((path) => path.normalize('NFC')),
+    );
+  });
+
+  it('refuses two directories, a missing directory and --dir outside "open", without launching', async () => {
+    const { calls, launchViewer } = recordingLauncher();
+
+    expect(await run(launchViewer, 'open', vault, vault)).toMatchObject({ code: EXIT_USAGE });
+    expect(await run(launchViewer, 'open', '--dir', vault, vault)).toMatchObject({
+      code: EXIT_USAGE,
+    });
+    expect(await run(launchViewer, 'open', join(parent, 'missing'))).toMatchObject({
+      code: EXIT_FAILURE,
+    });
+    expect(await run(launchViewer, 'notes', '--dir', vault)).toMatchObject({ code: EXIT_USAGE });
+    expect(calls).toEqual([]);
+    expect(HELP).toContain('open [directory]');
+  });
+
+  it('starts Electron without --dir for the welcome screen', async () => {
+    const spawned: string[][] = [];
+    const launch = createElectronLauncher({
+      electronPath: () => '/electron',
+      mainScript: '/app/main.cjs',
+      exists: () => true,
+      signals: new EventEmitter() as unknown as Pick<NodeJS.Process, 'on' | 'off'>,
+      spawn: (_command, args) => {
+        spawned.push(args);
+        const child = new EventEmitter() as ChildProcess;
+        queueMicrotask(() => child.emit('exit', 0, null));
+        return child;
+      },
+    });
+
+    expect(await launch(null)).toBe(0);
+    expect(await launch('/v')).toBe(0);
+    expect(spawned).toEqual([['/app/main.cjs'], ['/app/main.cjs', '--dir', '/v']]);
+  });
+});
+
+describe('empty path arguments', () => {
+  it('are refused for open, --dir and the other commands, without launching or building', async () => {
+    const { calls, launchViewer } = recordingLauncher();
+
+    for (const args of [
+      ['open', ''],
+      ['open', '--dir', ''],
+      ['visualize', ''],
+      ['notes', ''],
+      ['path', vault, '', 'A.md'],
+    ]) {
+      const result = await run(launchViewer, ...args);
+      expect([args, result.code, result.error[0]]).toEqual([
+        args,
+        EXIT_USAGE,
+        'Error: a directory or note argument must not be empty',
+      ]);
+    }
+    expect(calls).toEqual([]);
+    expect((await run(launchViewer, 'open', vault)).code).toBe(EXIT_OK);
   });
 });

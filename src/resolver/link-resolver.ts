@@ -1,22 +1,26 @@
+import { compareNoteIds, withoutExtension } from '../notes/note-id.js';
 import { DuplicateNoteError } from '../graph/errors.js';
 import type { KnowledgeNote, WikiLinkOccurrence } from '../knowledge/types.js';
-import type { LinkInfo, NoteId } from '../types/index.js';
+import type {
+  AmbiguousLinkInfo,
+  LinkInfo,
+  NoteId,
+  ResolvedLinkInfo,
+  UnresolvedLinkInfo,
+} from '../types/index.js';
 import { type KeyNormalizer, nfcKey } from './key-normalizer.js';
 
 export type LookupTier = 'path' | 'fileName' | 'title' | 'alias';
 
-export interface LinkResolution {
-  occurrence: WikiLinkOccurrence;
-  link: LinkInfo;
-  tier: LookupTier | null;
-}
+export type LinkResolution =
+  | {
+      occurrence: WikiLinkOccurrence;
+      link: ResolvedLinkInfo | AmbiguousLinkInfo;
+      tier: LookupTier;
+    }
+  | { occurrence: WikiLinkOccurrence; link: UnresolvedLinkInfo; tier: null };
 
-const MARKDOWN_EXTENSION = /\.md$/;
 const NAME_TIERS = ['fileName', 'title', 'alias'] as const;
-
-function byCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
 
 export class LinkResolver {
   private readonly notes = new Map<NoteId, KnowledgeNote>();
@@ -64,8 +68,8 @@ export class LinkResolver {
 
   names(note: KnowledgeNote): Array<[LookupTier, string]> {
     return [
-      ['path', this.normalizeKey(note.relativePath.replace(MARKDOWN_EXTENSION, ''))],
-      ['fileName', this.normalizeKey(note.fileName.replace(MARKDOWN_EXTENSION, ''))],
+      ['path', this.normalizeKey(withoutExtension(note.relativePath))],
+      ['fileName', this.normalizeKey(withoutExtension(note.fileName))],
       ['title', this.normalizeKey(note.title)],
       ...note.aliases.map((alias): [LookupTier, string] => ['alias', this.normalizeKey(alias)]),
     ];
@@ -77,7 +81,7 @@ export class LinkResolver {
 
   resolveAll(): LinkResolution[] {
     return [...this.notes.values()]
-      .sort((a, b) => byCodeUnits(a.relativePath, b.relativePath))
+      .sort((a, b) => compareNoteIds(a.relativePath, b.relativePath))
       .flatMap((note) => note.wikiLinks.map((occurrence) => this.resolve(occurrence)));
   }
 
@@ -90,8 +94,8 @@ export class LinkResolver {
       if (candidates === undefined) {
         continue;
       }
-      const sorted = [...candidates].sort(byCodeUnits);
-      const link: LinkInfo =
+      const sorted = [...candidates].sort(compareNoteIds);
+      const link: ResolvedLinkInfo | AmbiguousLinkInfo =
         sorted.length === 1
           ? { ...base, status: 'resolved', target: sorted[0] as NoteId }
           : { ...base, status: 'ambiguous', candidates: sorted };

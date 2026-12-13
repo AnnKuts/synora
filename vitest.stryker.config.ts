@@ -6,6 +6,7 @@ export default mergeConfig(
   defineConfig({
     test: {
       testTimeout: 60_000,
+      env: { SYNORA_TIMEOUT_FACTOR: '10' },
       typecheck: { enabled: false },
     },
   }),

@@ -149,13 +149,12 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
   {
     name: 'link reference definition',
     reason:
-      'outside the supported subset (syntax 3.2); Synora keeps the definition and reference links as text',
+      'outside the supported subset (syntax 3.2); synora keeps the definition and reference links as text',
     applies: matches(/^ {0,3}\[[^\]]+\]:/m),
   },
   {
     name: 'entity or numeric character reference',
-    reason:
-      'outside the subset; Synora keeps references as text (D-018), commonmark.js decodes them',
+    reason: 'outside the subset; synora keeps references as text, commonmark.js decodes them',
     applies: matches(/&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/),
   },
   {
@@ -171,31 +170,31 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
   {
     name: 'NUL character',
     reason:
-      'CommonMark 0.31.2 (section 2.3) replaces U+0000 with U+FFFD and commonmark.js does so; Synora keeps U+0000 as text',
+      'CommonMark 0.31.2 (section 2.3) replaces U+0000 with U+FFFD and commonmark.js does so; synora keeps U+0000 as text',
     applies: matches(/\0/),
   },
   {
     name: 'final lone CR',
     reason:
-      'commonmark.js quirk (D-017): it strips only a final LF and starts an extra empty line after a final CR',
+      'commonmark.js quirk: it strips only a final LF and starts an extra empty line after a final CR',
     applies: matches(/\r$/),
   },
   {
     name: 'tab around a link destination',
     reason:
-      'D-017: the spec allows tabs around a link destination, commonmark.js only spaces; Synora follows the spec',
+      'the spec allows tabs around a link destination, commonmark.js only spaces; synora follows the spec',
     applies: hasTabLinkDivergence,
   },
   {
     name: 'self-closing pre, script, style or textarea tag',
     reason:
-      'D-033: spec 0.31.2 HTML block condition 7 excludes open tags named pre, script, style and textarea, and condition 1 needs a space, tab, ">" or line end after the name, so a line "<pre/>" is no HTML block; commonmark.js 0.31.2 starts one. Synora follows the spec',
+      'spec 0.31.2 HTML block condition 7 excludes open tags named pre, script, style and textarea, and condition 1 needs a space, tab, ">" or line end after the name, so a line "<pre/>" is no HTML block; commonmark.js 0.31.2 starts one. synora follows the spec',
     applies: matches(/<(?:pre|script|style|textarea)\/>/i),
   },
   {
     name: 'construct outside the supported subset',
     reason:
-      'syntax 3.2 and D-018: emphasis, images and hard breaks are text in Synora (block quotes, callouts, thematic breaks and setext headings are parsed since extension x1, D-031; HTML blocks and raw inline HTML since x2, D-033)',
+      'syntax 3.2: emphasis, images and hard breaks are text in synora (block quotes, callouts, thematic breaks and setext headings are parsed since EXT-01; HTML blocks and raw inline HTML since EXT-02)',
     applies: (markdown) => !usesOnlySupportedTypes(referenceDocument(markdown)),
   },
 ];
@@ -204,7 +203,7 @@ export const ACCEPTED_WIKI_LINK_DIFFERENCES: readonly AcceptedDifference[] = [
   {
     name: 'backslash escape of a wiki-link delimiter',
     reason:
-      'commonmark.js does not record which characters were escaped, so its text cannot tell \\[ from [; escapes inside wiki links are covered by the D-021 example tests',
+      'commonmark.js does not record which characters were escaped, so its text cannot tell \\[ from [; escapes inside wiki links are covered by the wiki-link example tests',
     applies: matches(/\\[[\]|#]/),
   },
 ];
@@ -312,9 +311,14 @@ function blockShape(node: BlockNode): Shape {
     case 'heading':
       return { type: 'heading', level: node.level, children: inlineShapes(node.children) };
     case 'list':
-      return { type: 'list', ordered: node.ordered, children: node.children.map(blockShape) };
-    case 'listItem':
-      return { type: 'item', children: node.children.map(blockShape) };
+      return {
+        type: 'list',
+        ordered: node.ordered,
+        children: node.children.map((item) => ({
+          type: 'item',
+          children: item.children.map(blockShape),
+        })),
+      };
     case 'blockQuote':
     case 'callout':
       return { type: 'block_quote', children: node.children.map(blockShape) };

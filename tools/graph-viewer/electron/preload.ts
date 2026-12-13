@@ -1,9 +1,58 @@
-import { contextBridge, ipcRenderer } from 'electron';
-import type { SynoraDesktopApi } from '../src/desktop-api.js';
-import { GET_GRAPH_CHANNEL } from './ipc.js';
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import type { SynoraDesktopApi, VaultAction } from '../src/desktop-api.js';
+import type { ExternalChange } from '../src/note-source.js';
+import {
+  CLOSE_VAULT_CHANNEL,
+  CONFIRM_UNSAVED_CHANNEL,
+  CREATE_FOLDER_CHANNEL,
+  CREATE_NOTE_CHANNEL,
+  CREATE_VAULT_CHANNEL,
+  GET_GRAPH_CHANNEL,
+  LIST_FOLDERS_CHANNEL,
+  MENU_ACTION_CHANNEL,
+  OPEN_VAULT_CHANNEL,
+  READ_NOTE_CHANNEL,
+  RENAME_NOTE_CHANNEL,
+  REVEAL_CHANNEL,
+  DELETE_ENTRY_CHANNEL,
+  GRAPH_CHANGED_CHANNEL,
+  SAVE_NOTE_CHANNEL,
+} from './ipc.js';
+
+const MENU_ACTIONS = new Set<unknown>(['open', 'create', 'close']);
 
 const api: SynoraDesktopApi = {
   getGraph: () => ipcRenderer.invoke(GET_GRAPH_CHANNEL),
+  readNote: (id) => ipcRenderer.invoke(READ_NOTE_CHANNEL, id),
+  saveNote: (id, text, baseline) => ipcRenderer.invoke(SAVE_NOTE_CHANNEL, id, text, baseline),
+  openVault: () => ipcRenderer.invoke(OPEN_VAULT_CHANNEL),
+  createVault: () => ipcRenderer.invoke(CREATE_VAULT_CHANNEL),
+  closeVault: () => ipcRenderer.invoke(CLOSE_VAULT_CHANNEL),
+  confirmUnsaved: () => ipcRenderer.invoke(CONFIRM_UNSAVED_CHANNEL),
+  onMenuAction: (listener) => {
+    const forward = (_event: IpcRendererEvent, action: unknown) => {
+      if (MENU_ACTIONS.has(action)) {
+        listener(action as VaultAction);
+      }
+    };
+    ipcRenderer.on(MENU_ACTION_CHANNEL, forward);
+    return () => {
+      ipcRenderer.removeListener(MENU_ACTION_CHANNEL, forward);
+    };
+  },
+  onGraphChanged: (listener) => {
+    const forward = (_event: IpcRendererEvent, change: ExternalChange) => listener(change);
+    ipcRenderer.on(GRAPH_CHANGED_CHANNEL, forward);
+    return () => {
+      ipcRenderer.removeListener(GRAPH_CHANGED_CHANNEL, forward);
+    };
+  },
+  listFolders: () => ipcRenderer.invoke(LIST_FOLDERS_CHANNEL),
+  createNote: (folder, name) => ipcRenderer.invoke(CREATE_NOTE_CHANNEL, folder, name),
+  createFolder: (parent, name) => ipcRenderer.invoke(CREATE_FOLDER_CHANNEL, parent, name),
+  renameNote: (id, name) => ipcRenderer.invoke(RENAME_NOTE_CHANNEL, id, name),
+  revealPath: (path) => ipcRenderer.invoke(REVEAL_CHANNEL, path),
+  deleteEntry: (path) => ipcRenderer.invoke(DELETE_ENTRY_CHANNEL, path),
 };
 
 contextBridge.exposeInMainWorld('synora', api);

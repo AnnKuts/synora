@@ -1,3 +1,7 @@
+// Block structure follows the two-phase algorithm of commonmark.js (blocks.js): open containers are
+// matched line by line, then the line's new blocks are started; names such as closeUnmatchedBlocks and
+// lastMatchedContainer are kept from there. commonmark.js, Copyright (c) 2014 John MacFarlane, BSD-2-Clause
+// (see THIRD_PARTY_NOTICES.md). CommonMark 0.31.2, https://spec.commonmark.org/0.31.2/
 import type { BlockNode, DocumentNode, ListItemNode, SourceSpan } from './ast.js';
 import { HTML_BLOCK_END, HTML_BLOCK_START, LAST_CONDITION_WITH_END } from './html.js';
 import { type InlineSegment, parseInlines } from './inline-parser.js';
@@ -7,7 +11,7 @@ interface ListMarker {
   ordered: boolean;
   symbol: string;
   length: number;
-  markerOffset: number;
+  markerColumn: number;
   padding: number;
 }
 
@@ -59,7 +63,7 @@ interface FencedCodeBuilder extends BuilderBase {
   kind: 'fencedCode';
   fenceChar: string;
   fenceLength: number;
-  fenceOffset: number;
+  fenceColumn: number;
   lines: string[];
 }
 
@@ -82,10 +86,12 @@ type ChildBuilder = Exclude<Builder, DocumentBuilder>;
 type LeafBuilder = Exclude<ChildBuilder, NestedBuilder>;
 type NewBlock<T extends ChildBuilder> = Omit<T, 'parent' | 'open'>;
 
+type ConvertedNode = BlockNode | ListItemNode;
+
 interface FrameBase {
   children: readonly ChildBuilder[];
   next: number;
-  nodes: BlockNode[];
+  nodes: ConvertedNode[];
 }
 
 interface RootFrame extends FrameBase {
@@ -260,8 +266,8 @@ export class BlockParser {
           cursor.advanceNextNonspace();
           return Continuation.Matched;
         }
-        if (cursor.indent >= block.marker.markerOffset + block.marker.padding) {
-          cursor.advanceOffset(block.marker.markerOffset + block.marker.padding, true);
+        if (cursor.indent >= block.marker.markerColumn + block.marker.padding) {
+          cursor.advanceColumns(block.marker.markerColumn + block.marker.padding);
           return Continuation.Matched;
         }
         return Continuation.NotMatched;
@@ -278,7 +284,7 @@ export class BlockParser {
           : Continuation.Matched;
       case 'indentedCode':
         if (cursor.indented) {
-          cursor.advanceOffset(CODE_INDENT, true);
+          cursor.advanceColumns(CODE_INDENT);
         } else if (cursor.blank) {
           cursor.advanceNextNonspace();
         } else {
@@ -291,7 +297,7 @@ export class BlockParser {
   private continueFencedCode(block: FencedCodeBuilder): Continuation {
     const cursor = this.cursor;
     const closing =
-      cursor.indent <= 3 && cursor.charAt(cursor.nextNonspace) === block.fenceChar
+      cursor.indent < CODE_INDENT && cursor.charAt(cursor.nextNonspace) === block.fenceChar
         ? CLOSING_FENCE.exec(cursor.restFromNextNonspace())
         : null;
     if (closing !== null && closing[0].length >= block.fenceLength) {
@@ -300,11 +306,11 @@ export class BlockParser {
       return Continuation.LineConsumed;
     }
     for (
-      let skip = block.fenceOffset;
+      let skip = block.fenceColumn;
       skip > 0 && isSpaceOrTab(cursor.charAt(cursor.offset));
       skip--
     ) {
-      cursor.advanceOffset(1, true);
+      cursor.advanceColumns(1);
     }
     return Continuation.Matched;
   }
@@ -354,9 +360,9 @@ export class BlockParser {
       return false;
     }
     cursor.advanceNextNonspace();
-    cursor.advanceOffset(1, false);
+    cursor.advanceCharacters(1);
     if (isSpaceOrTab(cursor.charAt(cursor.offset))) {
-      cursor.advanceOffset(1, true);
+      cursor.advanceColumns(1);
     }
     return true;
   }
@@ -390,7 +396,7 @@ export class BlockParser {
       start: container.start,
       end: trimEnd(this.source, cursor.nextNonspace, cursor.lineEnd),
     });
-    cursor.advanceOffset(cursor.lineEnd - cursor.offset, false);
+    cursor.advanceCharacters(cursor.lineEnd - cursor.offset);
     return BlockStart.Leaf;
   }
 
@@ -409,7 +415,7 @@ export class BlockParser {
       start: cursor.nextNonspace,
       end: trimEnd(this.source, cursor.nextNonspace, cursor.lineEnd),
     });
-    cursor.advanceOffset(cursor.lineEnd - cursor.offset, false);
+    cursor.advanceCharacters(cursor.lineEnd - cursor.offset);
     return BlockStart.Leaf;
   }
 
@@ -453,7 +459,7 @@ export class BlockParser {
       start: headingStart,
       end: trimEnd(this.source, headingStart, cursor.lineEnd),
     });
-    cursor.advanceOffset(cursor.lineEnd - cursor.offset, false);
+    cursor.advanceCharacters(cursor.lineEnd - cursor.offset);
     return BlockStart.Leaf;
   }
 
@@ -477,13 +483,13 @@ export class BlockParser {
       kind: 'fencedCode',
       fenceChar: fence[0][0] as string,
       fenceLength: fence[0].length,
-      fenceOffset: cursor.indent,
+      fenceColumn: cursor.indent,
       lines: [],
       start: cursor.nextNonspace,
       end: cursor.lineEnd,
     });
     cursor.advanceNextNonspace();
-    cursor.advanceOffset(fence[0].length, false);
+    cursor.advanceCharacters(fence[0].length);
     return BlockStart.Leaf;
   }
 
@@ -520,7 +526,7 @@ export class BlockParser {
       return BlockStart.None;
     }
     const start = cursor.offset;
-    cursor.advanceOffset(CODE_INDENT, true);
+    cursor.advanceColumns(CODE_INDENT);
     this.closeUnmatchedBlocks();
     this.addChild<IndentedCodeBuilder>({ kind: 'indentedCode', lines: [], start, end: start });
     return BlockStart.Leaf;
@@ -578,24 +584,27 @@ export class BlockParser {
     if (container.kind === 'paragraph' && !/[^ \t]/.test(rest.slice(markerText.length))) {
       return null;
     }
-    const markerOffset = cursor.indent;
+    const markerColumn = cursor.indent;
     cursor.advanceNextNonspace();
-    cursor.advanceOffset(markerText.length, true);
+    cursor.advanceColumns(markerText.length);
     const spacesStartColumn = cursor.column;
     const spacesStartOffset = cursor.offset;
     do {
-      cursor.advanceOffset(1, true);
-    } while (cursor.column - spacesStartColumn < 5 && isSpaceOrTab(cursor.charAt(cursor.offset)));
+      cursor.advanceColumns(1);
+    } while (
+      cursor.column - spacesStartColumn <= CODE_INDENT &&
+      isSpaceOrTab(cursor.charAt(cursor.offset))
+    );
     const blankItem = cursor.charAt(cursor.offset) === '';
     const spacesAfterMarker = cursor.column - spacesStartColumn;
     let padding: number;
-    if (spacesAfterMarker >= 5 || spacesAfterMarker < 1 || blankItem) {
+    if (spacesAfterMarker > CODE_INDENT || spacesAfterMarker < 1 || blankItem) {
       padding = markerText.length + 1;
       cursor.column = spacesStartColumn;
       cursor.offset = spacesStartOffset;
       cursor.partiallyConsumedTab = false;
       if (isSpaceOrTab(cursor.charAt(cursor.offset))) {
-        cursor.advanceOffset(1, true);
+        cursor.advanceColumns(1);
       }
     } else {
       padding = markerText.length + spacesAfterMarker;
@@ -604,7 +613,7 @@ export class BlockParser {
       ordered: ordered !== null,
       symbol: ordered === null ? markerText : (ordered[2] as string),
       length: markerText.length,
-      markerOffset,
+      markerColumn,
       padding,
     };
   }
@@ -709,7 +718,7 @@ export class BlockParser {
       const child: ChildBuilder | undefined = frame.children[frame.next];
       if (child === undefined) {
         if (frame.kind === 'root') {
-          return frame.nodes;
+          return frame.nodes.filter(isBlockNode);
         }
         frame.parent.nodes.push(this.containerNode(frame.container, frame.nodes));
         frame = frame.parent;
@@ -770,7 +779,7 @@ export class BlockParser {
     }
   }
 
-  private containerNode(block: NestedBuilder, children: BlockNode[]): BlockNode {
+  private containerNode(block: NestedBuilder, children: ConvertedNode[]): ConvertedNode {
     const span = containerSpan(block, children);
     switch (block.kind) {
       case 'list':
@@ -778,15 +787,16 @@ export class BlockParser {
           type: 'list',
           ordered: block.marker.ordered,
           span,
-          children: children as ListItemNode[],
+          children: children.filter(isListItem),
         };
       case 'item':
-        return { type: 'listItem', span, children };
+        return { type: 'listItem', span, children: children.filter(isBlockNode) };
       case 'blockQuote': {
         const callout = this.calloutMarker(block);
+        const blocks = children.filter(isBlockNode);
         return callout === null
-          ? { type: 'blockQuote', span, children }
-          : { type: 'callout', ...callout, span, children };
+          ? { type: 'blockQuote', span, children: blocks }
+          : { type: 'callout', ...callout, span, children: blocks };
       }
     }
   }
@@ -816,7 +826,15 @@ function spanOf(block: Builder): SourceSpan {
   return { start: block.start, end: block.end };
 }
 
-function containerSpan(block: Builder, children: readonly BlockNode[]): SourceSpan {
+function isListItem(node: ConvertedNode): node is ListItemNode {
+  return node.type === 'listItem';
+}
+
+function isBlockNode(node: ConvertedNode): node is BlockNode {
+  return node.type !== 'listItem';
+}
+
+function containerSpan(block: Builder, children: readonly ConvertedNode[]): SourceSpan {
   const lastChild = children.at(-1);
   return { start: block.start, end: Math.max(block.end, lastChild?.span.end ?? block.end) };
 }

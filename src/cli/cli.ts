@@ -19,7 +19,7 @@ export interface CliDependencies {
   launchViewer?: ViewerLauncher;
 }
 
-export const HELP = `Synora — knowledge graph of Markdown notes
+export const HELP = `synora - knowledge graph engine for Markdown notes
 
 Usage:
   synora <command> <directory> [arguments]
@@ -35,6 +35,8 @@ Commands:
   components <directory>             list weakly connected components
   cycles <directory>                 show one directed cycle, if any
   visualize <directory>              open the graph in the desktop viewer (Electron)
+  open [directory]                   open the desktop viewer: the welcome screen, or <directory>
+                                     as the vault (also: open --dir <directory>)
 
 Notes are identified by their path relative to <directory>, e.g. CS/Algorithms.md.
 Every command builds the graph from <directory> again; nothing is stored between runs.
@@ -150,8 +152,16 @@ async function visualize(
     output.error(`Error: cannot read directory ${absolute} (${problem})`);
     return EXIT_FAILURE;
   }
+  return launch(absolute, output, launchViewer);
+}
+
+async function launch(
+  directory: string | null,
+  output: CliOutput,
+  launchViewer: ViewerLauncher | undefined,
+): Promise<number> {
   try {
-    return await (launchViewer ?? defaultViewerLauncher())(absolute);
+    return await (launchViewer ?? defaultViewerLauncher())(directory);
   } catch (error) {
     output.error(`Error: ${(error as Error).message}`);
     return EXIT_FAILURE;
@@ -165,14 +175,16 @@ export async function runCli(
 ): Promise<number> {
   let positionals: string[];
   let help: boolean;
+  let dir: string | undefined;
   try {
     const parsed = parseArgs({
       args: argv,
-      options: { help: { type: 'boolean', short: 'h' } },
+      options: { help: { type: 'boolean', short: 'h' }, dir: { type: 'string' } },
       allowPositionals: true,
     });
     positionals = parsed.positionals;
     help = parsed.values.help === true;
+    dir = parsed.values.dir;
   } catch (error) {
     return usageError(output, (error as Error).message);
   }
@@ -180,6 +192,22 @@ export async function runCli(
   if (help || argv.length === 0) {
     output.out(HELP);
     return help ? EXIT_OK : EXIT_USAGE;
+  }
+  if (dir === '' || positionals.slice(1).some((value) => value === '')) {
+    return usageError(output, 'a directory or note argument must not be empty');
+  }
+  if (name === 'open') {
+    const targets = [...(dir === undefined ? [] : [dir]), ...positionals.slice(1)];
+    if (targets.length > 1) {
+      return usageError(output, '"open" takes at most one directory');
+    }
+    const [target] = targets;
+    return target === undefined
+      ? launch(null, output, dependencies.launchViewer)
+      : visualize(target, output, dependencies.launchViewer);
+  }
+  if (dir !== undefined) {
+    return usageError(output, '"--dir" is only used with "open"');
   }
   if (name === 'visualize') {
     if (directory === undefined) {

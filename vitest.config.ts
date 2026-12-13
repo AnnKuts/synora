@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts', 'tools/graph-viewer/tests/**/*.test.{ts,tsx}'],
+    maxWorkers: '50%',
     typecheck: {
       enabled: true,
       include: ['tests/**/*.test-d.ts'],
@@ -17,6 +18,8 @@ export default defineConfig({
         'src/knowledge/**/*.ts',
         'src/resolver/**/*.ts',
         'src/engine/**/*.ts',
+        'src/rename/**/*.ts',
+        'src/notes/**/*.ts',
         'src/cli/**/*.ts',
         'src/unicode/**/*.ts',
         'tools/graph-viewer/synora-graph.ts',

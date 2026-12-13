@@ -1,7 +1,44 @@
+import type {
+  EntryDeleteResult,
+  ExternalChange,
+  FolderCreateResult,
+  NoteCreateResult,
+  NoteReadResult,
+  NoteRenameResult,
+  NoteSaveResult,
+} from './note-source.js';
 import type { GraphSnapshot } from './snapshot.js';
 
-export interface SynoraDesktopApi {
-  getGraph(): Promise<GraphSnapshot>;
+export type VaultOpenResult =
+  | { ok: true; snapshot: GraphSnapshot }
+  | { ok: false; cancelled: true }
+  | { ok: false; cancelled: false; message: string };
+
+export type VaultAction = 'open' | 'create' | 'close';
+
+export const VAULT_ACTIONS: readonly VaultAction[] = ['open', 'create', 'close'];
+
+export type UnsavedChoice = 'save' | 'discard' | 'cancel';
+
+export interface VaultControls {
+  onGraphChanged(listener: (change: ExternalChange) => void): () => void;
+  openVault(): Promise<VaultOpenResult>;
+  createVault(): Promise<VaultOpenResult>;
+  closeVault(): Promise<void>;
+  confirmUnsaved(): Promise<UnsavedChoice>;
+  onMenuAction(listener: (action: VaultAction) => void): () => void;
+}
+
+export interface SynoraDesktopApi extends VaultControls {
+  getGraph(): Promise<GraphSnapshot | null>;
+  readNote(id: string): Promise<NoteReadResult>;
+  saveNote(id: string, text: string, baseline: string): Promise<NoteSaveResult>;
+  listFolders(): Promise<string[]>;
+  createNote(folder: string, name: string): Promise<NoteCreateResult>;
+  createFolder(parent: string, name: string): Promise<FolderCreateResult>;
+  renameNote(id: string, name: string): Promise<NoteRenameResult>;
+  revealPath(path: string): Promise<void>;
+  deleteEntry(path: string): Promise<EntryDeleteResult>;
 }
 
 declare global {

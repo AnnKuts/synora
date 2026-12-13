@@ -1,4 +1,6 @@
 import { isAbsolute, relative, resolve } from 'node:path';
+import type { NoteService } from '../note-service.js';
+import { VAULT_IMAGE_ROUTE } from '../src/vault-image.js';
 import type { GraphSnapshot } from '../src/snapshot.js';
 
 export const APP_SCHEME = 'synora';
@@ -37,6 +39,19 @@ export function rendererFile(root: string, requestUrl: string): string | null {
   return inside === '' || inside.startsWith('..') || isAbsolute(inside) ? null : file;
 }
 
+export function vaultImageRequest(requestUrl: string): string | null {
+  if (originOf(requestUrl) !== APP_ORIGIN) {
+    return null;
+  }
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent(new URL(requestUrl).pathname);
+  } catch {
+    return null;
+  }
+  return pathname.startsWith(VAULT_IMAGE_ROUTE) ? pathname.slice(VAULT_IMAGE_ROUTE.length) : null;
+}
+
 export function isTrustedSender(
   frameUrl: string | undefined,
   developmentUrl: string | undefined,
@@ -54,17 +69,129 @@ export interface GraphRequest {
   senderFrame?: { url: string } | null;
 }
 
+function checkSender(event: GraphRequest, developmentUrl: string | undefined, what: string): void {
+  if (!isTrustedSender(event.senderFrame?.url, developmentUrl)) {
+    throw new Error(`${what} requested by an untrusted page`);
+  }
+}
+
 export function graphRequestHandler(
-  snapshot: GraphSnapshot,
+  snapshot: () => GraphSnapshot | null,
   developmentUrl: string | undefined,
-): (event: GraphRequest, ...args: unknown[]) => GraphSnapshot {
+): (event: GraphRequest, ...args: unknown[]) => GraphSnapshot | null {
   return (event, ...args) => {
-    if (!isTrustedSender(event.senderFrame?.url, developmentUrl)) {
-      throw new Error('Graph requested by an untrusted page');
-    }
+    checkSender(event, developmentUrl, 'Graph');
     if (args.length !== 0) {
       throw new Error('The graph request takes no arguments');
     }
-    return snapshot;
+    return snapshot();
+  };
+}
+
+export function vaultRequestHandler<T>(
+  action: () => Promise<T>,
+  developmentUrl: string | undefined,
+): (event: GraphRequest, ...args: unknown[]) => Promise<T> {
+  return async (event, ...args) => {
+    checkSender(event, developmentUrl, 'Vault');
+    if (args.length !== 0) {
+      throw new Error('The vault request takes no arguments');
+    }
+    return action();
+  };
+}
+
+function strings(args: unknown[], count: number): args is string[] {
+  return args.length === count && args.every((arg) => typeof arg === 'string');
+}
+
+export function noteRequestHandlers(
+  service: Pick<NoteService, 'read' | 'save'>,
+  developmentUrl: string | undefined,
+) {
+  return {
+    read: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'Note');
+      if (!strings(args, 1)) {
+        throw new Error('The note request takes one note id');
+      }
+      return service.read(args[0] as string);
+    },
+    save: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'Save');
+      if (!strings(args, 3)) {
+        throw new Error('The save request takes a note id, a text and a baseline');
+      }
+      const [id, text, baseline] = args as [string, string, string];
+      return service.save(id, text, baseline);
+    },
+  };
+}
+
+export function entryRequestHandlers(
+  service: Pick<NoteService, 'folders' | 'createNote' | 'createFolder'>,
+  developmentUrl: string | undefined,
+) {
+  return {
+    folders: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'Folders');
+      if (args.length !== 0) {
+        throw new Error('The folder request takes no arguments');
+      }
+      return service.folders();
+    },
+    createNote: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'New note');
+      if (!strings(args, 2)) {
+        throw new Error('The new note request takes a folder and a name');
+      }
+      const [folder, name] = args as [string, string];
+      return service.createNote(folder, name);
+    },
+    createFolder: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'New folder');
+      if (!strings(args, 2)) {
+        throw new Error('The new folder request takes a parent folder and a name');
+      }
+      const [parent, name] = args as [string, string];
+      return service.createFolder(parent, name);
+    },
+  };
+}
+
+export function pathRequestHandler<T>(
+  action: (path: string) => Promise<T>,
+  developmentUrl: string | undefined,
+): (event: GraphRequest, ...args: unknown[]) => Promise<T> {
+  return async (event, ...args) => {
+    checkSender(event, developmentUrl, 'File');
+    if (!strings(args, 1)) {
+      throw new Error('The request takes one path');
+    }
+    return action(args[0] as string);
+  };
+}
+
+export function fileRequestHandlers(
+  service: Pick<NoteService, 'renameNote'>,
+  reveal: (path: string) => Promise<void>,
+  developmentUrl: string | undefined,
+) {
+  return {
+    rename: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'Rename');
+      if (!strings(args, 2)) {
+        throw new Error('The rename request takes a note id and a name');
+      }
+      const [id, name] = args as [string, string];
+      return service.renameNote(id, name);
+    },
+    reveal: (event: GraphRequest, ...args: unknown[]) => {
+      checkSender(event, developmentUrl, 'Reveal');
+      if (!strings(args, 1)) {
+        throw new Error('The reveal request takes one path');
+      }
+      return reveal(args[0] as string);
+    },
   };
 }

@@ -1,7 +1,10 @@
 dist
+release
 coverage
 node_modules
 package-lock.json
 reports
 .stryker-tmp
 docs/feedback
+examples/cs-vault
+agents

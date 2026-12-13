@@ -1,0 +1,97 @@
+import { compareNoteIds } from '../notes/note-id.js';
+import type { NoteId } from '../types/index.js';
+
+export interface TagRelation {
+  notes: [NoteId, NoteId];
+  sharedTags: string[];
+}
+
+export interface TagRelatedNote {
+  noteId: NoteId;
+  sharedTags: string[];
+}
+
+export interface TagRelationOptions {
+  minSharedTags?: number;
+}
+
+export function minSharedTags(options: TagRelationOptions = {}): number {
+  const value = options.minSharedTags ?? 1;
+  if (!Number.isInteger(value) || value < 1) {
+    throw new RangeError(`minSharedTags must be an integer of at least 1, got ${value}`);
+  }
+  return value;
+}
+
+export class TagIndex {
+  private readonly tagsByNote = new Map<NoteId, ReadonlySet<string>>();
+  private readonly notesByTag = new Map<string, Set<NoteId>>();
+
+  set(noteId: NoteId, tags: readonly string[]): void {
+    this.remove(noteId);
+    const unique = new Set(tags);
+    if (unique.size === 0) {
+      return;
+    }
+    this.tagsByNote.set(noteId, unique);
+    for (const tag of unique) {
+      const notes = this.notesByTag.get(tag);
+      if (notes === undefined) {
+        this.notesByTag.set(tag, new Set([noteId]));
+      } else {
+        notes.add(noteId);
+      }
+    }
+  }
+
+  remove(noteId: NoteId): void {
+    for (const tag of this.tagsByNote.get(noteId) ?? []) {
+      const notes = this.notesByTag.get(tag);
+      notes?.delete(noteId);
+      if (notes?.size === 0) {
+        this.notesByTag.delete(tag);
+      }
+    }
+    this.tagsByNote.delete(noteId);
+  }
+
+  related(noteId: NoteId, minShared: number): TagRelatedNote[] {
+    const tags = this.tagsByNote.get(noteId);
+    if (tags === undefined) {
+      return [];
+    }
+    const counts = new Map<NoteId, number>();
+    for (const tag of tags) {
+      for (const other of this.notesByTag.get(tag) ?? []) {
+        if (other !== noteId) {
+          counts.set(other, (counts.get(other) ?? 0) + 1);
+        }
+      }
+    }
+    return [...counts]
+      .filter(([, count]) => count >= minShared)
+      .map(([other]) => other)
+      .sort(compareNoteIds)
+      .map((other) => ({ noteId: other, sharedTags: this.shared(noteId, other) }));
+  }
+
+  shared(a: NoteId, b: NoteId): string[] {
+    const left = this.tagsByNote.get(a);
+    const right = this.tagsByNote.get(b);
+    if (left === undefined || right === undefined) {
+      return [];
+    }
+    const [smaller, larger] = left.size <= right.size ? [left, right] : [right, left];
+    return [...smaller].filter((tag) => larger.has(tag)).sort(compareNoteIds);
+  }
+
+  *relations(minShared: number): Generator<TagRelation, void, undefined> {
+    for (const noteId of [...this.tagsByNote.keys()].sort(compareNoteIds)) {
+      for (const { noteId: other, sharedTags } of this.related(noteId, minShared)) {
+        if (other > noteId) {
+          yield { notes: [noteId, other], sharedTags };
+        }
+      }
+    }
+  }
+}
