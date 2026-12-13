@@ -194,7 +194,7 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
   {
     name: 'construct outside the supported subset',
     reason:
-      'syntax 3.2: emphasis, images and hard breaks are text in Synora (block quotes, callouts, thematic breaks and setext headings are parsed since extension x1, D-031; HTML blocks and raw inline HTML since x2)',
+      'syntax 3.2: emphasis, images and hard breaks are text in Synora (block quotes, callouts, thematic breaks and setext headings are parsed since extension x1; HTML blocks and raw inline HTML since x2)',
     applies: (markdown) => !usesOnlySupportedTypes(referenceDocument(markdown)),
   },
 ];
@@ -203,7 +203,7 @@ export const ACCEPTED_WIKI_LINK_DIFFERENCES: readonly AcceptedDifference[] = [
   {
     name: 'backslash escape of a wiki-link delimiter',
     reason:
-      'commonmark.js does not record which characters were escaped, so its text cannot tell \\[ from [; escapes inside wiki links are covered by the D-021 example tests',
+      'commonmark.js does not record which characters were escaped, so its text cannot tell \\[ from [; escapes inside wiki links are covered by the wiki-link example tests',
     applies: matches(/\\[[\]|#]/),
   },
 ];
