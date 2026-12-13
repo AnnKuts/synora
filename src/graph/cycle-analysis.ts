@@ -6,6 +6,8 @@ export type Adjacency = ReadonlyMap<NoteId, readonly NoteId[]>;
 interface TarjanFrame {
   id: NoteId;
   next: number;
+  readonly order: number;
+  low: number;
 }
 
 interface CircuitFrame {
@@ -16,30 +18,28 @@ interface CircuitFrame {
 }
 
 export function stronglyConnectedComponents(adjacency: Adjacency): NoteId[][] {
-  const index = new Map<NoteId, number>();
-  const low = new Map<NoteId, number>();
+  const order = new Map<NoteId, number>();
   const onStack = new Set<NoteId>();
   const stack: NoteId[] = [];
   const components: NoteId[][] = [];
   const enter = (id: NoteId, frames: TarjanFrame[]): void => {
-    index.set(id, index.size);
-    low.set(id, index.get(id) as number);
+    frames.push({ id, next: 0, order: order.size, low: order.size });
+    order.set(id, order.size);
     stack.push(id);
     onStack.add(id);
-    frames.push({ id, next: 0 });
   };
   for (const root of adjacency.keys()) {
-    if (index.has(root)) {
+    if (order.has(root)) {
       continue;
     }
     const frames: TarjanFrame[] = [];
     enter(root, frames);
     for (let frame = frames.at(-1); frame !== undefined; frame = frames.at(-1)) {
       const target = adjacency.get(frame.id)?.[frame.next++];
+      const targetOrder = target === undefined ? undefined : order.get(target);
       if (target === undefined) {
         frames.pop();
-        const ownLow = low.get(frame.id) as number;
-        if (ownLow === index.get(frame.id)) {
+        if (frame.low === frame.order) {
           const component: NoteId[] = [];
           for (let member = stack.pop(); member !== undefined; member = stack.pop()) {
             onStack.delete(member);
@@ -52,12 +52,12 @@ export function stronglyConnectedComponents(adjacency: Adjacency): NoteId[][] {
         }
         const parent = frames.at(-1);
         if (parent !== undefined) {
-          low.set(parent.id, Math.min(low.get(parent.id) as number, ownLow));
+          parent.low = Math.min(parent.low, frame.low);
         }
-      } else if (!index.has(target)) {
+      } else if (targetOrder === undefined) {
         enter(target, frames);
       } else if (onStack.has(target)) {
-        low.set(frame.id, Math.min(low.get(frame.id) as number, index.get(target) as number));
+        frame.low = Math.min(frame.low, targetOrder);
       }
     }
   }
