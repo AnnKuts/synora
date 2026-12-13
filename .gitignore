@@ -158,3 +158,6 @@ reports/
 # OS and IDE files
 .DS_Store
 .idea/
+
+# Desktop application bundles and installers
+/release/
