@@ -242,16 +242,16 @@ await engine.renameNote('CS/Graph.md', 'Math/Networks.md'); // { from, to, rewri
 
 ## Тестування та якість
 
-| Скрипт                  | Призначення                                                                      |
-| ----------------------- | -------------------------------------------------------------------------------- |
-| `npm test`              | усі тести Vitest (runtime і перевірка типів)                                     |
-| `npm run test:fuzz`     | ті самі тести з новими seed і в 10 разів більшою кількістю прогонів властивостей |
-| `npm run typecheck`     | `tsc --noEmit` для бібліотеки, переглядача й Electron                            |
-| `npm run build`         | компіляція в `dist/` і збірка десктопного переглядача                            |
-| `npm run build:desktop` | лише десктопний переглядач у `dist/viewer/`                                      |
-| `npm run test:coverage` | покриття коду (V8)                                                               |
-| `npm run test:mutation` | мутаційне тестування StrykerJS алгоритмічного ядра й сканера                     |
-| `npm run format:check`  | перевірка форматування Prettier                                                  |
+| Скрипт                  | Призначення                                                                                                                         |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `npm test`              | усі тести Vitest (runtime і перевірка типів)                                                                                        |
+| `npm run test:fuzz`     | ті самі тести з новим seed, який друкується на початку (`SYNORA_FUZZ_SEED=…`), і в 10 разів більшою кількістю прогонів властивостей |
+| `npm run typecheck`     | `tsc --noEmit` для бібліотеки, переглядача й Electron                                                                               |
+| `npm run build`         | компіляція в `dist/` і збірка десктопного переглядача                                                                               |
+| `npm run build:desktop` | лише десктопний переглядач у `dist/viewer/`                                                                                         |
+| `npm run test:coverage` | покриття коду (V8)                                                                                                                  |
+| `npm run test:mutation` | мутаційне тестування StrykerJS алгоритмічного ядра й сканера                                                                        |
+| `npm run format:check`  | перевірка форматування Prettier                                                                                                     |
 
 Застосовані методи тестування (див. [стратегію тестування](docs/design/test-strategy.md)):
 
@@ -264,7 +264,7 @@ await engine.renameNote('CS/Graph.md', 'Math/Networks.md'); // { from, to, rewri
 | Metamorphic testing    | перейменування й перестановка вершин, обернення ребер, зміна стилю переносу рядків, додавання коду з wiki-подібним текстом                                                                                                                                                                                                                                                                                                                                                                                |
 | Mutation testing       | StrykerJS із TypeScript checker для алгоритмічного ядра (Markdown Parser, Knowledge Syntax Parser, Link Resolver, Graph Model/Builder/Analysis, Unicode, інкрементальний граф, планування перейменування) і сканера                                                                                                                                                                                                                                                                                       |
 
-Fuzz-тестування: стійкість парсера на глибоко вкладених списках і цитатах та довгих рядках (до 12 000 рівнів), wiki-посилання проти тексту дерева commonmark.js поза кодом, Link Resolver на згенерованих «ворожих» назвах і шляхах; `npm run test:fuzz` запускає їх із новими seed і в 10 разів більшою кількістю прогонів.
+Fuzz-тестування: стійкість парсера на глибоко вкладених списках і цитатах та довгих рядках (до 12 000 рівнів), wiki-посилання проти тексту дерева commonmark.js поза кодом, Link Resolver на згенерованих «ворожих» назвах і шляхах; `npm run test:fuzz` запускає їх із новим seed і в 10 разів більшою кількістю прогонів; seed друкується на початку, а `SYNORA_FUZZ_SEED=<seed> npm run test:fuzz` повторює той самий прогін.
 
 Мутаційне тестування (базовий прогін 08.12.2026, StrykerJS 9.6.1 з TypeScript checker, Node.js 20.19.6, 76 хв; виконано до розширень EXT-04 і EXT-05, тому `src/graph/cycle-analysis.ts` і `src/graph/page-rank.ts` до нього не входять):
 
