@@ -6,9 +6,11 @@ import type {
   DocumentNode,
   InlineNode,
   ListItemNode,
+  ParagraphNode,
 } from '../../../../src/markdown/ast.js';
 import { parseMarkdown } from '../../../../src/markdown/markdown-parser.js';
 import { toggleTaskAt } from '../editor/format.js';
+import { type TableCell, tableLayout } from '../editor/table.js';
 import {
   type FormattedNode,
   formatInline,
@@ -176,17 +178,18 @@ function collectRun(
   nodes: readonly InlineNode[],
   context: Context,
   from: number,
+  to: number,
   run: InlineRun,
 ): void {
   for (const node of nodes) {
-    if (node.type !== 'text' && node.span.start < from) {
+    if (node.type !== 'text' && (node.span.start < from || node.span.start >= to)) {
       continue;
     }
     switch (node.type) {
       case 'text':
         for (let index = 0; index < node.value.length; index += 1) {
           const offset = node.span.start + index;
-          if (offset < from) {
+          if (offset < from || offset >= to) {
             continue;
           }
           const link = linkAt(offset, context);
@@ -247,10 +250,54 @@ function renderFormatted(nodes: readonly FormattedNode[], slots: readonly ReactN
   });
 }
 
-function inlines(nodes: readonly InlineNode[], context: Context, from = -1): ReactNode | null {
+function inlines(
+  nodes: readonly InlineNode[],
+  context: Context,
+  from = -1,
+  to = Number.POSITIVE_INFINITY,
+): ReactNode | null {
   const run: InlineRun = { text: '', slots: [], complete: true };
-  collectRun(nodes, context, from, run);
+  collectRun(nodes, context, from, to, run);
   return run.complete ? renderFormatted(formatInline(run.text), run.slots) : null;
+}
+
+function alignment(cell: TableCell): { textAlign: 'left' | 'center' | 'right' } | undefined {
+  return cell.align === null ? undefined : { textAlign: cell.align };
+}
+
+function table(node: ParagraphNode, context: Context, text: string): ReactNode {
+  const layout = tableLayout(text, node.span.start, node.span.end, context.links);
+  if (layout === null) {
+    return null;
+  }
+  const content = (cell: TableCell) =>
+    inlines(node.children, context, cell.start, cell.end) ?? text.slice(cell.start, cell.end);
+  return (
+    <div className="md-table">
+      <table>
+        <thead>
+          <tr>
+            {layout.header.map((cell, index) => (
+              <th key={index} style={alignment(cell)}>
+                {content(cell)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {layout.rows.map((row, rowIndex) => (
+            <tr key={rowIndex}>
+              {row.map((cell, index) => (
+                <td key={index} style={alignment(cell)}>
+                  {content(cell)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 const TASK_MARKER = /^\[([ xX])\][ \t]/;
@@ -301,7 +348,11 @@ function block(node: BlockNode, context: Context, text: string, depth: number): 
   }
   switch (node.type) {
     case 'paragraph':
-      return <p>{inlines(node.children, context) ?? text.slice(node.span.start, node.span.end)}</p>;
+      return (
+        table(node, context, text) ?? (
+          <p>{inlines(node.children, context) ?? text.slice(node.span.start, node.span.end)}</p>
+        )
+      );
     case 'heading': {
       const Heading = `h${node.level}` as const;
       return (

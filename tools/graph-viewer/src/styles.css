@@ -688,6 +688,30 @@ button.tag:hover {
   color: inherit;
 }
 
+.md-table {
+  max-width: 100%;
+  margin: 0 0 var(--space-3);
+  overflow-x: auto;
+}
+
+.md-table table {
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.md-table th,
+.md-table td {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.md-table th {
+  background: var(--surface);
+  font-weight: 500;
+}
+
 .markdown li.task-item {
   list-style: none;
 }
