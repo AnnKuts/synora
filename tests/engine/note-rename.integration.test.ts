@@ -346,3 +346,102 @@ describe('SynoraEngine.renameNote() — a failed write is rolled back', () => {
     },
   );
 });
+
+describe('SynoraEngine.renameNote() — what a refusal names, and ambiguity kept as it was (EXT-03)', () => {
+  it('names the path in the details of each refusal', async () => {
+    const exists = await expectRejected(
+      { 'A.md': '', 'B.md': '' },
+      'A.md',
+      'B.md',
+      'destination-exists',
+    );
+    const onDisk = await expectRejected(
+      { 'A.md': '', 'F.md/x.txt': '' },
+      'A.md',
+      'F.md',
+      'destination-exists',
+    );
+    const same = await expectRejected({ 'Old.md': '' }, 'Old.md', 'Old.md', 'same-path');
+    const binary = await expectRejected(
+      { 'Old.md': '', 'Index.md': Buffer.from([0x5b, 0x5b, 0x4f, 0x6c, 0x64, 0x5d, 0x5d, 0xff]) },
+      'Old.md',
+      'New.md',
+      'not-utf8',
+    );
+
+    expect([exists.details, onDisk.details, same.details, binary.details]).toEqual([
+      ['B.md'],
+      ['F.md'],
+      ['Old.md'],
+      ['Index.md'],
+    ]);
+  });
+
+  it('names the ambiguous link whose candidates would change', async () => {
+    const error = await expectRejected(
+      { 'A/Note.md': '', 'B/Note.md': '', 'Index.md': '[[Note]]\n' },
+      'A/Note.md',
+      'A/Other.md',
+      'meaning-changed',
+    );
+
+    expect(error.details).toEqual([
+      'Index.md: [[Note]] ambiguous between A/Note.md, B/Note.md -> resolved to B/Note.md',
+    ]);
+  });
+
+  it('rejects a rename that adds a candidate to a link that stays ambiguous', async () => {
+    const error = await expectRejected(
+      { 'A/Note.md': '', 'B/Note.md': '', 'C/Other.md': '', 'Index.md': '[[Note]]\n' },
+      'C/Other.md',
+      'C/Note.md',
+      'meaning-changed',
+    );
+
+    expect(error.details).toEqual([
+      'Index.md: [[Note]] ambiguous between A/Note.md, B/Note.md -> ambiguous between A/Note.md, B/Note.md, C/Note.md',
+    ]);
+  });
+
+  it('moves one candidate of an ambiguous link and keeps the link ambiguous between the same notes', async () => {
+    const { root, engine } = await built({
+      'A/Note.md': '',
+      'B/Note.md': '',
+      'Index.md': '[[Note]]\n',
+    });
+
+    await engine.renameNote('A/Note.md', 'C/Note.md');
+
+    expect(textOf(await filesOf(root))['Index.md']).toBe('[[Note]]\n');
+    expect(
+      engine
+        .getLinks()
+        .map((link) => [link.status, link.status === 'ambiguous' ? link.candidates : []]),
+    ).toEqual([['ambiguous', ['B/Note.md', 'C/Note.md']]]);
+    await expectRebuildEqual(root, engine);
+  });
+
+  it('says why update and renameNote need a build first', async () => {
+    const engine = new SynoraEngine();
+
+    expect(
+      await engine
+        .update({ added: [], modified: [], deleted: [] })
+        .catch((caught: unknown) => caught),
+    ).toEqual(new UnsupportedOperationError('update', 'build() must succeed before update()'));
+    expect(
+      String(
+        await engine
+          .update({ added: [], modified: [], deleted: [] })
+          .catch((caught: unknown) => caught),
+      ),
+    ).toBe(
+      'UnsupportedOperationError: update is not supported: build() must succeed before update()',
+    );
+    expect(
+      String(await engine.renameNote('A.md', 'B.md').catch((caught: unknown) => caught)),
+    ).toMatch(
+      /^UnsupportedOperationError: renameNote is not supported: build\(\) must succeed before /,
+    );
+  });
+});
