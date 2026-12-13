@@ -1,7 +1,6 @@
 import type { TabStop } from './template.js';
 
 export interface SnippetSession {
-  /** Stops with absolute positions in the text, in navigation order; the last one is the final stop. */
   stops: TabStop[];
   current: number;
 }
@@ -23,7 +22,6 @@ export function currentStop(session: SnippetSession): TabStop {
   return session.stops[session.current] as TabStop;
 }
 
-/** Next stop; reaching the final stop ends the session (null) after placing the caret there. */
 export function nextStop(session: SnippetSession): {
   session: SnippetSession | null;
   stop: TabStop;
@@ -38,7 +36,6 @@ export function previousStop(session: SnippetSession): { session: SnippetSession
   return { session: { ...session, current }, stop: session.stops[current] as TabStop };
 }
 
-/** Typing inside the current stop resizes it and moves the stops after it; any other edit ends the session. */
 export function applyEdit(session: SnippetSession, edit: TextEdit): SnippetSession | null {
   const stop = currentStop(session);
   if (edit.start < stop.start || edit.end > stop.end) {
@@ -58,7 +55,6 @@ export function applyEdit(session: SnippetSession, edit: TextEdit): SnippetSessi
   };
 }
 
-/** The single changed range between two texts (common prefix and suffix removed). */
 export function textEdit(before: string, after: string): TextEdit {
   let prefix = 0;
   const shorter = Math.min(before.length, after.length);

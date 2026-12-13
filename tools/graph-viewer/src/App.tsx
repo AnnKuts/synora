@@ -172,7 +172,6 @@ export function App({
     setActiveTag(tag);
     setLayout((current) => ({ ...current, explorerOpen: true, sidebarTab: 'tags' }));
   };
-  /** The node selected in the graph; it follows the opened note, but in Graph mode a click selects without opening. */
   const [graphNodeId, setGraphNodeId] = useState<string | null>(null);
   const modeRef = useRef(mode);
   modeRef.current = mode;

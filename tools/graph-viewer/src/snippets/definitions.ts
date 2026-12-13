@@ -8,7 +8,6 @@ import {
   type IconDefinition,
 } from '@fortawesome/free-solid-svg-icons';
 
-/** Where a snippet may be inserted; see `allowedAt` in context.ts. */
 export type SnippetPlace = 'empty-note' | 'document-start' | 'line-start' | 'inline';
 
 export interface Snippet {
@@ -18,9 +17,7 @@ export interface Snippet {
   description: string;
   icon: IconDefinition;
   place: SnippetPlace;
-  /** `${n:default}` and `${n}` are tab stops in order of n, `$0` is the final caret position. */
   body: string;
-  /** Short help shown while the given tab stop is active. */
   hints?: Record<number, string>;
 }
 

@@ -5,7 +5,6 @@ const KEY_STEP = 16;
 interface SplitterProps {
   label: string;
   width: number;
-  /** +1 when dragging right (or down) enlarges the panel, -1 when it shrinks it. */
   direction: 1 | -1;
   area?: 's1' | 's3';
   horizontal?: boolean;

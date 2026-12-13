@@ -48,8 +48,6 @@ const rendererRoot = join(__dirname, '..', 'desktop');
 const preloadScript = join(__dirname, 'preload.cjs');
 const appIcon = join(__dirname, APP_ICON);
 
-// Set before the app is ready, so the default menu says «About / Hide / Quit Synora». An unpackaged Electron still
-// shows «Electron» as the bold macOS menu title and as the Dock label: both come from Electron's own bundle.
 app.setName('Synora');
 app.setAboutPanelOptions({ applicationName: 'Synora', iconPath: appIcon });
 const developmentUrl = process.env['SYNORA_VIEWER_URL'];

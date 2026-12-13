@@ -15,7 +15,6 @@ export interface GraphColors {
   text: string;
 }
 
-/** CSS custom properties of styles.css that the canvas reads; the values are used when no stylesheet is loaded. */
 export const GRAPH_TOKENS: Record<keyof GraphColors, [string, string]> = {
   node: ['--accent-2', '#9b9bcb'],
   label: ['--muted', '#9690a3'],
@@ -39,7 +38,6 @@ export function readColors(element: Element): GraphColors {
   return Object.fromEntries(entries) as unknown as GraphColors;
 }
 
-/** Cytoscape elements for drawn tag relations: undirected, so source and target are only the pair's order. */
 export function tagRelationElements(
   relations: readonly { notes: readonly [string, string]; sharedTags: readonly string[] }[],
 ): cytoscape.ElementDefinition[] {
@@ -54,15 +52,10 @@ export function tagRelationElements(
   }));
 }
 
-/** How an element relates to the selected note: it links to it, it is linked from it, or both. */
 export type Relation = 'rel-in' | 'rel-out' | 'rel-both';
 
 export const RELATIONS: readonly Relation[] = ['rel-in', 'rel-out', 'rel-both'];
 
-/**
- * Relation classes for the edges touching the selected note and for its neighbours. A merged pair of opposite
- * edges (class `mutual`) and a self-loop are `rel-both`; nothing else is classified.
- */
 export function selectionRelations(
   elements: readonly cytoscape.ElementDefinition[],
   selectedId: string,
@@ -92,18 +85,11 @@ export function selectionRelations(
   return relations;
 }
 
-/**
- * The canvas draws labels itself, so it is given the interface font family by name. Cytoscape validates
- * `font-family` with `^([\w- "]+(?:\s*,\s*[\w- "]+)*)$`: double quotes are accepted, single quotes are not
- * (an invalid value is dropped with a warning and the default font is used).
- */
 export const GRAPH_FONT = '"IBM Plex Sans", -apple-system, "Segoe UI", Roboto, sans-serif';
 
-/** Faces the canvas uses (labels 400, the selected label 500), loaded before the first render. */
 export const GRAPH_FONT_FACES = ['400 12px "IBM Plex Sans"', '500 12px "IBM Plex Sans"'] as const;
 
 export const GRAPH_PADDING = 16;
-/** Fitting a small graph may zoom in up to this factor; nodes and labels stay in proportion. */
 export const FIT_MAX_ZOOM = 2.2;
 
 export const LAYOUT_OPTIONS = {
@@ -119,7 +105,6 @@ export const LAYOUT_OPTIONS = {
   gravity: 0.6,
 } as const;
 
-/** One element per note; a pair of opposite edges becomes one edge with an arrow at both ends. */
 export function graphElements(
   notes: readonly SnapshotNote[],
   edges: readonly SnapshotEdge[],
@@ -254,7 +239,6 @@ export function graphStyle(colors: GraphColors): cytoscape.StylesheetJson {
   ];
 }
 
-/** Elements a tag filter fades: notes outside the matching set and every edge that touches one of them. */
 export function filteredOutIds(
   elements: readonly cytoscape.ElementDefinition[],
   matching: ReadonlySet<string>,
@@ -281,7 +265,6 @@ interface Size {
   height: number;
 }
 
-/** Size of the box centred on the node that still contains its whole neighbourhood (labels included). */
 export function focusExtent(
   centre: { x: number; y: number },
   box: { x1: number; x2: number; y1: number; y2: number },
@@ -292,10 +275,6 @@ export function focusExtent(
   };
 }
 
-/**
- * Zoom for focusing a node: its neighbourhood fills the panel up to a margin, within limits; a node without
- * neighbours gets a moderate fixed zoom instead of filling the panel.
- */
 export function focusZoom(extent: Size, viewport: Size, hasNeighbours: boolean): number {
   if (!hasNeighbours) {
     return FOCUS.isolatedZoom;

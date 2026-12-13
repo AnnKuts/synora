@@ -1,13 +1,5 @@
 export type InsertionKind = 'undoable' | 'fallback';
 
-/**
- * Replaces [start, end) of the textarea with `text` as one native editing step.
- *
- * `document.execCommand('insertText')` is deprecated, but Chromium (Electron 45) still implements it and it is the
- * only way to change a textarea from script while keeping the browser's undo / redo history. If it is missing or
- * refuses, `setRangeText` is used instead: the text and the input event are the same, but that change is not
- * recorded in the undo history, so the caller is told which path was taken.
- */
 export function replaceText(
   textarea: HTMLTextAreaElement,
   start: number,

@@ -13,7 +13,6 @@ interface NoteDetailsProps {
   notesById: ReadonlyMap<string, SnapshotNote>;
   onSelect: (id: string) => void;
   action?: ReactNode;
-  /** Notes related through shared tags (EXT-06), kept apart from the wiki-link statistics. */
   tagRelated?: { count: number; atLeast: boolean } | undefined;
 }
 
@@ -81,7 +80,6 @@ function LinkList({
   );
 }
 
-/** Neighbours of a note split by direction, each note once; a self-link is reported apart. */
 export function neighbourGroups(note: SnapshotNote) {
   const incoming = new Set(note.incoming.filter((id) => id !== note.id));
   const outgoing = new Set(note.outgoing.filter((id) => id !== note.id));

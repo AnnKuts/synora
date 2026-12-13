@@ -31,7 +31,6 @@ interface NoteEditorProps {
 }
 
 interface OpenMenu {
-  /** The range the inserted snippet replaces: the typed slash, or the selection when opened by shortcut. */
   start: number;
   end: number;
   position: { top: number; left: number };

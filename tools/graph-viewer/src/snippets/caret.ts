@@ -17,7 +17,6 @@ const COPIED = [
   'tabSize',
 ] as const;
 
-/** Caret position inside the textarea's box, measured with a hidden copy of its text (the usual mirror method). */
 export function caretOffset(
   textarea: HTMLTextAreaElement,
   position: number,

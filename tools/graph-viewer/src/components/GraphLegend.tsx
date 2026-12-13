@@ -13,7 +13,6 @@ export interface ConnectionCounts {
   mutual: number;
 }
 
-/** Neighbours of a note by direction; a note linked both ways counts once, as mutual; a self-link is left out. */
 export function connectionCounts(note: SnapshotNote): ConnectionCounts {
   const incoming = new Set(note.incoming.filter((id) => id !== note.id));
   const outgoing = new Set(note.outgoing.filter((id) => id !== note.id));
@@ -32,7 +31,6 @@ const ITEMS: Array<{
   { key: 'mutual', label: 'Mutual', icon: faArrowsLeftRight, className: 'relation-both' },
 ];
 
-/** Shown over the graph only while a note is selected and only for the kinds of connection it has. */
 export function GraphLegend({ note }: { note: SnapshotNote }) {
   const counts = connectionCounts(note);
   const shown = ITEMS.filter(({ key }) => counts[key] > 0);

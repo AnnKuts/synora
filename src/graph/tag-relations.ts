@@ -1,7 +1,6 @@
 import { compareNoteIds } from '../notes/note-id.js';
 import type { NoteId } from '../types/index.js';
 
-/** Two distinct notes that share tags; `notes` is in NoteId order, `sharedTags` sorted and unique. */
 export interface TagRelation {
   notes: [NoteId, NoteId];
   sharedTags: string[];
@@ -13,7 +12,6 @@ export interface TagRelatedNote {
 }
 
 export interface TagRelationOptions {
-  /** Least number of shared tags for a relation; an integer of at least 1, default 1. */
   minSharedTags?: number;
 }
 
@@ -25,11 +23,6 @@ export function minSharedTags(options: TagRelationOptions = {}): number {
   return value;
 }
 
-/**
- * Inverted index of note tags (tag -> notes) with the tags of each note. Tags compare as stored strings, the same
- * rule as the note metadata. Notes without tags are not stored. `set` and `remove` touch only the given note's
- * entries, so the incremental engine can keep the index current; relations are derived from it on demand.
- */
 export class TagIndex {
   private readonly tagsByNote = new Map<NoteId, ReadonlySet<string>>();
   private readonly notesByTag = new Map<string, Set<NoteId>>();
@@ -62,7 +55,6 @@ export class TagIndex {
     this.tagsByNote.delete(noteId);
   }
 
-  /** The other notes sharing at least `minShared` tags with the note, in NoteId order. */
   related(noteId: NoteId, minShared: number): TagRelatedNote[] {
     const tags = this.tagsByNote.get(noteId);
     if (tags === undefined) {
@@ -83,7 +75,6 @@ export class TagIndex {
       .map((other) => ({ noteId: other, sharedTags: this.shared(noteId, other) }));
   }
 
-  /** Tags of both notes, sorted; empty when either note has none. */
   shared(a: NoteId, b: NoteId): string[] {
     const left = this.tagsByNote.get(a);
     const right = this.tagsByNote.get(b);
@@ -94,7 +85,6 @@ export class TagIndex {
     return [...smaller].filter((tag) => larger.has(tag)).sort(compareNoteIds);
   }
 
-  /** Every relation once, lazily: notes in NoteId order, each paired with the related notes after it. */
   *relations(minShared: number): Generator<TagRelation, void, undefined> {
     for (const noteId of [...this.tagsByNote.keys()].sort(compareNoteIds)) {
       for (const { noteId: other, sharedTags } of this.related(noteId, minShared)) {

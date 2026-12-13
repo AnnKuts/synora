@@ -18,7 +18,6 @@ export interface SnapshotEdge {
   target: NoteId;
 }
 
-/** Tag relations for drawing: at most `limit`; `truncated` says that the engine has more (EXT-06). */
 export interface SnapshotTagRelations {
   relations: TagRelation[];
   truncated: boolean;
@@ -32,7 +31,6 @@ export interface GraphSnapshot {
   tagRelations: SnapshotTagRelations;
 }
 
-/** The viewer draws at most this many tag relations; the engine itself has no limit. */
 export const TAG_RELATION_LIMIT = 3000;
 
 export const NO_TAG_RELATIONS: SnapshotTagRelations = {

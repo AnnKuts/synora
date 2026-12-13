@@ -23,7 +23,6 @@ export const EXPLORER_WIDTH: Range = { min: 180, max: 480 };
 export const DETAILS_HEIGHT: Range = { min: 120, max: 640 };
 export const GRAPH_WIDTH: Range = { min: 260, max: 1200 };
 export const WORKSPACE_MIN_WIDTH = 360;
-/** Width of the rail that holds the expand control while the sidebar is collapsed. */
 export const SIDEBAR_RAIL_WIDTH = 34;
 export const LAYOUT_KEY = 'synora.layout.v4';
 
@@ -44,7 +43,6 @@ function clamp(value: number, { min, max }: Range): number {
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
-/** A single click on a node opens its note in Notes and Split; in Graph mode it only selects the node. */
 export function clickOpensNote(mode: GraphMode): boolean {
   return mode !== 'graph';
 }
@@ -57,7 +55,6 @@ export function withDetailsHeight(layout: Layout, height: number): Layout {
   return { ...layout, detailsHeight: clamp(height, DETAILS_HEIGHT) };
 }
 
-/** The right column holds the graph in Split mode, or only the details panel in Notes mode. */
 export function sideColumnShown(layout: Layout): boolean {
   return layout.graphMode === 'split' || (layout.graphMode === 'notes' && layout.infoOpen);
 }
@@ -66,7 +63,6 @@ export function withGraphWidth(layout: Layout, width: number): Layout {
   return { ...layout, graphWidth: clamp(width, GRAPH_WIDTH) };
 }
 
-/** Widths to draw in a window of the given width: the centre keeps its minimum; the right column shrinks first. */
 export function fittedWidths(
   layout: Layout,
   windowWidth: number,
@@ -131,6 +127,6 @@ export function storeLayout(layout: Layout): void {
   try {
     window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
   } catch {
-    // Storage may be unavailable (private window, blocked site data); the layout then lasts one session.
+    return;
   }
 }

@@ -30,7 +30,6 @@ interface GraphCanvasProps {
   selectedId: string | null;
   selectedEdge: EdgeSelection | null;
   matching: ReadonlySet<string> | null;
-  /** Tag relations to draw; empty while the layer is off. */
   tagRelations: readonly TagRelation[];
   onSelect: (id: string) => void;
   onOpen: (id: string) => void;
@@ -53,14 +52,8 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 }
 
-/** Moves the camera to the node with its neighbours in view; positions and layout stay as they are. */
 const focusedOn = new WeakMap<Core, { id: string; key: string | null }>();
 
-/**
- * Moves the camera to the node with its neighbours in view; positions and layout stay as they are. The canvas
- * size is refreshed first: the panel may have just changed (Graph -> Split on a node click), and centring on the
- * old size would leave the node off-centre in the narrower panel.
- */
 function focus(cy: Core, node: cytoscape.NodeSingular, animate = true): void {
   cy.resize();
   const links = node.connectedEdges().not('.tag-relation');
@@ -95,10 +88,6 @@ function fit(cy: Core): void {
   fitted.set(cy, viewportKey(cy));
 }
 
-/**
- * After the panel changes size: refit an untouched overview, or centre the focused note again while the user has not
- * moved or zoomed the graph since the focus.
- */
 function refitAfterResize(cy: Core): void {
   const key = viewportKey(cy);
   const untouched = fitted.get(cy) === key;

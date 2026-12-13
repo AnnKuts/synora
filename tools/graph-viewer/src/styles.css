@@ -92,8 +92,6 @@ button {
   font-size: var(--text-xs);
 }
 
-/* Layout */
-
 .app {
   display: flex;
   flex-direction: column;
@@ -267,8 +265,6 @@ button {
   text-align: center;
 }
 
-/* Controls */
-
 .toolbar {
   display: flex;
   align-items: center;
@@ -284,11 +280,6 @@ button {
   gap: 9px;
 }
 
-/*
- * logo.svg draws its symbol inside a 118 x 118 canvas, but the circles only reach x 10.2-107.8 and y 7.2-110.8.
- * The 104 x 104 square around the centre (59, 59) holds all of it, so the image is enlarged by 118 / 104 and moved
- * by 7 / 104 inside a clipping frame: the visible symbol fills the frame and the file stays as exported.
- */
 .brand-mark {
   --mark: 32px;
 
@@ -438,8 +429,6 @@ button {
   padding: 0 var(--space-3);
 }
 
-/* File explorer */
-
 .tree {
   margin: 0;
   padding: 0 0 var(--space-3);
@@ -549,8 +538,6 @@ span.tree-chevron {
 .note-title .dirty-mark .icon {
   color: var(--warning);
 }
-
-/* Note workspace */
 
 .workspace {
   display: flex;
@@ -735,8 +722,6 @@ button.tag:hover {
   outline: none;
 }
 
-/* Rendered Markdown */
-
 .markdown {
   word-break: break-word;
 }
@@ -879,8 +864,6 @@ button.tag:hover {
   border: 0;
   border-top: 1px solid var(--border);
 }
-
-/* Graph and information panel */
 
 .graph-column {
   display: grid;
@@ -1100,8 +1083,6 @@ button.tag:hover {
   color: var(--danger);
 }
 
-/* Wiki links in View mode */
-
 .wiki-link {
   padding: 0;
   border: 0;
@@ -1157,8 +1138,6 @@ button.wiki-link:hover {
 .wiki-candidate:hover {
   color: var(--accent);
 }
-
-/* Sidebar tabs and tag browser */
 
 .sidebar-tabs {
   display: flex;
@@ -1283,8 +1262,6 @@ button.wiki-link:hover {
   white-space: nowrap;
 }
 
-/* Snippets in the editor */
-
 .note-editor-frame {
   position: relative;
   display: flex;
@@ -1392,8 +1369,6 @@ button.wiki-link:hover {
   color: var(--muted);
   font-size: var(--text-xs);
 }
-
-/* Connections of the selected note: colour, arrow and text together */
 
 .relation-in {
   color: var(--incoming);

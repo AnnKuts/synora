@@ -8,12 +8,10 @@ export function lineStart(text: string, position: number): number {
   return text.lastIndexOf('\n', position - 1) + 1;
 }
 
-/** D-020: a frontmatter block can only start with a `---` line at the very beginning of the file. */
 export function hasFrontmatter(text: string): boolean {
   return FRONTMATTER_OPENING.test(text);
 }
 
-/** True inside a fenced code block (fences opened above and not closed) or an inline code span of the line. */
 export function insideCode(text: string, position: number): boolean {
   const start = lineStart(text, position);
   let open: { char: string; length: number } | null = null;
@@ -41,7 +39,6 @@ export interface FoundAbbreviation {
   end: number;
 }
 
-/** An abbreviation that ends at the caret and starts at the line start or after a space or tab. */
 export function abbreviationBefore(text: string, caret: number): FoundAbbreviation | null {
   const match = ABBREVIATION.exec(text.slice(lineStart(text, caret), caret));
   const abbreviation = match?.[1];
@@ -50,7 +47,6 @@ export function abbreviationBefore(text: string, caret: number): FoundAbbreviati
     : { abbreviation, start: caret - abbreviation.length, end: caret };
 }
 
-/** A `/` just typed at the line start or after a space or tab, outside code, opens the snippet menu. */
 export function slashOpensMenu(text: string, caret: number): boolean {
   const slash = caret - 1;
   if (text.charAt(slash) !== '/') {
@@ -63,10 +59,6 @@ export function slashOpensMenu(text: string, caret: number): boolean {
   );
 }
 
-/**
- * Whether the snippet may replace [start, end) of the text; null if it may, otherwise the reason.
- * The replaced range (the abbreviation, the slash or the selection) is ignored when the rest is checked.
- */
 export function refusal(snippet: Snippet, text: string, start: number, end: number): string | null {
   const rest = text.slice(0, start) + text.slice(end);
   if (insideCode(rest, start)) {

@@ -16,7 +16,6 @@ export interface EdgeSelection {
   source: string;
   target: string;
   mutual: boolean;
-  /** Present for a tag relation (undirected, derived from shared tags); absent for a wiki-link edge. */
   sharedTags?: string[];
 }
 
@@ -33,7 +32,6 @@ export function graphStatistics(snapshot: GraphSnapshot): GraphStatistics {
   };
 }
 
-/** The wiki-link occurrences behind one direction of an edge, as the engine resolved them. */
 export function edgeLinks(
   notesById: ReadonlyMap<string, SnapshotNote>,
   source: string,
@@ -50,13 +48,10 @@ interface InfoPanelProps {
   notesById: ReadonlyMap<string, SnapshotNote>;
   onSelect: (id: string) => void;
   tagMatch?: { tag: string; count: number } | null;
-  /** Graph statistics and the empty-state prompt belong to Graph and Split, not to Notes. */
   overview?: boolean;
   onOpenNote?: (id: string) => void;
-  /** Activates the tag filter, used by the shared-tag chips of a tag relation. */
   onTag?: (tag: string) => void;
   tagRelatedOf?: (id: string) => { count: number; atLeast: boolean };
-  /** The note open in the workspace; a selected node that is already open needs no Open action. */
   openNoteId?: string | null;
 }
 
@@ -142,7 +137,6 @@ function EdgeDetails({
   );
 }
 
-/** A derived relation between two notes that share tags: undirected, not a wiki link (EXT-06). */
 function TagRelationDetails({
   notes,
   sharedTags,

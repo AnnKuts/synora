@@ -430,7 +430,6 @@ export class SynoraEngine implements SynoraApi {
     return this.state.analysis.getPageRank(options);
   }
 
-  /** Derived, undirected relations between notes sharing tags; separate from the wiki-link graph (EXT-06). */
   iterateTagRelations(options?: TagRelationOptions): Generator<TagRelation, void, undefined> {
     return this.state.tags.relations(minSharedTags(options));
   }

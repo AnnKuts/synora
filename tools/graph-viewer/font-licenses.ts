@@ -9,7 +9,6 @@ export const FONT_LICENSES: Record<string, string> = {
   'assets/IBM-Plex-Mono-LICENSE.txt': '@fontsource/ibm-plex-mono/LICENSE',
 };
 
-/** Ships the SIL OFL 1.1 texts of the bundled IBM Plex fonts next to the font files. */
 export function fontLicenses(): Plugin {
   return {
     name: 'synora-font-licenses',

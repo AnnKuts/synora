@@ -19,7 +19,6 @@ import {
   slotCharacter,
 } from '../editor/inline-format.js';
 
-// Deeper containers are shown as source text, so a deeply nested note cannot exhaust the render stack.
 const MAX_DEPTH = 64;
 const MARKDOWN_EXTENSION = /\.md$/;
 
@@ -49,11 +48,6 @@ function displayText(target: string, heading: string | null, label: string | nul
   return heading === null ? target : `${target} > ${heading}`;
 }
 
-/**
- * Wiki links of the note body with their positions (from the engine's extractor) and their resolution (from the
- * snapshot, which lists the same occurrences in the same order). If the two disagree, the file changed after the
- * graph was built and every link is marked `unknown` instead of guessing.
- */
 export function renderedWikiLinks(
   document: DocumentNode,
   body: string,

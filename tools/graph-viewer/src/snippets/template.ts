@@ -6,7 +6,6 @@ export interface TabStop {
 
 export interface Expansion {
   text: string;
-  /** Numbered stops in ascending order, then the final stop ($0, at the end if the body has none). */
   stops: TabStop[];
 }
 

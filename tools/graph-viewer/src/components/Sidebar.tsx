@@ -87,7 +87,6 @@ export function Sidebar({
   );
 }
 
-/** Narrow column left in place of the collapsed sidebar, with the control that expands it again. */
 export function SidebarRail({ onExpand }: { onExpand: () => void }) {
   return (
     <nav className="sidebar-rail" aria-label="Sidebar">

@@ -8,7 +8,6 @@ const electronRoot = dirname(fileURLToPath(import.meta.url));
 const ENTRIES = { main: 'main.ts', preload: 'preload.ts' } as const;
 const ICON_SOURCE = join(electronRoot, '..', '..', '..', 'assets', 'brand', 'app-icon.png');
 
-/** Puts the application icon next to main.cjs, where the main process looks for it. */
 function appIcon(): Plugin {
   return {
     name: 'synora-app-icon',
