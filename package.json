@@ -45,7 +45,8 @@
     "graph:visualize": "vite --config tools/graph-viewer/vite.config.ts --",
     "graph:build": "vite build --config tools/graph-viewer/vite.config.ts --",
     "graph:desktop": "npm run dev --",
-    "build:desktop": "vite build --config tools/graph-viewer/electron/vite.config.ts --mode main && vite build --config tools/graph-viewer/electron/vite.config.ts --mode preload && vite build --config tools/graph-viewer/vite.desktop.config.ts"
+    "build:desktop": "vite build --config tools/graph-viewer/electron/vite.config.ts --mode main && vite build --config tools/graph-viewer/electron/vite.config.ts --mode preload && vite build --config tools/graph-viewer/vite.desktop.config.ts",
+    "package:desktop": "npm run build:desktop && electron-builder --config electron-builder.yml --mac --arm64 --publish never"
   },
   "devDependencies": {
     "@fontsource/ibm-plex-mono": "5.3.2",
@@ -64,6 +65,7 @@
     "commonmark-spec": "0.31.2",
     "cytoscape": "^3.35.0",
     "electron": "45.4.1",
+    "electron-builder": "26.18.0",
     "fast-check": "^4.11.0",
     "markdown-it": "^15.0.3",
     "markdown-it-mark": "^4.0.0",

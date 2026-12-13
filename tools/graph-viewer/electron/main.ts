@@ -56,7 +56,7 @@ const appIcon = join(__dirname, APP_ICON);
 
 app.setName('synora');
 app.setAboutPanelOptions({ applicationName: 'synora', iconPath: appIcon });
-const developmentUrl = process.env['SYNORA_VIEWER_URL'];
+const developmentUrl = app.isPackaged ? undefined : process.env['SYNORA_VIEWER_URL'];
 
 protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },

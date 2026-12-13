@@ -88,6 +88,10 @@ Wiki-посилання: `[[Note]]`, `[[Folder/Note]]`, `[[Note|Label]]`, `[[Not
 
 ## Вимоги та встановлення
 
+Для macOS Apple Silicon доступне пакування самостійного застосунку: `npm run package:desktop`.
+Інструкції зі збирання, встановлення та запуску непідписаного застосунку — у
+[desktop packaging](docs/desktop-packaging.md). Для запуску готового `.app` Node.js і репозиторій не потрібні.
+
 - Робота з клоном репозиторію (`npm ci`, збірка, тести, `synora visualize`): Node.js 22.12 або новіший (перевірено на Node.js 24.13.1, npm 11.8.0). Цього потребують devDependencies, зокрема Electron 45 для десктопного переглядача. Вимогу задано в `devEngines` у `package.json`: npm 10.9+ зупиняє `npm ci` на старішому Node.js з помилкою `EBADDEVENGINES`.
 - Скомпільована бібліотека та CLI з `dist/` самі по собі потребують Node.js 20 або новішого (`engines`); ця вимога не змінилася.
 
