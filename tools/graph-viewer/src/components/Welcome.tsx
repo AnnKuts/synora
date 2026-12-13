@@ -36,12 +36,15 @@ export function Welcome({ onOpenVault, onCreateVault, onOpened }: WelcomeProps) 
 
   return (
     <main className="welcome" aria-label="Welcome">
-      <span className="brand">
-        <span className="brand-mark">
-          <img src={logo} alt="" />
+      <div className="welcome-intro">
+        <span className="brand">
+          <span className="brand-mark">
+            <img src={logo} alt="" />
+          </span>
+          <span className="brand-name">synora</span>
         </span>
-        <span className="brand-name">synora</span>
-      </span>
+        <p className="welcome-tagline">Your knowledge, connected.</p>
+      </div>
       <div className="welcome-actions">
         <button
           type="button"
@@ -50,11 +53,11 @@ export function Welcome({ onOpenVault, onCreateVault, onOpened }: WelcomeProps) 
           onClick={() => run(onOpenVault)}
         >
           <Icon icon={faFolderOpen} />
-          <span>Open vault</span>
+          <span>Open existing vault</span>
         </button>
         <button type="button" className="button" disabled={busy} onClick={() => run(onCreateVault)}>
           <Icon icon={faFolderPlus} />
-          <span>Create vault</span>
+          <span>Create new vault</span>
         </button>
       </div>
       {message !== null && (

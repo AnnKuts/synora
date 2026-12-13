@@ -89,9 +89,11 @@ describe('Welcome screen', () => {
     );
 
     expect(html).toContain('synora');
+    expect(html).toContain('Your knowledge, connected.');
     expect(html.match(/<button/g)).toHaveLength(2);
-    expect(html).toContain('Open vault');
-    expect(html).toContain('Create vault');
+    expect(html.indexOf('Open existing vault')).toBeLessThan(html.indexOf('Create new vault'));
+    expect(html).toMatch(/class="button primary"[^>]*>.*Open existing vault/);
+    expect(html).toMatch(/class="button"[^>]*>.*Create new vault/);
     expect(html).not.toContain('role="alert"');
   });
 });
