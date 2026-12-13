@@ -175,8 +175,12 @@ async function checkDestination(root: string, to: NoteId): Promise<void> {
     try {
       isDirectory = (await lstat(path)).isDirectory();
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') {
         return;
+      }
+      if (code === 'ENAMETOOLONG') {
+        throw new RenameError('invalid-path', [to], { cause: error });
       }
       throw new ScanError(path, reasonFor(error), error);
     }
@@ -287,7 +291,24 @@ export class SynoraEngine implements SynoraApi {
         notes.push(this.parse(file));
       }
     }
+    const invalidIds = await this.existingInvalidIds(root);
     this.state.apply(notes, [...deleted, ...excluded]);
+    this.invalidIds = invalidIds;
+  }
+
+  private async existingInvalidIds(root: string): Promise<string[]> {
+    if (this.invalidIds.length === 0) {
+      return this.invalidIds;
+    }
+    const checks = await Promise.all(
+      this.invalidIds.map((path) =>
+        lstat(join(root, path)).then(
+          (stats) => (stats.isFile() ? path : null),
+          () => null,
+        ),
+      ),
+    );
+    return checks.filter((path): path is string => path !== null);
   }
 
   private async renameNow(from: NoteId, to: NoteId): Promise<RenameResult> {
@@ -363,7 +384,9 @@ export class SynoraEngine implements SynoraApi {
       if (failures.length > 0) {
         throw new RenameError('rollback-failed', failures, { cause: error });
       }
-      throw new RenameError('write-failed', [failedPath], { cause: error });
+      const reason =
+        (error as NodeJS.ErrnoException).code === 'ENAMETOOLONG' ? 'invalid-path' : 'write-failed';
+      throw new RenameError(reason, [failedPath], { cause: error });
     }
   }
 

@@ -45,6 +45,57 @@ function knowledgeRecord(knowledge: KnowledgeGraph) {
   };
 }
 
+function edgeSet(engine: SynoraEngine): Set<string> {
+  return new Set(engine.getEdges().map(({ from, to }) => `${from}\0${to}`));
+}
+
+function expectValidPath(
+  edges: ReadonlySet<string>,
+  path: readonly string[],
+  from: string,
+  to: string,
+): void {
+  expect(path[0]).toBe(from);
+  expect(path.at(-1)).toBe(to);
+  for (let i = 0; i < path.length - 1; i++) {
+    expect(edges.has(`${path[i]}\0${path[i + 1]}`)).toBe(true);
+  }
+}
+
+function expectValidCycle(edges: ReadonlySet<string>, cycle: readonly string[]): void {
+  expect(cycle.length).toBeGreaterThanOrEqual(2);
+  expect(cycle[0]).toBe(cycle.at(-1));
+  const interior = cycle.slice(0, -1);
+  expect(new Set(interior).size).toBe(interior.length);
+  for (let i = 0; i < cycle.length - 1; i++) {
+    expect(edges.has(`${cycle[i]}\0${cycle[i + 1]}`)).toBe(true);
+  }
+}
+
+function expectEquivalentPathsAndCycle(engine: SynoraEngine, fresh: SynoraEngine): void {
+  const edges = edgeSet(engine);
+  const engineCycle = engine.findCycle();
+  const freshCycle = fresh.findCycle();
+  expect(engineCycle !== null).toBe(freshCycle !== null);
+  if (engineCycle !== null) {
+    expectValidCycle(edges, engineCycle);
+  }
+  const ids = engine.getNotes().map((note) => note.id);
+  for (const from of ids) {
+    for (const to of ids) {
+      const actual = engine.findShortestPath(from, to);
+      const expected = fresh.findShortestPath(from, to);
+      if (expected === null) {
+        expect(actual).toBeNull();
+      } else {
+        expect(actual).not.toBeNull();
+        expect(actual!.length).toBe(expected.length);
+        expectValidPath(edges, actual!, from, to);
+      }
+    }
+  }
+}
+
 function engineRecord(engine: SynoraEngine) {
   const notes = engine.getNotes();
   const cycle = engine.findCycle();
@@ -137,6 +188,7 @@ describe('AC-11.6: update() equals a fresh build after every step of a generated
               const fresh = new SynoraEngine();
               await fresh.build(root);
               expect(engineRecord(engine)).toEqual(engineRecord(fresh));
+              expectEquivalentPathsAndCycle(engine, fresh);
             }
           } finally {
             await rm(root, { recursive: true, force: true });

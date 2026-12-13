@@ -95,7 +95,7 @@ function outside(text: string, spans: ReadonlyArray<{ start: number; end: number
   return parts;
 }
 
-describe('SynoraEngine.renameNote() — generated vaults on real folders (extension x3)', () => {
+describe('SynoraEngine.renameNote() — generated vaults on real folders (EXT-03)', () => {
   it(
     'a rename either rewrites exactly the links to the note and equals a fresh build, or changes nothing',
     async () => {

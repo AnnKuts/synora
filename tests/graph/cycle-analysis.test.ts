@@ -9,7 +9,7 @@ function allCycles(ids: string[], edges: Array<[string, string]>): string[][] {
   return [...analysisOf(ids, edges).iterateElementaryCycles()];
 }
 
-describe('GraphAnalysis — strongly connected components (iterative Tarjan, extension x4)', () => {
+describe('GraphAnalysis — strongly connected components (iterative Tarjan, EXT-04)', () => {
   it('groups notes that reach each other, keeps every other note alone and orders members and components by NoteId', () => {
     const analysis = analysisOf(
       ['e', 'd', 'c', 'b', 'a', 'f'],
@@ -56,7 +56,7 @@ describe('GraphAnalysis — strongly connected components (iterative Tarjan, ext
   });
 });
 
-describe('GraphAnalysis — elementary cycles (Johnson, lazy, extension x4)', () => {
+describe('GraphAnalysis — elementary cycles (Johnson, lazy, EXT-04)', () => {
   it('lists every elementary cycle once, starting at its smallest note, closed like findCycle()', () => {
     expect(
       allCycles(

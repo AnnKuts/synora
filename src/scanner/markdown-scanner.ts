@@ -1,6 +1,6 @@
 import { compareNoteIds, fileNameOf, isValidNoteId } from '../notes/note-id.js';
-import { lstat, readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
 
 export interface ScannedFile {
   fileName: string;
@@ -61,6 +61,14 @@ export async function isSelectedFile(root: string, relativePath: string): Promis
     if (!included) {
       return false;
     }
+  }
+  const [realRoot, realPath] = await Promise.all([
+    attempt(root, () => realpath(root)),
+    attempt(path, () => realpath(path)),
+  ]);
+  const actual = relative(realRoot, realPath).split(sep).join('/');
+  if (actual !== relativePath) {
+    throw new ScanError(path, 'not-found', undefined);
   }
   return true;
 }
