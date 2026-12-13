@@ -13,6 +13,7 @@ import {
 } from 'electron';
 import { type NoteService, openVault } from '../note-service.js';
 import type { UnsavedChoice, VaultAction, VaultOpenResult } from '../src/desktop-api.js';
+import type { EntryDeleteResult } from '../src/note-source.js';
 import type { GraphSnapshot } from '../src/snapshot.js';
 import { prepareNewVault } from '../vault-directory.js';
 import {
@@ -29,6 +30,7 @@ import {
   READ_NOTE_CHANNEL,
   RENAME_NOTE_CHANNEL,
   REVEAL_CHANNEL,
+  DELETE_ENTRY_CHANNEL,
   SAVE_NOTE_CHANNEL,
 } from './ipc.js';
 import {
@@ -37,6 +39,7 @@ import {
   directoryArgument,
   entryRequestHandlers,
   fileRequestHandlers,
+  pathRequestHandler,
   graphRequestHandler,
   noteRequestHandlers,
   RENDERER_ENTRY,
@@ -128,6 +131,35 @@ async function openChosen(
     });
   }
   return { ok: false, cancelled: false, message };
+}
+
+async function deleteEntry(window: BrowserWindow, path: string): Promise<EntryDeleteResult> {
+  const service = currentVault();
+  const target = await service.deletionTarget(path);
+  if (!target.ok) {
+    return target;
+  }
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const options = {
+    type: 'warning' as const,
+    buttons: ['Move to Trash', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    message: `Move "${name}" to the Trash?`,
+    detail: target.folder
+      ? `The folder and everything in it (${target.notes.length} ${target.notes.length === 1 ? 'note' : 'notes'}) will be moved to the Trash. Links to these notes stay as unresolved links.`
+      : 'Links to this note stay as unresolved links.',
+  };
+  const { response } = await dialog.showMessageBox(window, options);
+  if (response !== 0) {
+    return { ok: false, cancelled: true };
+  }
+  try {
+    await shell.trashItem(target.absolute);
+  } catch (error) {
+    return { ok: false, message: `Cannot move ${path} to the Trash: ${(error as Error).message}` };
+  }
+  return service.removed(target.notes);
 }
 
 async function confirmUnsaved(window: BrowserWindow): Promise<UnsavedChoice> {
@@ -272,6 +304,20 @@ async function start(): Promise<void> {
   ipcMain.handle(
     CONFIRM_UNSAVED_CHANNEL,
     vaultRequestHandler(() => confirmUnsaved(window), developmentUrl),
+  );
+  ipcMain.handle(
+    DELETE_ENTRY_CHANNEL,
+    pathRequestHandler(async (path) => {
+      const result = await deleteEntry(window, path);
+      if (!result.ok && !('cancelled' in result)) {
+        await dialog.showMessageBox(window, {
+          type: 'warning',
+          message: 'The item could not be deleted.',
+          detail: result.message,
+        });
+      }
+      return result;
+    }, developmentUrl),
   );
   Menu.setApplicationMenu(vaultMenu(window));
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

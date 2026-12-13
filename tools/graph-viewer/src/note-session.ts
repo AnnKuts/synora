@@ -23,6 +23,7 @@ export type NoteAction =
   | { type: 'created'; note: NoteContent }
   | { type: 'refreshed'; note: NoteContent }
   | { type: 'renamed'; from: string; note: NoteContent }
+  | { type: 'removed'; ids: readonly string[] }
   | { type: 'change'; text: string }
   | { type: 'saveStarted' }
   | { type: 'saved'; note: NoteContent }
@@ -126,6 +127,19 @@ export function noteSession(session: NoteSession, action: NoteAction): NoteSessi
         },
         pending: null,
       };
+    }
+    case 'removed': {
+      const gone = new Set(action.ids);
+      const history = session.history.filter((id) => !gone.has(id));
+      const pending =
+        session.pending?.kind === 'open' &&
+        session.pending.id !== null &&
+        gone.has(session.pending.id)
+          ? null
+          : session.pending;
+      return session.selectedId !== null && gone.has(session.selectedId)
+        ? { selectedId: null, history, panel: { kind: 'empty' }, pending: null }
+        : { ...session, history, pending };
     }
     case 'renamed': {
       const moved = (id: string) => (id === action.from ? action.note.id : id);

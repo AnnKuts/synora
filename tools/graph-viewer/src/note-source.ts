@@ -32,6 +32,11 @@ export type FolderCreateResult = { ok: true; path: string; folders: string[] } |
 export type NoteRenameResult =
   { ok: true; from: string; note: NoteContent; snapshot: GraphSnapshot } | NoteFailure;
 
+export type EntryDeleteResult =
+  | { ok: true; deleted: string[]; snapshot: GraphSnapshot; folders: string[] }
+  | { ok: false; cancelled: true }
+  | NoteFailure;
+
 export interface NoteSource {
   readNote(id: string): Promise<NoteReadResult>;
   saveNote?: (id: string, text: string, baseline: string) => Promise<NoteSaveResult>;
@@ -40,6 +45,7 @@ export interface NoteSource {
   createFolder?: (parent: string, name: string) => Promise<FolderCreateResult>;
   renameNote?: (id: string, name: string) => Promise<NoteRenameResult>;
   revealPath?: (path: string) => Promise<void>;
+  deleteEntry?: (path: string) => Promise<EntryDeleteResult>;
 }
 
 export function editableText(note: NoteContent): string {

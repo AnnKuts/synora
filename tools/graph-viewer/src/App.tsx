@@ -6,6 +6,7 @@ import {
   faFolderOpen,
   faFolderPlus,
   faPen,
+  faTrashCan,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
@@ -260,6 +261,30 @@ export function App({
             onSelect: () => void reveal(path),
           },
         ];
+  const deleteEntry = async (path: string) => {
+    if (source.deleteEntry === undefined) {
+      return;
+    }
+    const inside = (id: string) => id === path || id.startsWith(`${path}/`);
+    if (dirty && selectedId !== null && inside(selectedId)) {
+      const confirm = switching?.controls.confirmUnsaved;
+      if (confirm === undefined || !(await mayLeaveVault(true, () => confirm(), saveNow))) {
+        return;
+      }
+    }
+    const result = await source.deleteEntry(path);
+    if (!result.ok) {
+      return;
+    }
+    setSnapshot(result.snapshot);
+    setFolders(result.folders);
+    setSelectedFolder((current) => (current !== null && inside(current) ? null : current));
+    dispatch({ type: 'removed', ids: result.deleted });
+  };
+  const deleteItem = (path: string): MenuItem[] =>
+    source.deleteEntry === undefined
+      ? []
+      : [{ label: 'Delete', icon: faTrashCan, onSelect: () => void deleteEntry(path) }];
   const explorerItems = (target: ExplorerTarget): MenuItem[] => {
     const create = (folder: string): MenuItem[] =>
       canCreate
@@ -280,7 +305,7 @@ export function App({
       case 'root':
         return create('');
       case 'folder':
-        return [...create(target.path), ...revealItem(target.path)];
+        return [...create(target.path), ...revealItem(target.path), ...deleteItem(target.path)];
       case 'note': {
         const { id } = target;
         return [
@@ -302,6 +327,7 @@ export function App({
                     }),
                 },
               ]),
+          ...deleteItem(id),
         ];
       }
     }

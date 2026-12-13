@@ -159,6 +159,19 @@ export function entryRequestHandlers(
   };
 }
 
+export function pathRequestHandler<T>(
+  action: (path: string) => Promise<T>,
+  developmentUrl: string | undefined,
+): (event: GraphRequest, ...args: unknown[]) => Promise<T> {
+  return async (event, ...args) => {
+    checkSender(event, developmentUrl, 'File');
+    if (!strings(args, 1)) {
+      throw new Error('The request takes one path');
+    }
+    return action(args[0] as string);
+  };
+}
+
 export function fileRequestHandlers(
   service: Pick<NoteService, 'renameNote'>,
   reveal: (path: string) => Promise<void>,

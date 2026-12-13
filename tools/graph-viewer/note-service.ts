@@ -6,9 +6,11 @@ import { readFrontmatter } from '../../src/knowledge/frontmatter.js';
 import { isSelectedFile } from '../../src/scanner/markdown-scanner.js';
 import { type EntryKind, folderOf, newEntryPath } from './src/new-entry.js';
 import type {
+  EntryDeleteResult,
   FolderCreateResult,
   NoteContent,
   NoteCreateResult,
+  NoteFailure,
   NoteReadResult,
   NoteRenameResult,
   NoteSaveResult,
@@ -207,6 +209,34 @@ export class NoteService {
     return (await isSelectedFile(this.root, path).catch(() => false))
       ? join(this.root, path)
       : null;
+  }
+
+  async deletionTarget(
+    path: string,
+  ): Promise<{ ok: true; absolute: string; notes: string[]; folder: boolean } | NoteFailure> {
+    if (path === '') {
+      return { ok: false, message: 'The vault itself cannot be deleted' };
+    }
+    const ids = this.engine.getNotes().map((note) => note.id);
+    if (ids.includes(path)) {
+      return (await isSelectedFile(this.root, path).catch(() => false))
+        ? { ok: true, absolute: join(this.root, path), notes: [path], folder: false }
+        : { ok: false, message: `${path} is no longer a regular file inside the vault` };
+    }
+    if (!(await this.isVaultFolder(path))) {
+      return { ok: false, message: `${path} is not a note or folder of this vault` };
+    }
+    const notes = ids.filter((id) => id.startsWith(`${path}/`));
+    return { ok: true, absolute: join(this.root, path), notes, folder: true };
+  }
+
+  async removed(notes: string[]): Promise<EntryDeleteResult> {
+    try {
+      await this.engine.update({ added: [], modified: [], deleted: notes });
+    } catch (error) {
+      return { ok: false, message: `Deleted, but the graph was not updated: ${reasonOf(error)}` };
+    }
+    return { ok: true, deleted: notes, snapshot: this.snapshot(), folders: await this.folders() };
   }
 
   async revealPath(path: string): Promise<string | null> {

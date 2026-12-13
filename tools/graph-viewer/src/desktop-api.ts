@@ -1,4 +1,5 @@
 import type {
+  EntryDeleteResult,
   FolderCreateResult,
   NoteCreateResult,
   NoteReadResult,
@@ -35,6 +36,7 @@ export interface SynoraDesktopApi extends VaultControls {
   createFolder(parent: string, name: string): Promise<FolderCreateResult>;
   renameNote(id: string, name: string): Promise<NoteRenameResult>;
   revealPath(path: string): Promise<void>;
+  deleteEntry(path: string): Promise<EntryDeleteResult>;
 }
 
 declare global {
