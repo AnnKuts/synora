@@ -1,6 +1,5 @@
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -317,18 +316,17 @@ describe('synora open', () => {
     const unicode = join(parent, 'нотатки é');
     await mkdir(unicode, { recursive: true });
     const { calls, launchViewer } = recordingLauncher();
-    const cwd = process.cwd();
-    process.chdir(vault);
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(vault);
     try {
       await run(launchViewer, 'open', '.');
       await run(launchViewer, 'open', '--dir', relative(vault, unicode));
     } finally {
-      process.chdir(cwd);
+      cwd.mockRestore();
     }
     await run(launchViewer, 'open', vault);
 
     expect(calls.map((path) => path?.normalize('NFC'))).toEqual(
-      [realpathSync(vault), realpathSync(unicode), vault].map((path) => path.normalize('NFC')),
+      [vault, unicode, vault].map((path) => path.normalize('NFC')),
     );
   });
 
