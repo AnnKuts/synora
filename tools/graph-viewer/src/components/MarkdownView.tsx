@@ -261,7 +261,13 @@ function alignment(cell: TableCell): { textAlign: 'left' | 'center' | 'right' } 
 }
 
 function table(node: ParagraphNode, context: Context, text: string): ReactNode {
-  const layout = tableLayout(text, node.span.start, node.span.end, context.links);
+  const codeSpans = node.children.flatMap((child) =>
+    child.type === 'inlineCode' ? [child.span] : [],
+  );
+  const layout = tableLayout(text, node.span.start, node.span.end, [
+    ...context.links,
+    ...codeSpans,
+  ]);
   if (layout === null) {
     return null;
   }

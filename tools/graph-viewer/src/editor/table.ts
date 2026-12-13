@@ -60,15 +60,15 @@ function trimmed(text: string, start: number, end: number): Range {
   return { start: from, end: to };
 }
 
-function cellRanges(text: string, line: Range, links: readonly Range[]): Range[] {
+function cellRanges(text: string, line: Range, atomic: readonly Range[]): Range[] {
   const { start: from } = trimmed(text, line.start, line.end);
   let position = text[from] === '|' ? from + 1 : from;
   let cellStart = position;
   const cells: Range[] = [];
   while (position < line.end) {
-    const link = insideRange(position, links);
-    if (link !== undefined) {
-      position = link.end;
+    const whole = insideRange(position, atomic);
+    if (whole !== undefined) {
+      position = whole.end;
       continue;
     }
     const char = text[position];
@@ -98,12 +98,12 @@ export function tableLayout(
   text: string,
   start: number,
   end: number,
-  links: readonly Range[],
+  atomic: readonly Range[],
 ): TableLayout | null {
   if (!text.slice(start, end).includes('|')) {
     return null;
   }
-  const tokens = tables.parse(blank(text, links, start, end), {});
+  const tokens = tables.parse(blank(text, atomic, start, end), {});
   const open = tokens[0];
   const closeIndex = tokens.findIndex((token) => token.type === 'table_close');
   if (open?.type !== 'table_open' || closeIndex !== tokens.length - 1) {
@@ -125,7 +125,7 @@ export function tableLayout(
   if (headerLine === undefined || bodyLines.length !== bodyRows) {
     return null;
   }
-  const header = cellRanges(text, headerLine, links);
+  const header = cellRanges(text, headerLine, atomic);
   if (header.length !== aligns.length) {
     return null;
   }
@@ -137,7 +137,7 @@ export function tableLayout(
   return {
     header: header.map(cell),
     rows: bodyLines.map((line) => {
-      const cells = cellRanges(text, line, links);
+      const cells = cellRanges(text, line, atomic);
       return aligns.map((_, index) => cell(cells[index], index));
     }),
   };

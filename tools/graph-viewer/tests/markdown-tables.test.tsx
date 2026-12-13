@@ -90,6 +90,12 @@ describe('MarkdownView: tables', () => {
     expect(html.match(/<tr>/g)).toHaveLength(3);
   });
 
+  it('keeps a code span with a pipe in one cell, as the parser reads it', () => {
+    const html = view('| a | b |\n|---|---|\n| `x|y` | z |');
+
+    expect(html).toContain('<tbody><tr><td><code>x|y</code></td><td>z</td></tr></tbody>');
+  });
+
   it('shows an escaped pipe as a pipe and leaves text that is not a table as a paragraph', () => {
     expect(view('| A |\n|---|\n| x \\| y |')).toContain('<td>x | y</td>');
     expect(view('just a | pipe')).toBe('<div class="markdown"><p>just a | pipe</p></div>');
