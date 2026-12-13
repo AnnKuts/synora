@@ -1,15 +1,20 @@
-import { contextBridge, ipcRenderer } from 'electron';
-import type { SynoraDesktopApi } from '../src/desktop-api.js';
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import type { SynoraDesktopApi, VaultAction } from '../src/desktop-api.js';
 import {
+  CLOSE_VAULT_CHANNEL,
+  CONFIRM_UNSAVED_CHANNEL,
   CREATE_FOLDER_CHANNEL,
   CREATE_NOTE_CHANNEL,
   CREATE_VAULT_CHANNEL,
   GET_GRAPH_CHANNEL,
   LIST_FOLDERS_CHANNEL,
+  MENU_ACTION_CHANNEL,
   OPEN_VAULT_CHANNEL,
   READ_NOTE_CHANNEL,
   SAVE_NOTE_CHANNEL,
 } from './ipc.js';
+
+const MENU_ACTIONS = new Set<unknown>(['open', 'create', 'close']);
 
 const api: SynoraDesktopApi = {
   getGraph: () => ipcRenderer.invoke(GET_GRAPH_CHANNEL),
@@ -17,6 +22,19 @@ const api: SynoraDesktopApi = {
   saveNote: (id, text, baseline) => ipcRenderer.invoke(SAVE_NOTE_CHANNEL, id, text, baseline),
   openVault: () => ipcRenderer.invoke(OPEN_VAULT_CHANNEL),
   createVault: () => ipcRenderer.invoke(CREATE_VAULT_CHANNEL),
+  closeVault: () => ipcRenderer.invoke(CLOSE_VAULT_CHANNEL),
+  confirmUnsaved: () => ipcRenderer.invoke(CONFIRM_UNSAVED_CHANNEL),
+  onMenuAction: (listener) => {
+    const forward = (_event: IpcRendererEvent, action: unknown) => {
+      if (MENU_ACTIONS.has(action)) {
+        listener(action as VaultAction);
+      }
+    };
+    ipcRenderer.on(MENU_ACTION_CHANNEL, forward);
+    return () => {
+      ipcRenderer.removeListener(MENU_ACTION_CHANNEL, forward);
+    };
+  },
   listFolders: () => ipcRenderer.invoke(LIST_FOLDERS_CHANNEL),
   createNote: (folder, name) => ipcRenderer.invoke(CREATE_NOTE_CHANNEL, folder, name),
   createFolder: (parent, name) => ipcRenderer.invoke(CREATE_FOLDER_CHANNEL, parent, name),

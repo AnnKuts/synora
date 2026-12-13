@@ -197,6 +197,66 @@ button {
   font-size: var(--text-md);
 }
 
+.context-menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 200px;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.context-menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--row);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: default;
+}
+
+.context-menu button:hover,
+.context-menu button:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.context-menu .icon {
+  width: var(--icon-row);
+  height: var(--icon-row);
+  color: var(--muted);
+}
+
+.brand-button {
+  padding: 2px var(--space-1);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.brand-button:hover,
+.brand-button[aria-expanded='true'] {
+  background: var(--hover);
+}
+
+.brand-button .brand-chevron {
+  width: 9px;
+  height: 9px;
+  color: var(--muted);
+  opacity: 0.7;
+}
+
 .welcome-error {
   max-width: 280px;
   margin: 0;

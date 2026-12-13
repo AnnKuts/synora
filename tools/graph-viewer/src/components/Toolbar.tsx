@@ -1,4 +1,5 @@
 import {
+  faChevronDown,
   faCircleInfo,
   faCircleNodes,
   faFileLines,
@@ -14,6 +15,8 @@ interface ToolbarProps {
   onGraphMode: (mode: GraphMode) => void;
   infoOpen: boolean;
   onToggleInfo: () => void;
+  onBrandMenu?: ((anchor: { x: number; y: number }) => void) | undefined;
+  brandMenuOpen?: boolean;
 }
 
 const GRAPH_MODES: Array<{ mode: GraphMode; icon: IconDefinition; label: string; hint: string }> = [
@@ -27,16 +30,43 @@ const GRAPH_MODES: Array<{ mode: GraphMode; icon: IconDefinition; label: string;
   { mode: 'graph', icon: faCircleNodes, label: 'Graph', hint: 'Show only the graph' },
 ];
 
-export function Toolbar({ graphMode, onGraphMode, infoOpen, onToggleInfo }: ToolbarProps) {
+export function Toolbar({
+  graphMode,
+  onGraphMode,
+  infoOpen,
+  onToggleInfo,
+  onBrandMenu,
+  brandMenuOpen = false,
+}: ToolbarProps) {
   const infoHint = infoOpen ? 'Hide the details panel' : 'Show the details panel';
+  const brand = (
+    <>
+      <span className="brand-mark">
+        <img src={logo} alt="" />
+      </span>
+      <span className="brand-name">synora</span>
+    </>
+  );
   return (
     <header className="toolbar">
-      <span className="brand">
-        <span className="brand-mark">
-          <img src={logo} alt="" />
-        </span>
-        <span className="brand-name">synora</span>
-      </span>
+      {onBrandMenu === undefined ? (
+        <span className="brand">{brand}</span>
+      ) : (
+        <button
+          type="button"
+          className="brand brand-button"
+          aria-haspopup="menu"
+          aria-expanded={brandMenuOpen}
+          title="Vault"
+          onClick={(event) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            onBrandMenu({ x: box.left, y: box.bottom + 4 });
+          }}
+        >
+          {brand}
+          <Icon icon={faChevronDown} className="brand-chevron" />
+        </button>
+      )}
       <div className="segmented toolbar-centre" role="group" aria-label="View">
         {GRAPH_MODES.map(({ mode, icon, label, hint }) => (
           <button

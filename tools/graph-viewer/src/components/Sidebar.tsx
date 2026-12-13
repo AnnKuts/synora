@@ -16,6 +16,7 @@ interface SidebarProps {
   tags: ReactNode;
   onCollapse: () => void;
   fileActions?: ReactNode;
+  onVaultMenu?: ((anchor: { x: number; y: number }) => void) | undefined;
 }
 
 export function Sidebar({
@@ -26,11 +27,23 @@ export function Sidebar({
   tags,
   onCollapse,
   fileActions,
+  onVaultMenu,
 }: SidebarProps) {
   return (
     <nav className="explorer" aria-label="Sidebar">
       <div className="sidebar-header">
-        <h2 className="panel-title" title={vaultName}>
+        <h2
+          className="panel-title"
+          title={vaultName}
+          onContextMenu={
+            onVaultMenu === undefined
+              ? undefined
+              : (event) => {
+                  event.preventDefault();
+                  onVaultMenu({ x: event.clientX, y: event.clientY });
+                }
+          }
+        >
           {vaultName}
         </h2>
         {tab === 'files' && fileActions}

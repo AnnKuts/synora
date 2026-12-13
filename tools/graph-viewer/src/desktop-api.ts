@@ -11,10 +11,22 @@ export type VaultOpenResult =
   | { ok: false; cancelled: true }
   | { ok: false; cancelled: false; message: string };
 
-export interface SynoraDesktopApi {
-  getGraph(): Promise<GraphSnapshot | null>;
+export type VaultAction = 'open' | 'create' | 'close';
+
+export const VAULT_ACTIONS: readonly VaultAction[] = ['open', 'create', 'close'];
+
+export type UnsavedChoice = 'save' | 'discard' | 'cancel';
+
+export interface VaultControls {
   openVault(): Promise<VaultOpenResult>;
   createVault(): Promise<VaultOpenResult>;
+  closeVault(): Promise<void>;
+  confirmUnsaved(): Promise<UnsavedChoice>;
+  onMenuAction(listener: (action: VaultAction) => void): () => void;
+}
+
+export interface SynoraDesktopApi extends VaultControls {
+  getGraph(): Promise<GraphSnapshot | null>;
   readNote(id: string): Promise<NoteReadResult>;
   saveNote(id: string, text: string, baseline: string): Promise<NoteSaveResult>;
   listFolders(): Promise<string[]>;

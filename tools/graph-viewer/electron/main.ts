@@ -1,17 +1,29 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  type MenuItemConstructorOptions,
+  net,
+  protocol,
+} from 'electron';
 import { type NoteService, openVault } from '../note-service.js';
-import type { VaultOpenResult } from '../src/desktop-api.js';
+import type { UnsavedChoice, VaultAction, VaultOpenResult } from '../src/desktop-api.js';
 import type { GraphSnapshot } from '../src/snapshot.js';
 import { prepareNewVault } from '../vault-directory.js';
 import {
   APP_ICON,
+  CLOSE_VAULT_CHANNEL,
+  CONFIRM_UNSAVED_CHANNEL,
   CREATE_FOLDER_CHANNEL,
   CREATE_NOTE_CHANNEL,
   CREATE_VAULT_CHANNEL,
   GET_GRAPH_CHANNEL,
   LIST_FOLDERS_CHANNEL,
+  MENU_ACTION_CHANNEL,
   OPEN_VAULT_CHANNEL,
   READ_NOTE_CHANNEL,
   SAVE_NOTE_CHANNEL,
@@ -81,25 +93,66 @@ async function openChosen(
   choose: () => Promise<string | null>,
   prepare: (directory: string) => Promise<string | null>,
 ): Promise<VaultOpenResult> {
-  if (vault !== null) {
-    return { ok: false, cancelled: false, message: 'A vault is already open' };
-  }
+  const switching = vault !== null;
   const directory = await choose();
   if (directory === null) {
     return { ok: false, cancelled: true };
   }
+  let message: string;
   try {
     const problem = await prepare(directory);
-    if (problem !== null) {
-      return { ok: false, cancelled: false, message: problem };
+    if (problem === null) {
+      const snapshot = await useVault(directory);
+      window.setTitle(windowTitle());
+      return { ok: true, snapshot };
     }
-    const snapshot = await useVault(directory);
-    window.setTitle(windowTitle());
-    return { ok: true, snapshot };
+    message = problem;
   } catch (error) {
-    vault = null;
-    return { ok: false, cancelled: false, message: (error as Error).message };
+    message = (error as Error).message;
   }
+  if (switching) {
+    await dialog.showMessageBox(window, {
+      type: 'warning',
+      message: 'The vault could not be opened.',
+      detail: `${message}\nThe current vault stays open.`,
+    });
+  }
+  return { ok: false, cancelled: false, message };
+}
+
+async function confirmUnsaved(window: BrowserWindow): Promise<UnsavedChoice> {
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'question',
+    buttons: ['Save', 'Discard', 'Cancel'],
+    defaultId: 0,
+    cancelId: 2,
+    message: 'This note has unsaved changes.',
+    detail: 'Save them before leaving this vault?',
+  });
+  return response === 0 ? 'save' : response === 1 ? 'discard' : 'cancel';
+}
+
+function vaultMenu(window: BrowserWindow): Menu {
+  const send = (action: VaultAction) => () => window.webContents.send(MENU_ACTION_CHANNEL, action);
+  const mac = process.platform === 'darwin';
+  const appMenu: MenuItemConstructorOptions[] = mac ? [{ role: 'appMenu' }] : [];
+  const template: MenuItemConstructorOptions[] = [
+    ...appMenu,
+    {
+      label: 'File',
+      submenu: [
+        { label: 'Open Vault…', accelerator: 'CmdOrCtrl+O', click: send('open') },
+        { label: 'Create New Vault…', accelerator: 'CmdOrCtrl+Shift+N', click: send('create') },
+        { label: 'Close Vault', accelerator: 'CmdOrCtrl+Shift+W', click: send('close') },
+        { type: 'separator' },
+        mac ? { role: 'close' } : { role: 'quit' },
+      ],
+    },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+  ];
+  return Menu.buildFromTemplate(template);
 }
 
 async function chooseExistingVault(window: BrowserWindow): Promise<string | null> {
@@ -187,6 +240,18 @@ async function start(): Promise<void> {
       developmentUrl,
     ),
   );
+  ipcMain.handle(
+    CLOSE_VAULT_CHANNEL,
+    vaultRequestHandler(async () => {
+      vault = null;
+      window.setTitle(windowTitle());
+    }, developmentUrl),
+  );
+  ipcMain.handle(
+    CONFIRM_UNSAVED_CHANNEL,
+    vaultRequestHandler(() => confirmUnsaved(window), developmentUrl),
+  );
+  Menu.setApplicationMenu(vaultMenu(window));
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.on('will-prevent-unload', (event) => {

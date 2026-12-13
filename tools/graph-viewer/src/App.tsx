@@ -1,5 +1,13 @@
-import { faCrosshairs, faFileCirclePlus, faFolderPlus } from '@fortawesome/free-solid-svg-icons';
+import {
+  faCrosshairs,
+  faFileCirclePlus,
+  faFolderOpen,
+  faFolderPlus,
+  faXmark,
+} from '@fortawesome/free-solid-svg-icons';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { ContextMenu, type MenuAnchor, type MenuItem } from './components/ContextMenu.js';
+import type { VaultAction, VaultControls } from './desktop-api.js';
 import { FileExplorer, type PendingEntry } from './components/FileExplorer.js';
 import { GraphCanvas, type GraphMemory } from './components/GraphCanvas.js';
 import { Graph3DView } from './components/Graph3DView.js';
@@ -33,17 +41,25 @@ import { emptyGraph3DMemory, type Graph3DMemory, type View, webglAvailable } fro
 import { browserStorage, load2D, load3D, store2D, store3D } from './layout-store.js';
 import type { GraphSnapshot } from './snapshot.js';
 import { tagIndex } from './tags.js';
+import { mayLeaveVault } from './vault-switch.js';
 
 const SAVE_KEY = 's';
+
+export interface VaultSwitching {
+  controls: VaultControls;
+  onChange: (snapshot: GraphSnapshot | null) => void;
+}
 
 export function App({
   snapshot: initial,
   source,
   initialLayout,
+  vault: switching,
 }: {
   snapshot: GraphSnapshot;
   source: NoteSource;
   initialLayout?: Layout;
+  vault?: VaultSwitching;
 }) {
   const [snapshot, setSnapshot] = useState(initial);
   const [session, dispatch] = useReducer(noteSession, INITIAL_SESSION);
@@ -304,6 +320,73 @@ export function App({
       (error: unknown) => dispatch({ type: 'saveFailed', message: String(error) }),
     );
   };
+  const saveNow = async (): Promise<boolean> => {
+    if (panel.kind !== 'editing' || source.saveNote === undefined) {
+      return true;
+    }
+    dispatch({ type: 'saveStarted' });
+    try {
+      const result = await source.saveNote(panel.note.id, panel.text, panel.note.baseline);
+      if (result.ok) {
+        setSnapshot(result.snapshot);
+        dispatch({ type: 'saved', note: result.note });
+        return true;
+      }
+      dispatch({ type: 'saveFailed', message: result.message, baseline: result.baseline });
+    } catch (error) {
+      dispatch({ type: 'saveFailed', message: String(error) });
+    }
+    return false;
+  };
+  const [vaultMenu, setVaultMenu] = useState<MenuAnchor | null>(null);
+  const closeVaultMenu = useCallback(() => setVaultMenu(null), []);
+  const vaultBusy = useRef(false);
+  const runVaultAction = async (action: VaultAction) => {
+    if (switching === undefined || vaultBusy.current) {
+      return;
+    }
+    vaultBusy.current = true;
+    try {
+      const { controls, onChange } = switching;
+      if (!(await mayLeaveVault(dirty, () => controls.confirmUnsaved(), saveNow))) {
+        return;
+      }
+      if (action === 'close') {
+        await controls.closeVault();
+        onChange(null);
+        return;
+      }
+      const result = await (action === 'open' ? controls.openVault() : controls.createVault());
+      if (result.ok) {
+        onChange(result.snapshot);
+      }
+    } finally {
+      vaultBusy.current = false;
+    }
+  };
+  const latestVaultAction = useRef(runVaultAction);
+  latestVaultAction.current = runVaultAction;
+  const vaultControls = switching?.controls;
+  useEffect(
+    () =>
+      vaultControls?.onMenuAction((action) => {
+        void latestVaultAction.current(action);
+      }),
+    [vaultControls],
+  );
+  const vaultItems: MenuItem[] = [
+    {
+      label: 'Open another vault',
+      icon: faFolderOpen,
+      onSelect: () => void runVaultAction('open'),
+    },
+    {
+      label: 'Create new vault',
+      icon: faFolderPlus,
+      onSelect: () => void runVaultAction('create'),
+    },
+    { label: 'Close vault', icon: faXmark, onSelect: () => void runVaultAction('close') },
+  ];
   const [taskNotice, setTaskNotice] = useState<string | null>(null);
   const togglingTask = useRef(false);
   const toggleTask = (body: string) => {
@@ -393,7 +476,12 @@ export function App({
         onGraphMode={(graphMode) => setLayout((current) => ({ ...current, graphMode }))}
         infoOpen={layout.infoOpen}
         onToggleInfo={() => setLayout((current) => ({ ...current, infoOpen: !current.infoOpen }))}
+        onBrandMenu={switching === undefined ? undefined : setVaultMenu}
+        brandMenuOpen={vaultMenu !== null}
       />
+      {vaultMenu !== null && (
+        <ContextMenu items={vaultItems} anchor={vaultMenu} label="Vault" onClose={closeVaultMenu} />
+      )}
       <main
         className="layout"
         style={{
@@ -415,6 +503,7 @@ export function App({
           <>
             <Sidebar
               vaultName={snapshot.vaultName}
+              onVaultMenu={switching === undefined ? undefined : setVaultMenu}
               tab={layout.sidebarTab}
               onCollapse={() => setLayout((current) => ({ ...current, explorerOpen: false }))}
               onTab={(sidebarTab) => setLayout((current) => ({ ...current, sidebarTab }))}
