@@ -402,6 +402,10 @@ export function GraphCanvas3D({
       return;
     }
     if (selectedId === null || selectedEdge !== null) {
+      if (selectedId === null && focusedId.current !== null && settled.current) {
+        fit(CAMERA_MS);
+        afterCamera(duration(CAMERA_MS));
+      }
       focusedId.current = selectedId;
       return;
     }
@@ -413,7 +417,7 @@ export function GraphCanvas3D({
         pendingFocus.current = selectedId;
       }
     }
-  }, [selectedId, selectedEdge, ready, data, focus]);
+  }, [selectedId, selectedEdge, ready, data, focus, fit, afterCamera]);
 
   const handledFit = useRef(fitRequest);
   useEffect(() => {

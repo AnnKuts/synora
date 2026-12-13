@@ -238,6 +238,9 @@ export function GraphCanvas({
       return;
     }
     if (selectedId === null) {
+      if (focused.current !== null) {
+        fit(cy);
+      }
       focused.current = null;
       return;
     }
