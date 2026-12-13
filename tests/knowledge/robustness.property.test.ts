@@ -19,7 +19,7 @@ function ownWikiLinks(markdown: string) {
   );
 }
 
-describe('Parser robustness on deep and long documents (design 5.1, feedback §4 A)', () => {
+describe('Parser robustness on deep and long documents (design 5.1)', () => {
   it(
     'parses every generated document into a tree and finds every planted link outside code',
     () => {

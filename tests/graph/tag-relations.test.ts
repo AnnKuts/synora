@@ -13,7 +13,6 @@ function indexOf(vault: Vault): TagIndex {
   return index;
 }
 
-/** Independent oracle: every unordered pair compared directly, O(n² · t). */
 function pairwise(vault: Vault, minShared: number): TagRelation[] {
   const relations: TagRelation[] = [];
   const sorted = [...vault].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

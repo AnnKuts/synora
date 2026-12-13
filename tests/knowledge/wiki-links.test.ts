@@ -201,7 +201,7 @@ describe('Knowledge Syntax Parser — wiki-link edge cases (syntax §3.4, D-021)
   });
 });
 
-describe('Knowledge Syntax Parser — block quotes, callouts, thematic breaks and setext headings (extension x1, feedback §14)', () => {
+describe('Knowledge Syntax Parser — block quotes, callouts, thematic breaks and setext headings (extension x1)', () => {
   it.each([
     ['a thematic break, then an indented line', 'Text\n\n***\n    [[InCode]]'],
     ['a setext underline, then an indented line', 'Title\n---\n    [[InCode]]'],
@@ -255,7 +255,7 @@ describe('Knowledge Syntax Parser — block quotes, callouts, thematic breaks an
   });
 });
 
-describe('Knowledge Syntax Parser — HTML blocks and raw inline HTML (extension x2, feedback §14)', () => {
+describe('Knowledge Syntax Parser — HTML blocks and raw inline HTML (extension x2)', () => {
   it.each([
     ['an HTML comment', '<!-- [[x]] -->'],
     ['a <pre> block', '<pre>[[x]]</pre>'],

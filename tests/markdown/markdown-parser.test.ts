@@ -637,7 +637,7 @@ describe('Markdown Parser — thematic breaks and setext headings (extension x1,
     ]);
   });
 
-  it('feedback §14: a thematic break or a setext underline ends a paragraph, so the next indented line is code', () => {
+  it('a thematic break or a setext underline ends a paragraph, so the next indented line is code', () => {
     expect(codeValues('Text\n\n***\n    [[InCode]]')).toEqual(['[[InCode]]\n']);
     expect(codeValues('Title\n---\n    [[InCode]]')).toEqual(['[[InCode]]\n']);
   });

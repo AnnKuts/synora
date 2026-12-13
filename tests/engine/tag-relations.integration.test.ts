@@ -30,7 +30,6 @@ async function built(
   return { root, engine };
 }
 
-/** Everything the tag queries return, for comparing an updated engine with a fresh build. */
 function tagState(engine: SynoraEngine) {
   const ids = engine.getNotes().map((n) => n.id);
   return {
@@ -149,7 +148,6 @@ async function vaultFile(root: string, path: string, content: string): Promise<v
 }
 
 describe('wiki-link analysis is unchanged by tags (EXT-06.5)', () => {
-  /** Every wiki-link query of the engine. */
   function linkState(engine: SynoraEngine) {
     const ids = engine.getNotes().map((n) => n.id);
     return {
