@@ -32,7 +32,7 @@ async function rebuilt(root: string) {
   return stateOf(fresh);
 }
 
-describe('SynoraEngine.renameNote() — error identities and escaping (EXT-03, D-034)', () => {
+describe('SynoraEngine.renameNote() — error identities and escaping (EXT-03)', () => {
   it('names the unknown source note, not the destination', async () => {
     const { engine } = await built({ 'A.md': 'a' });
 

@@ -116,7 +116,7 @@ describe('contexts', () => {
     expect(insideCode('a `b', 4)).toBe(true);
   });
 
-  it('detects frontmatter only as a --- line at the very start (D-020)', () => {
+  it('detects frontmatter only as a --- line at the very start', () => {
     expect(hasFrontmatter('---\ntitle: a\n---\n')).toBe(true);
     expect(hasFrontmatter('--- \r\n')).toBe(true);
     expect(hasFrontmatter('\n---\n')).toBe(false);

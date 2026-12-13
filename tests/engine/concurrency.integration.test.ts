@@ -29,7 +29,7 @@ async function rebuilt(root: string): Promise<ReturnType<typeof stateOf>> {
   return stateOf(fresh);
 }
 
-describe('SynoraEngine runs build(), update() and renameNote() one at a time (D-049; early final Bug 4)', () => {
+describe('SynoraEngine runs build(), update() and renameNote() one at a time', () => {
   it('two renames started together both succeed in call order and the vault equals a rebuild', async () => {
     const { root, engine } = await built({ 'A.md': 'a', 'B.md': '[[A]] [[B]]', 'C.md': '[[A]]' });
 

@@ -37,7 +37,7 @@ const NAMES: readonly (readonly [string, boolean])[] = [
   ['Ａ.md', true],
 ];
 
-describe('build(), update() and renameNote() agree on note ids (D-047; early final cluster B)', () => {
+describe('build(), update() and renameNote() agree on note ids', () => {
   it.each(NAMES)(
     'build() takes %j as a note only if it is a valid id, and reports it otherwise',
     async (name, valid) => {

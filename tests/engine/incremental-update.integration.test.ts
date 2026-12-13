@@ -169,7 +169,7 @@ describe('SynoraEngine.update() — file-level changes on real files (US-11)', (
   });
 });
 
-describe('SynoraEngine.update() — failures leave the previous state (D-028)', () => {
+describe('SynoraEngine.update() — failures leave the previous state', () => {
   it('rejects with ScanError not-found for a changed file that cannot be read, and applies nothing', async () => {
     const before = snapshot();
     await write({ 'B.md': 'New [[A]].\n' });

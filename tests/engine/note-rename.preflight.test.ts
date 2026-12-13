@@ -35,7 +35,7 @@ async function outcomeOf(promise: Promise<unknown>): Promise<unknown> {
   );
 }
 
-describe('SynoraEngine.renameNote() — checks before the first write (EXT-03, D-047; early final cluster D)', () => {
+describe('SynoraEngine.renameNote() — checks before the first write (EXT-03)', () => {
   it('reports a link source that vanished after build() as not-found, as update() does, and changes nothing', async () => {
     const vault = { 'A.md': 'a', 'B.md': '[[A]]' };
     const renaming = await built(vault);

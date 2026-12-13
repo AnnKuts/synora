@@ -19,7 +19,7 @@ function analysisOf(ids: readonly string[], edges: readonly [string, string][]):
   return new GraphAnalysis(graph);
 }
 
-describe('isolated notes and weak components in NoteId order (AC-09.*, AC-10.*; D-050; early final Bug 6)', () => {
+describe('isolated notes and weak components in NoteId order (AC-09.*, AC-10.*)', () => {
   it('returns isolated notes in UTF-16 order whatever the insertion order', () => {
     const analysis = analysisOf(['Ａ.md', 'b.md', '\u{1F600}.md', 'B.md', 'a.md'], []);
 

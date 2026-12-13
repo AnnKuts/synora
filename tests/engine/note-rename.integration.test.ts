@@ -266,7 +266,7 @@ describe('SynoraEngine.renameNote() — rejected renames leave files and graph i
 });
 
 describe('SynoraEngine.renameNote() — a link that cannot address the new path', () => {
-  it('rejects a move to the root when another file has the same name, because no link text resolves to it (D-022)', async () => {
+  it('rejects a move to the root when another file has the same name, because no link text resolves to it', async () => {
     const error = await expectRejected(
       { 'f/A.md': '', 'Old.md': '', 'Index.md': '[[Old]]\n' },
       'Old.md',

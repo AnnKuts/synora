@@ -30,7 +30,7 @@ function rejection(run: () => unknown): RenameError {
   throw new Error('expected a RenameError');
 }
 
-describe('NoteRename planner (EXT-03, D-034)', () => {
+describe('NoteRename planner (EXT-03)', () => {
   it('replaces a bare name with the new file name and keeps headings and labels', () => {
     const plan = planner({ 'A.md': 'a', 'B.md': 'See [[A]] and [[A#H|lbl]].' }, 'A.md', 'K.md', [
       'B.md',

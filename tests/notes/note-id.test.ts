@@ -6,7 +6,7 @@ import {
   withoutExtension,
 } from '../../src/notes/note-id.js';
 
-describe('note ids: the one rule for a valid id (US-01, US-03, US-11; D-047)', () => {
+describe('note ids: the one rule for a valid id (US-01, US-03, US-11)', () => {
   it.each([
     ['A.md', true],
     ['notes/A.md', true],

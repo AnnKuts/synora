@@ -39,7 +39,7 @@ function specifiedResolve(
 }
 
 describe('Link Resolver — fuzzing with hostile names (design 5.1)', () => {
-  it('AC-04.1 … AC-04.5: every resolution equals the documented rules of syntax 3.4 and D-022', () => {
+  it('AC-04.1 … AC-04.5: every resolution equals the documented rules of syntax 3.4', () => {
     fc.assert(
       fc.property(hostileVault, ({ notes }) => {
         const resolver = new LinkResolver(notes);
@@ -54,7 +54,7 @@ describe('Link Resolver — fuzzing with hostile names (design 5.1)', () => {
   });
 });
 
-describe('Link Resolver — the documented "/" rule, hand-written (syntax 3.4, D-022)', () => {
+describe('Link Resolver — the documented "/" rule, hand-written (syntax 3.4)', () => {
   const notes = [
     note('Index.md', {
       links: [

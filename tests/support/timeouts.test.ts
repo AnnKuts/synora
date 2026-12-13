@@ -15,7 +15,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-describe('timeouts scale only in the mutation-testing run (D-052)', () => {
+describe('timeouts scale only in the mutation-testing run', () => {
   it('keeps every limit as written unless a factor above 1 is set', async () => {
     expect((await scaledWith(undefined))(60_000)).toBe(60_000);
     expect((await scaledWith('1'))(60_000)).toBe(60_000);

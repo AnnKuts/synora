@@ -709,7 +709,7 @@ describe('Markdown Parser — HTML blocks (extension x2, CommonMark 0.31.2 §4.6
     expect(blocks('    <div>').map((block) => block.type)).toEqual(['codeBlock']);
   });
 
-  it('does not start a block for a self-closing <pre/> (condition 7 excludes the name; commonmark.js differs, D-033)', () => {
+  it('does not start a block for a self-closing <pre/> (condition 7 excludes the name; commonmark.js differs)', () => {
     expect(inlines('<pre/>')).toEqual([
       { type: 'htmlInline', value: '<pre/>', span: { start: 0, end: 6 } },
     ]);

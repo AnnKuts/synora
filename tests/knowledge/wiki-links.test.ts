@@ -127,7 +127,7 @@ describe('Knowledge Syntax Parser — wiki-link extraction (syntax §3.4)', () =
     expect(links(content)).toEqual([expected(content, '[[b]]', { target: 'b' })]);
   });
 
-  it('AC-02.6: ignores wiki-like text inside an HTML comment block and an HTML block (extension x2, D-033)', () => {
+  it('AC-02.6: ignores wiki-like text inside an HTML comment block and an HTML block (extension x2)', () => {
     expect(links('<!-- [[InComment]] -->\n\n<div>[[InHtml]]</div>')).toEqual([]);
   });
 
@@ -173,7 +173,7 @@ describe('Knowledge Syntax Parser — deeply nested lists', () => {
   });
 });
 
-describe('Knowledge Syntax Parser — wiki-link edge cases (syntax §3.4, D-021)', () => {
+describe('Knowledge Syntax Parser — wiki-link edge cases (syntax §3.4)', () => {
   it('gives raw text and span in UTF-16 code units after an emoji (two code units)', () => {
     const content = '\u{1F600} [[Note]] and \u{1F600}\u{1F600} [[Other|L]]';
 

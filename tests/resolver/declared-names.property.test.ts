@@ -126,7 +126,7 @@ function resolveAll(notes: readonly Declared[], names: readonly string[]) {
   return { all, links };
 }
 
-describe('PP4: every declared name, written as a link with all punctuation escaped, resolves by the lookup rules (US-04, syntax 3.4, D-022)', () => {
+describe('PP4: every declared name, written as a link with all punctuation escaped, resolves by the lookup rules (US-04, syntax 3.4)', () => {
   it('matches an independent lookup by path, file name, title and aliases after NFC', () => {
     fc.assert(
       fc.property(folder, (notes) => {
