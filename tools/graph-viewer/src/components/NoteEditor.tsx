@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type Format, formatEdit, formatForShortcut } from '../editor/format.js';
 import { caretOffset } from '../snippets/caret.js';
 import { abbreviationBefore, refusal, slashOpensMenu } from '../snippets/context.js';
 import { SNIPPETS, type Snippet, snippetByAbbreviation } from '../snippets/definitions.js';
@@ -14,9 +15,13 @@ import {
 } from '../snippets/session.js';
 import type { TabStop } from '../snippets/template.js';
 import { expandTemplate } from '../snippets/template.js';
+import { FormatBar } from './FormatBar.js';
 import { SnippetMenu } from './SnippetMenu.js';
 
 const MENU_WIDTH = 320;
+const BAR_WIDTH = 330;
+const BAR_HEIGHT = 32;
+const LINE_HEIGHT = 20;
 
 interface NoteEditorProps {
   value: string;
@@ -42,6 +47,21 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
   const previous = useRef(value);
   const [active, setActive] = useState<ActiveSession | null>(null);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const [bar, setBar] = useState<{ top: number; left: number } | null>(null);
+  const trackSelection = () => {
+    const element = textarea.current;
+    if (element === null || element.selectionStart === element.selectionEnd) {
+      setBar(null);
+      return;
+    }
+    const caret = caretOffset(element, element.selectionStart);
+    const above = caret.top - LINE_HEIGHT - BAR_HEIGHT - 4;
+    const below = Math.min(caret.top + 4, element.clientHeight - BAR_HEIGHT);
+    setBar({
+      top: Math.max(0, above >= 0 ? above : below),
+      left: Math.max(0, Math.min(caret.left, element.clientWidth - BAR_WIDTH)),
+    });
+  };
 
   useEffect(() => {
     if (value !== previous.current) {
@@ -85,9 +105,26 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
     });
   };
 
+  const applyFormat = (format: Format) => {
+    const element = textarea.current;
+    if (element === null || readOnly) {
+      return;
+    }
+    const edit = formatEdit(element.value, element.selectionStart, element.selectionEnd, format);
+    setActive(null);
+    replaceText(element, edit.start, edit.end, edit.text);
+    element.setSelectionRange(edit.selectionStart, edit.selectionEnd);
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const element = event.currentTarget;
     if (readOnly || event.nativeEvent.isComposing) {
+      return;
+    }
+    const format = formatForShortcut(event);
+    if (format !== null) {
+      event.preventDefault();
+      applyFormat(format);
       return;
     }
     const { selectionStart, selectionEnd } = element;
@@ -157,7 +194,19 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
   const hint = active === null ? undefined : active.hints[currentStop(active.session).index];
   return (
     <div className="note-editor-frame">
+      {bar !== null && !readOnly && menu === null && (
+        <FormatBar
+          position={bar}
+          disabled={readOnly}
+          onFormat={(format) => {
+            applyFormat(format);
+            trackSelection();
+          }}
+        />
+      )}
       <textarea
+        onSelect={trackSelection}
+        onScroll={() => setBar(null)}
         className="note-editor"
         value={value}
         onChange={(event) => change(event.target.value)}

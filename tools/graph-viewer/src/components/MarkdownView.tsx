@@ -1,8 +1,20 @@
 import { Fragment, type ReactNode } from 'react';
 import type { LinkInfo } from '../../../../src/index.js';
 import { extractWikiLinks } from '../../../../src/knowledge/wiki-links.js';
-import type { BlockNode, DocumentNode, InlineNode } from '../../../../src/markdown/ast.js';
+import type {
+  BlockNode,
+  DocumentNode,
+  InlineNode,
+  ListItemNode,
+} from '../../../../src/markdown/ast.js';
 import { parseMarkdown } from '../../../../src/markdown/markdown-parser.js';
+import { toggleTaskAt } from '../editor/format.js';
+import {
+  type FormattedNode,
+  formatInline,
+  isSlotCharacter,
+  slotCharacter,
+} from '../editor/inline-format.js';
 
 // Deeper containers are shown as source text, so a deeply nested note cannot exhaust the render stack.
 const MAX_DEPTH = 64;
@@ -24,6 +36,7 @@ export interface RenderedWikiLink {
 interface Context {
   links: readonly RenderedWikiLink[];
   onOpen: ((id: string) => void) | undefined;
+  onToggleTask?: ((text: string) => void) | undefined;
 }
 
 function displayText(target: string, heading: string | null, label: string | null): string {
@@ -123,60 +136,157 @@ function WikiLink({ link, onOpen }: { link: RenderedWikiLink; onOpen: Context['o
   }
 }
 
-/** Text of one text node with the wiki links that start in it replaced and the parts inside links dropped. */
-function textWithLinks(value: string, start: number, context: Context): ReactNode {
-  const end = start + value.length;
-  const pieces: ReactNode[] = [];
-  let position = start;
-  for (const link of context.links) {
-    if (link.end <= position || link.start >= end) {
+function linkAt(offset: number, context: Context): RenderedWikiLink | undefined {
+  let low = 0;
+  let high = context.links.length - 1;
+  let found: RenderedWikiLink | undefined;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const link = context.links[middle];
+    if (link === undefined) {
+      break;
+    }
+    if (link.start <= offset) {
+      found = link;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return found !== undefined && offset < found.end ? found : undefined;
+}
+
+interface InlineRun {
+  text: string;
+  slots: ReactNode[];
+  complete: boolean;
+}
+
+function addSlot(run: InlineRun, content: ReactNode): void {
+  const char = slotCharacter(run.slots.length);
+  if (char === null) {
+    run.complete = false;
+    return;
+  }
+  run.slots.push(content);
+  run.text += char;
+}
+
+function collectRun(
+  nodes: readonly InlineNode[],
+  context: Context,
+  from: number,
+  run: InlineRun,
+): void {
+  for (const node of nodes) {
+    if (node.type !== 'text' && node.span.start < from) {
       continue;
     }
-    if (link.start > position) {
-      pieces.push(value.slice(position - start, link.start - start));
+    switch (node.type) {
+      case 'text':
+        for (let index = 0; index < node.value.length; index += 1) {
+          const offset = node.span.start + index;
+          if (offset < from) {
+            continue;
+          }
+          const link = linkAt(offset, context);
+          const char = node.value[index] ?? '';
+          if (link !== undefined) {
+            if (link.start === offset) {
+              addSlot(run, <WikiLink link={link} onOpen={context.onOpen} />);
+            }
+          } else if (isSlotCharacter(char)) {
+            addSlot(run, char);
+          } else {
+            run.text += char;
+          }
+        }
+        break;
+      case 'escape':
+        if (linkAt(node.span.start, context) === undefined) {
+          addSlot(run, node.value);
+        }
+        break;
+      case 'htmlInline':
+        addSlot(run, node.value);
+        break;
+      case 'softBreak':
+        run.text += '\n';
+        break;
+      case 'inlineCode':
+        addSlot(run, <code>{node.value}</code>);
+        break;
+      case 'link':
+        addSlot(
+          run,
+          <span className="md-link" title={node.destination}>
+            {inlines(node.children, context)}
+          </span>,
+        );
+        break;
+      default: {
+        const unexpected: never = node;
+        return unexpected;
+      }
     }
-    if (link.start >= start) {
-      pieces.push(<WikiLink key={link.start} link={link} onOpen={context.onOpen} />);
-    }
-    position = Math.min(link.end, end);
   }
-  if (position < end) {
-    pieces.push(value.slice(position - start));
-  }
-  return pieces;
 }
 
-function insideLink(offset: number, context: Context): boolean {
-  return context.links.some((link) => link.start <= offset && offset < link.end);
-}
-
-function inlines(nodes: InlineNode[], context: Context): ReactNode {
-  return nodes.map((node, index) => <Fragment key={index}>{inline(node, context)}</Fragment>);
-}
-
-function inline(node: InlineNode, context: Context): ReactNode {
-  switch (node.type) {
-    case 'text':
-      return textWithLinks(node.value, node.span.start, context);
-    case 'escape':
-      return insideLink(node.span.start, context) ? null : node.value;
-    case 'htmlInline':
-      return node.value;
-    case 'softBreak':
-      return '\n';
-    case 'inlineCode':
-      return <code>{node.value}</code>;
-    case 'link':
-      return (
-        <span className="md-link" title={node.destination}>
-          {inlines(node.children, context)}
-        </span>
-      );
-    default: {
-      const unexpected: never = node;
-      return unexpected;
+function renderFormatted(nodes: readonly FormattedNode[], slots: readonly ReactNode[]): ReactNode {
+  return nodes.map((node, index) => {
+    switch (node.type) {
+      case 'text':
+        return <Fragment key={index}>{node.value}</Fragment>;
+      case 'slot':
+        return <Fragment key={index}>{slots[node.index]}</Fragment>;
+      default: {
+        const Tag = node.type;
+        return <Tag key={index}>{renderFormatted(node.children, slots)}</Tag>;
+      }
     }
+  });
+}
+
+function inlines(nodes: readonly InlineNode[], context: Context, from = -1): ReactNode | null {
+  const run: InlineRun = { text: '', slots: [], complete: true };
+  collectRun(nodes, context, from, run);
+  return run.complete ? renderFormatted(formatInline(run.text), run.slots) : null;
+}
+
+const TASK_MARKER = /^\[([ xX])\][ \t]/;
+
+function taskItem(item: ListItemNode, context: Context, text: string, depth: number): ReactNode {
+  const first = item.children[0];
+  if (first?.type !== 'paragraph') {
+    return null;
   }
+  const marker = TASK_MARKER.exec(text.slice(first.span.start, first.span.start + 4));
+  if (marker === null) {
+    return null;
+  }
+  const lineStart = text.lastIndexOf('\n', item.span.start - 1) + 1;
+  const toggled = context.onToggleTask === undefined ? null : toggleTaskAt(text, lineStart);
+  const checked = marker[1] !== ' ';
+  return (
+    <li className="task-item">
+      <p>
+        <input
+          type="checkbox"
+          className="task-box"
+          checked={checked}
+          disabled={toggled === null}
+          aria-label={checked ? 'Mark as not done' : 'Mark as done'}
+          onChange={() => {
+            if (toggled !== null) {
+              context.onToggleTask?.(toggled);
+            }
+          }}
+        />
+        {inlines(first.children, context, first.span.start + marker[0].length)}
+      </p>
+      {blocks(item.children.slice(1), context, text, depth + 2)}
+    </li>
+  );
 }
 
 function blocks(nodes: BlockNode[], context: Context, text: string, depth: number): ReactNode {
@@ -191,10 +301,14 @@ function block(node: BlockNode, context: Context, text: string, depth: number): 
   }
   switch (node.type) {
     case 'paragraph':
-      return <p>{inlines(node.children, context)}</p>;
+      return <p>{inlines(node.children, context) ?? text.slice(node.span.start, node.span.end)}</p>;
     case 'heading': {
       const Heading = `h${node.level}` as const;
-      return <Heading>{inlines(node.children, context)}</Heading>;
+      return (
+        <Heading>
+          {inlines(node.children, context) ?? text.slice(node.span.start, node.span.end)}
+        </Heading>
+      );
     }
     case 'list': {
       const List = node.ordered ? 'ol' : 'ul';
@@ -205,7 +319,9 @@ function block(node: BlockNode, context: Context, text: string, depth: number): 
               {depth + 1 > MAX_DEPTH ? (
                 <pre className="md-code">{text.slice(item.span.start, item.span.end)}</pre>
               ) : (
-                <li>{blocks(item.children, context, text, depth + 2)}</li>
+                (taskItem(item, context, text, depth) ?? (
+                  <li>{blocks(item.children, context, text, depth + 2)}</li>
+                ))
               )}
             </Fragment>
           ))}
@@ -242,10 +358,21 @@ interface MarkdownViewProps {
   source?: string;
   links?: readonly LinkInfo[] | undefined;
   onOpen?: ((id: string) => void) | undefined;
+  onToggleTask?: ((text: string) => void) | undefined;
 }
 
-export function MarkdownView({ text, source = '', links, onOpen }: MarkdownViewProps) {
+export function MarkdownView({
+  text,
+  source = '',
+  links,
+  onOpen,
+  onToggleTask,
+}: MarkdownViewProps) {
   const document = parseMarkdown(text);
-  const context: Context = { links: renderedWikiLinks(document, text, source, links), onOpen };
+  const context: Context = {
+    links: renderedWikiLinks(document, text, source, links),
+    onOpen,
+    onToggleTask,
+  };
   return <div className="markdown">{blocks(document.children, context, text, 0)}</div>;
 }

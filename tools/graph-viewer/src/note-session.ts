@@ -21,6 +21,7 @@ export type NoteAction =
   | { type: 'loaded'; id: string; result: NoteReadResult }
   | { type: 'edit' }
   | { type: 'created'; note: NoteContent }
+  | { type: 'refreshed'; note: NoteContent }
   | { type: 'change'; text: string }
   | { type: 'saveStarted' }
   | { type: 'saved'; note: NoteContent }
@@ -125,6 +126,10 @@ export function noteSession(session: NoteSession, action: NoteAction): NoteSessi
         pending: null,
       };
     }
+    case 'refreshed':
+      return panel.kind === 'viewing' && panel.note.id === action.note.id
+        ? { ...session, panel: { kind: 'viewing', note: action.note } }
+        : session;
     case 'change':
       return panel.kind === 'editing'
         ? { ...session, panel: { ...panel, text: action.text } }

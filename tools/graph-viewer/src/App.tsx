@@ -304,6 +304,32 @@ export function App({
       (error: unknown) => dispatch({ type: 'saveFailed', message: String(error) }),
     );
   };
+  const [taskNotice, setTaskNotice] = useState<string | null>(null);
+  const togglingTask = useRef(false);
+  const toggleTask = (body: string) => {
+    if (panel.kind !== 'viewing' || source.saveNote === undefined || togglingTask.current) {
+      return;
+    }
+    const { note } = panel;
+    togglingTask.current = true;
+    setTaskNotice(null);
+    source.saveNote(note.id, note.content.slice(0, note.bodyStart) + body, note.baseline).then(
+      (result) => {
+        togglingTask.current = false;
+        if (result.ok) {
+          setSnapshot(result.snapshot);
+          dispatch({ type: 'refreshed', note: result.note });
+        } else {
+          setTaskNotice(result.message);
+        }
+      },
+      (error: unknown) => {
+        togglingTask.current = false;
+        setTaskNotice(String(error));
+      },
+    );
+  };
+  useEffect(() => setTaskNotice(null), [selectedId]);
   const latestSave = useRef(save);
   useEffect(() => {
     latestSave.current = save;
@@ -480,6 +506,8 @@ export function App({
               onSave={save}
               onDiscard={() => dispatch({ type: 'discard' })}
               onKeepEditing={() => dispatch({ type: 'keepEditing' })}
+              onToggleTask={source.saveNote === undefined ? undefined : toggleTask}
+              notice={taskNotice}
             />
           ))}
         {sideShown && (

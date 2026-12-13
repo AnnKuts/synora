@@ -41,6 +41,8 @@ interface NoteContentProps {
   onSave: () => void;
   onDiscard: () => void;
   onKeepEditing: () => void;
+  onToggleTask?: ((body: string) => void) | undefined;
+  notice?: string | null;
 }
 
 function Message({ kind, children }: { kind: 'error' | 'warning'; children: ReactNode }) {
@@ -80,6 +82,8 @@ export function NoteContent({
   onSave,
   onDiscard,
   onKeepEditing,
+  onToggleTask,
+  notice = null,
 }: NoteContentProps) {
   if (panel.kind === 'empty') {
     return (
@@ -166,11 +170,13 @@ export function NoteContent({
             {panel.note.readOnly !== null && (
               <Message kind="warning">{READ_ONLY_TEXT[panel.note.readOnly]}</Message>
             )}
+            {notice !== null && <Message kind="error">{notice}</Message>}
             <MarkdownView
               text={panel.note.content.slice(panel.note.bodyStart)}
               source={panel.note.id}
               links={links}
               onOpen={onOpenLink}
+              onToggleTask={reason === null ? onToggleTask : undefined}
             />
           </>
         )}

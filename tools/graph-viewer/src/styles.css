@@ -681,6 +681,23 @@ button.tag:hover {
   padding-left: var(--space-6);
 }
 
+.markdown mark {
+  padding: 0 2px;
+  border-radius: 2px;
+  background: var(--accent-soft);
+  color: inherit;
+}
+
+.markdown li.task-item {
+  list-style: none;
+}
+
+.task-box {
+  margin: 0 var(--space-2) 0 calc(-1 * var(--space-4));
+  accent-color: var(--accent);
+  vertical-align: -1px;
+}
+
 .markdown blockquote,
 .md-callout {
   padding-left: var(--space-3);
@@ -1045,6 +1062,19 @@ button.wiki-link:hover {
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+
+.format-bar {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: calc(100% - var(--space-2));
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
 }
 
 .snippet-menu {
