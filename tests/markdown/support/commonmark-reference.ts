@@ -312,9 +312,14 @@ function blockShape(node: BlockNode): Shape {
     case 'heading':
       return { type: 'heading', level: node.level, children: inlineShapes(node.children) };
     case 'list':
-      return { type: 'list', ordered: node.ordered, children: node.children.map(blockShape) };
-    case 'listItem':
-      return { type: 'item', children: node.children.map(blockShape) };
+      return {
+        type: 'list',
+        ordered: node.ordered,
+        children: node.children.map((item) => ({
+          type: 'item',
+          children: item.children.map(blockShape),
+        })),
+      };
     case 'blockQuote':
     case 'callout':
       return { type: 'block_quote', children: node.children.map(blockShape) };

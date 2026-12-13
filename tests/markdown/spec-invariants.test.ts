@@ -33,9 +33,8 @@ function walk(blocks: readonly BlockNode[]): Walk {
         break;
       case 'list':
         if (block.children.some((child) => child.type !== 'listItem')) result.nonItemInList = true;
-        pending.push(...block.children);
+        pending.push(...block.children.flatMap((item) => item.children));
         break;
-      case 'listItem':
       case 'blockQuote':
       case 'callout':
         pending.push(...block.children);

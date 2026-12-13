@@ -1,7 +1,13 @@
 import { expect } from 'vitest';
-import type { BlockNode, DocumentNode, InlineNode, SourceSpan } from '../../../src/markdown/ast.js';
+import type {
+  BlockNode,
+  DocumentNode,
+  InlineNode,
+  ListItemNode,
+  SourceSpan,
+} from '../../../src/markdown/ast.js';
 
-type Node = DocumentNode | BlockNode | InlineNode;
+type Node = DocumentNode | BlockNode | ListItemNode | InlineNode;
 
 function childrenOf(node: Node): Node[] {
   return 'children' in node ? node.children : [];

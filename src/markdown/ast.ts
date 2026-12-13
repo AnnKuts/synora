@@ -13,7 +13,6 @@ export type BlockNode =
   | ParagraphNode
   | HeadingNode
   | ListNode
-  | ListItemNode
   | BlockQuoteNode
   | CalloutNode
   | ThematicBreakNode

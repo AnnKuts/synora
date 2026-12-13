@@ -198,10 +198,20 @@ function block(node: BlockNode, context: Context, text: string, depth: number): 
     }
     case 'list': {
       const List = node.ordered ? 'ol' : 'ul';
-      return <List>{blocks(node.children, context, text, depth + 1)}</List>;
+      return (
+        <List>
+          {node.children.map((item, index) => (
+            <Fragment key={index}>
+              {depth + 1 > MAX_DEPTH ? (
+                <pre className="md-code">{text.slice(item.span.start, item.span.end)}</pre>
+              ) : (
+                <li>{blocks(item.children, context, text, depth + 2)}</li>
+              )}
+            </Fragment>
+          ))}
+        </List>
+      );
     }
-    case 'listItem':
-      return <li>{blocks(node.children, context, text, depth + 1)}</li>;
     case 'blockQuote':
       return <blockquote>{blocks(node.children, context, text, depth + 1)}</blockquote>;
     case 'callout':

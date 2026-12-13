@@ -33,7 +33,7 @@ function texts(nodes: readonly InlineNode[]): string[] {
 }
 
 function codeValues(source: string): string[] {
-  const collect = (nodes: readonly (BlockNode | InlineNode)[]): string[] =>
+  const collect = (nodes: readonly (BlockNode | ListItemNode | InlineNode)[]): string[] =>
     nodes.flatMap((node) => {
       if (node.type === 'codeBlock' || node.type === 'inlineCode') return [node.value];
       return 'children' in node ? collect(node.children) : [];
@@ -42,7 +42,7 @@ function codeValues(source: string): string[] {
 }
 
 function textValues(source: string): string[] {
-  const collect = (nodes: readonly (BlockNode | InlineNode)[]): string[] =>
+  const collect = (nodes: readonly (BlockNode | ListItemNode | InlineNode)[]): string[] =>
     nodes.flatMap((node) => {
       if (node.type === 'text') return [node.value];
       return 'children' in node ? collect(node.children) : [];

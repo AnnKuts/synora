@@ -82,10 +82,12 @@ type ChildBuilder = Exclude<Builder, DocumentBuilder>;
 type LeafBuilder = Exclude<ChildBuilder, NestedBuilder>;
 type NewBlock<T extends ChildBuilder> = Omit<T, 'parent' | 'open'>;
 
+type ConvertedNode = BlockNode | ListItemNode;
+
 interface FrameBase {
   children: readonly ChildBuilder[];
   next: number;
-  nodes: BlockNode[];
+  nodes: ConvertedNode[];
 }
 
 interface RootFrame extends FrameBase {
@@ -709,7 +711,7 @@ export class BlockParser {
       const child: ChildBuilder | undefined = frame.children[frame.next];
       if (child === undefined) {
         if (frame.kind === 'root') {
-          return frame.nodes;
+          return frame.nodes.filter(isBlockNode);
         }
         frame.parent.nodes.push(this.containerNode(frame.container, frame.nodes));
         frame = frame.parent;
@@ -770,7 +772,7 @@ export class BlockParser {
     }
   }
 
-  private containerNode(block: NestedBuilder, children: BlockNode[]): BlockNode {
+  private containerNode(block: NestedBuilder, children: ConvertedNode[]): ConvertedNode {
     const span = containerSpan(block, children);
     switch (block.kind) {
       case 'list':
@@ -778,15 +780,16 @@ export class BlockParser {
           type: 'list',
           ordered: block.marker.ordered,
           span,
-          children: children as ListItemNode[],
+          children: children.filter(isListItem),
         };
       case 'item':
-        return { type: 'listItem', span, children };
+        return { type: 'listItem', span, children: children.filter(isBlockNode) };
       case 'blockQuote': {
         const callout = this.calloutMarker(block);
+        const blocks = children.filter(isBlockNode);
         return callout === null
-          ? { type: 'blockQuote', span, children }
-          : { type: 'callout', ...callout, span, children };
+          ? { type: 'blockQuote', span, children: blocks }
+          : { type: 'callout', ...callout, span, children: blocks };
       }
     }
   }
@@ -816,7 +819,15 @@ function spanOf(block: Builder): SourceSpan {
   return { start: block.start, end: block.end };
 }
 
-function containerSpan(block: Builder, children: readonly BlockNode[]): SourceSpan {
+function isListItem(node: ConvertedNode): node is ListItemNode {
+  return node.type === 'listItem';
+}
+
+function isBlockNode(node: ConvertedNode): node is BlockNode {
+  return node.type !== 'listItem';
+}
+
+function containerSpan(block: Builder, children: readonly ConvertedNode[]): SourceSpan {
   const lastChild = children.at(-1);
   return { start: block.start, end: Math.max(block.end, lastChild?.span.end ?? block.end) };
 }
