@@ -193,6 +193,9 @@ export async function runCli(
     output.out(HELP);
     return help ? EXIT_OK : EXIT_USAGE;
   }
+  if (dir === '' || positionals.slice(1).some((value) => value === '')) {
+    return usageError(output, 'a directory or note argument must not be empty');
+  }
   if (name === 'open') {
     const targets = [...(dir === undefined ? [] : [dir]), ...positionals.slice(1)];
     if (targets.length > 1) {

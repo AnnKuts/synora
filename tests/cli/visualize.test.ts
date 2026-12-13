@@ -367,3 +367,26 @@ describe('synora open', () => {
     expect(spawned).toEqual([['/app/main.cjs'], ['/app/main.cjs', '--dir', '/v']]);
   });
 });
+
+describe('empty path arguments', () => {
+  it('are refused for open, --dir and the other commands, without launching or building', async () => {
+    const { calls, launchViewer } = recordingLauncher();
+
+    for (const args of [
+      ['open', ''],
+      ['open', '--dir', ''],
+      ['visualize', ''],
+      ['notes', ''],
+      ['path', vault, '', 'A.md'],
+    ]) {
+      const result = await run(launchViewer, ...args);
+      expect([args, result.code, result.error[0]]).toEqual([
+        args,
+        EXIT_USAGE,
+        'Error: a directory or note argument must not be empty',
+      ]);
+    }
+    expect(calls).toEqual([]);
+    expect((await run(launchViewer, 'open', vault)).code).toBe(EXIT_OK);
+  });
+});
