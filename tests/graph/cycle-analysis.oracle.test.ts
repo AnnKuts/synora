@@ -43,7 +43,7 @@ describe('Strongly connected components and elementary cycles against independen
           components.flatMap((component, index) => component.map((id) => [id, index] as const)),
         );
 
-        expect([...componentOf.keys()].sort()).toEqual([...input.ids].sort());
+        expect(components.flat().sort()).toEqual([...input.ids].sort());
         for (const a of input.ids) {
           for (const b of input.ids) {
             const mutual =
@@ -53,6 +53,7 @@ describe('Strongly connected components and elementary cycles against independen
           }
         }
         for (const component of components) {
+          expect(component.length).toBeGreaterThan(0);
           expect(component).toEqual([...component].sort());
         }
         expect(components.map((component) => component[0])).toEqual(

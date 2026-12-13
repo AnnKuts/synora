@@ -1,12 +1,32 @@
-import { chmod, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RenameError, SynoraEngine } from '../../src/index.js';
 import { filesOf, stateOf, textOf, vaultWith } from './support/vault-files.js';
+
+const fault = vi.hoisted(() => ({ path: '', writes: [] as Array<[string, string]> }));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    writeFile: async (...args: Parameters<typeof actual.writeFile>) => {
+      const path = String(args[0]);
+      fault.writes.push([path, String(args[1])]);
+      if (path === fault.path) {
+        fault.path = '';
+        throw Object.assign(new Error('injected write failure'), { code: 'EIO' });
+      }
+      return actual.writeFile(...args);
+    },
+  };
+});
 
 const roots: string[] = [];
 
 afterEach(async () => {
+  fault.path = '';
+  fault.writes.length = 0;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -113,30 +133,31 @@ describe('SynoraEngine runs build(), update() and renameNote() one at a time', (
     const { root, engine } = await built({
       'A.md': 'a',
       'B.md': '[[A]]',
-      'C.md': 'c',
-      'D.md': '[[C]]',
+      'B1.md': 'also [[A]]',
     });
-    await chmod(join(root, 'B.md'), 0o444);
-    try {
-      const [failed, next] = await Promise.allSettled([
-        engine.renameNote('A.md', 'K.md'),
-        engine.renameNote('C.md', 'E.md'),
-      ]);
+    fault.writes.length = 0;
+    fault.path = join(root, 'B1.md');
+    const [failed, next] = await Promise.allSettled([
+      engine.renameNote('A.md', 'K.md'),
+      engine.renameNote('A.md', 'E.md'),
+    ]);
 
-      expect(failed.status).toBe('rejected');
-      expect((failed as PromiseRejectedResult).reason).toBeInstanceOf(RenameError);
-      expect((failed as PromiseRejectedResult).reason).toMatchObject({ reason: 'write-failed' });
-      expect(next.status).toBe('fulfilled');
-      expect(textOf(await filesOf(root))).toEqual({
-        'A.md': 'a',
-        'B.md': '[[A]]',
-        'D.md': '[[E]]',
-        'E.md': 'c',
-      });
-      expect(stateOf(engine)).toEqual(await rebuilt(root));
-    } finally {
-      await chmod(join(root, 'B.md'), 0o644);
-    }
+    expect(failed.status).toBe('rejected');
+    expect((failed as PromiseRejectedResult).reason).toBeInstanceOf(RenameError);
+    expect((failed as PromiseRejectedResult).reason).toMatchObject({
+      reason: 'write-failed',
+      cause: { code: 'EIO' },
+    });
+    expect(next.status).toBe('fulfilled');
+    expect(textOf(await filesOf(root))).toEqual({
+      'B.md': '[[E]]',
+      'B1.md': 'also [[E]]',
+      'E.md': 'a',
+    });
+    expect(
+      fault.writes.filter(([path]) => path === join(root, 'B.md')).map(([, text]) => text),
+    ).toEqual(['[[K]]', '[[A]]', '[[E]]']);
+    expect(stateOf(engine)).toEqual(await rebuilt(root));
   });
 
   it('keeps separate engines independent', async () => {
