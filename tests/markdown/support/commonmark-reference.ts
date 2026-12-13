@@ -194,7 +194,7 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
   {
     name: 'construct outside the supported subset',
     reason:
-      'syntax 3.2: emphasis, images and hard breaks are text in synora (block quotes, callouts, thematic breaks and setext headings are parsed since extension x1; HTML blocks and raw inline HTML since x2)',
+      'syntax 3.2: emphasis, images and hard breaks are text in synora (block quotes, callouts, thematic breaks and setext headings are parsed since EXT-01; HTML blocks and raw inline HTML since EXT-02)',
     applies: (markdown) => !usesOnlySupportedTypes(referenceDocument(markdown)),
   },
 ];

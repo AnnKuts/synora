@@ -53,7 +53,7 @@ async function expectRejected(
   return error as RenameError;
 }
 
-describe('SynoraEngine.renameNote() — link rewriting (extension x3)', () => {
+describe('SynoraEngine.renameNote() — link rewriting (EXT-03)', () => {
   it('rewrites every occurrence that resolved to the note, keeps headings, labels and all other bytes, and matches a fresh build', async () => {
     const { root, engine } = await built({
       'CS/Graph.md':

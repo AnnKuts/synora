@@ -127,7 +127,7 @@ describe('Knowledge Syntax Parser — wiki-link extraction (syntax §3.4)', () =
     expect(links(content)).toEqual([expected(content, '[[b]]', { target: 'b' })]);
   });
 
-  it('AC-02.6: ignores wiki-like text inside an HTML comment block and an HTML block (extension x2)', () => {
+  it('AC-02.6: ignores wiki-like text inside an HTML comment block and an HTML block (EXT-02)', () => {
     expect(links('<!-- [[InComment]] -->\n\n<div>[[InHtml]]</div>')).toEqual([]);
   });
 
@@ -201,7 +201,7 @@ describe('Knowledge Syntax Parser — wiki-link edge cases (syntax §3.4)', () =
   });
 });
 
-describe('Knowledge Syntax Parser — block quotes, callouts, thematic breaks and setext headings (extension x1)', () => {
+describe('Knowledge Syntax Parser — block quotes, callouts, thematic breaks and setext headings (EXT-01)', () => {
   it.each([
     ['a thematic break, then an indented line', 'Text\n\n***\n    [[InCode]]'],
     ['a setext underline, then an indented line', 'Title\n---\n    [[InCode]]'],
@@ -255,7 +255,7 @@ describe('Knowledge Syntax Parser — block quotes, callouts, thematic breaks an
   });
 });
 
-describe('Knowledge Syntax Parser — HTML blocks and raw inline HTML (extension x2)', () => {
+describe('Knowledge Syntax Parser — HTML blocks and raw inline HTML (EXT-02)', () => {
   it.each([
     ['an HTML comment', '<!-- [[x]] -->'],
     ['a <pre> block', '<pre>[[x]]</pre>'],

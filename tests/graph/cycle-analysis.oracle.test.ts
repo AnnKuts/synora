@@ -33,7 +33,7 @@ function bruteForceCycles(ids: readonly string[], edges: readonly Edge[]): strin
   return found.sort();
 }
 
-describe('Strongly connected components and elementary cycles against independent oracles (extension x4)', () => {
+describe('Strongly connected components and elementary cycles against independent oracles (EXT-04)', () => {
   it('two notes share a strongly connected component exactly when each reaches the other (Floyd–Warshall)', () => {
     fc.assert(
       fc.property(edgeListGraph(8), (input) => {

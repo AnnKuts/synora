@@ -27,7 +27,7 @@ async function expectRebuildEqual(root: string, engine: SynoraEngine): Promise<v
   expect(cycleStructure(engine)).toEqual(cycleStructure(fresh));
 }
 
-describe('SynoraEngine — strongly connected components and elementary cycles (extension x4)', () => {
+describe('SynoraEngine — strongly connected components and elementary cycles (EXT-04)', () => {
   it('reports components and cycles of a real vault after build() and keeps them equal to a fresh build after update()', async () => {
     const root = await vaultWith({
       'A.md': '[[B]] [[A]]',
