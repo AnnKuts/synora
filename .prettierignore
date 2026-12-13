@@ -6,3 +6,4 @@ reports
 .stryker-tmp
 docs/feedback
 examples/cs-vault
+agents
