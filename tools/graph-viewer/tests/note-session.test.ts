@@ -70,7 +70,9 @@ describe('note session: opening and navigation (P-1, P-4, P-5)', () => {
     expect(backAtA.selectedId).toBe('A.md');
     expect(backAtA.history).toEqual([]);
     expect(backAtA.panel).toEqual({ kind: 'loading', id: 'A.md' });
-    expect(noteSession(backAtA, back)).toEqual(backAtA);
+    const home = noteSession(backAtA, back);
+    expect([home.selectedId, home.panel, home.history]).toEqual([null, { kind: 'empty' }, []]);
+    expect(noteSession(home, back)).toEqual(home);
   });
 
   it('keeps the panel when the selected note is selected again and clears it on an empty selection', () => {

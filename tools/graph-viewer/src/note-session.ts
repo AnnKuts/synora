@@ -62,9 +62,10 @@ function apply(session: NoteSession, navigation: Navigation): NoteSession {
       };
     case 'back': {
       const previous = history.at(-1);
-      return previous === undefined
-        ? { ...session, pending: null }
-        : open(previous, history.slice(0, -1));
+      if (previous !== undefined) {
+        return open(previous, history.slice(0, -1));
+      }
+      return selectedId === null ? { ...session, pending: null } : open(null, []);
     }
     case 'open':
       if (navigation.id === selectedId) {

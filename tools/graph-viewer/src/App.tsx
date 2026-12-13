@@ -206,6 +206,13 @@ export function App({
   useEffect(() => {
     source.listFolders?.().then(setFolders, () => setFolders([]));
   }, [source]);
+  const canGoBack = session.history.length > 0 || selectedId !== null || graphNodeId !== null;
+  const goBack = () => {
+    if (session.history.length === 0) {
+      clearGraphSelection();
+    }
+    navigate({ kind: 'back' });
+  };
   const openFromList = (id: string) => {
     setSelectedFolder(null);
     return clickOpensNote(mode) ? open(id) : selectInGraph(id);
@@ -732,7 +739,7 @@ export function App({
               onOpenLink={open}
               pending={session.pending}
               canEdit={source.saveNote !== undefined}
-              onBack={session.history.length > 0 ? () => navigate({ kind: 'back' }) : undefined}
+              onBack={canGoBack ? goBack : undefined}
               onEdit={() => dispatch({ type: 'edit' })}
               onView={() => navigate({ kind: 'view' })}
               onChange={(text) => dispatch({ type: 'change', text })}
