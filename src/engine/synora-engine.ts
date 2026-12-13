@@ -180,7 +180,7 @@ async function checkDestination(root: string, to: NoteId): Promise<void> {
         return;
       }
       if (code === 'ENAMETOOLONG') {
-        throw new RenameError('write-failed', [to], { cause: error });
+        throw new RenameError('invalid-path', [to], { cause: error });
       }
       throw new ScanError(path, reasonFor(error), error);
     }
@@ -384,7 +384,9 @@ export class SynoraEngine implements SynoraApi {
       if (failures.length > 0) {
         throw new RenameError('rollback-failed', failures, { cause: error });
       }
-      throw new RenameError('write-failed', [failedPath], { cause: error });
+      const reason =
+        (error as NodeJS.ErrnoException).code === 'ENAMETOOLONG' ? 'invalid-path' : 'write-failed';
+      throw new RenameError(reason, [failedPath], { cause: error });
     }
   }
 

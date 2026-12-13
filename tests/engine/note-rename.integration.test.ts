@@ -306,7 +306,7 @@ describe('SynoraEngine.renameNote() — permission bits', () => {
 
 describe('SynoraEngine.renameNote() — filesystem filename limits', () => {
   it.each([`${'a'.repeat(300)}.md`, `sub/${'a'.repeat(300)}.md`])(
-    'rejects %s with RenameError write-failed and preserves files and graph',
+    'rejects %s with RenameError invalid-path and preserves files and graph',
     async (tooLong) => {
       const { root, engine } = await built({ 'A.md': 'Note A\n', 'Link.md': 'See [[A]].\n' });
       const bytes = await filesOf(root);
@@ -319,7 +319,7 @@ describe('SynoraEngine.renameNote() — filesystem filename limits', () => {
 
       expect(error).toBeInstanceOf(RenameError);
       expect([(error as RenameError).reason, (error as RenameError).details]).toEqual([
-        'write-failed',
+        'invalid-path',
         [tooLong],
       ]);
       expect((error as RenameError).cause).toMatchObject({ code: 'ENAMETOOLONG' });
