@@ -2,9 +2,11 @@ import {
   faChevronDown,
   faChevronRight,
   faCircle,
+  faFileCirclePlus,
   faFileLines,
   faFolder,
   faFolderOpen,
+  faFolderPlus,
 } from '@fortawesome/free-solid-svg-icons';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { EntryKind } from '../new-entry.js';
@@ -24,6 +26,8 @@ export type ExplorerTarget =
   { kind: 'root' } | { kind: 'folder'; path: string } | { kind: 'note'; id: string };
 
 interface FileExplorerProps {
+  onNewNote?: (() => void) | undefined;
+  onNewFolder?: (() => void) | undefined;
   onContextMenu?: (target: ExplorerTarget, anchor: { x: number; y: number }) => void;
   notes: readonly SnapshotNote[];
   folders?: readonly string[];
@@ -116,6 +120,8 @@ export function FileExplorer({
   onCreate,
   onCancelCreate,
   onContextMenu,
+  onNewNote,
+  onNewFolder,
 }: FileExplorerProps) {
   const menuFor =
     (target: ExplorerTarget) =>
@@ -190,7 +196,21 @@ export function FileExplorer({
   return (
     <div className="files" aria-label="Notes" onContextMenu={menuFor({ kind: 'root' })}>
       {rows.length === 0 && pending === null ? (
-        <p className="muted panel-empty">No Markdown notes.</p>
+        <div className="panel-empty">
+          <p className="muted">No Markdown notes.</p>
+          {onNewNote !== undefined && onNewFolder !== undefined && (
+            <div className="empty-actions">
+              <button type="button" className="button quiet" onClick={onNewNote}>
+                <Icon icon={faFileCirclePlus} />
+                <span>New note</span>
+              </button>
+              <button type="button" className="button quiet" onClick={onNewFolder}>
+                <Icon icon={faFolderPlus} />
+                <span>New folder</span>
+              </button>
+            </div>
+          )}
+        </div>
       ) : (
         <ul className="tree" role="tree">
           {creating?.folder === '' && entryRow(0)}

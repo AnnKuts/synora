@@ -429,6 +429,21 @@ button {
   padding: 0 var(--space-3);
 }
 
+.empty-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.button.quiet {
+  padding: 0 var(--space-1);
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
 .tree {
   margin: 0;
   padding: 0 0 var(--space-3);

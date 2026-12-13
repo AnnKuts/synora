@@ -15,7 +15,6 @@ interface SidebarProps {
   files: ReactNode;
   tags: ReactNode;
   onCollapse: () => void;
-  fileActions?: ReactNode;
   onVaultMenu?: ((anchor: { x: number; y: number }) => void) | undefined;
 }
 
@@ -26,7 +25,6 @@ export function Sidebar({
   files,
   tags,
   onCollapse,
-  fileActions,
   onVaultMenu,
 }: SidebarProps) {
   return (
@@ -46,7 +44,6 @@ export function Sidebar({
         >
           {vaultName}
         </h2>
-        {tab === 'files' && fileActions}
         <button
           type="button"
           className="icon-button quiet"

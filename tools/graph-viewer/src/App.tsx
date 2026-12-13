@@ -670,34 +670,12 @@ export function App({
               tab={layout.sidebarTab}
               onCollapse={() => setLayout((current) => ({ ...current, explorerOpen: false }))}
               onTab={(sidebarTab) => setLayout((current) => ({ ...current, sidebarTab }))}
-              fileActions={
-                canCreate && (
-                  <>
-                    <button
-                      type="button"
-                      className="icon-button quiet"
-                      aria-label="New note"
-                      title="New note"
-                      onClick={() => startEntry('note')}
-                    >
-                      <Icon icon={faFileCirclePlus} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-button quiet"
-                      aria-label="New folder"
-                      title="New folder"
-                      onClick={() => startEntry('folder')}
-                    >
-                      <Icon icon={faFolderPlus} />
-                    </button>
-                  </>
-                )
-              }
               files={
                 <FileExplorer
                   notes={snapshot.notes}
                   folders={folders}
+                  onNewNote={canCreate ? () => startEntry('note', '') : undefined}
+                  onNewFolder={canCreate ? () => startEntry('folder', '') : undefined}
                   activeId={mode === 'graph' ? graphNodeId : selectedId}
                   dirty={dirty}
                   onOpen={openFromList}
