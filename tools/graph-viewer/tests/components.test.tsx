@@ -799,7 +799,10 @@ describe('Tag relations in the viewer (EXT-06.6)', () => {
     expect(on).toContain(
       '<span class="segmented tag-threshold" role="group" aria-label="Minimum shared tags" title="Minimum shared-tag threshold: draw a relation only when both notes share at least this many tags">',
     );
-    expect(on).toContain('<output class="tag-threshold-value" aria-live="polite">≥2</output>');
+    expect(on).toContain('<output class="tag-threshold-value" aria-live="polite">2</output>');
+    expect(on).toContain(
+      'aria-label="Minimum shared tags: 2" title="Minimum shared-tag threshold: draw a relation only when both notes share at least this many tags">≥2</button>',
+    );
     expect(on).toContain('aria-label="Fewer shared tags">');
     expect(on).toContain('aria-label="More shared tags">');
     expect(on).not.toContain('tag-layer-limit');
@@ -832,7 +835,7 @@ describe('Tag relations in the viewer (EXT-06.6)', () => {
     expect(highest).toContain(
       'aria-label="More shared tags" title="No two notes share more than 4 tags" disabled="">',
     );
-    expect(highest).toContain('≥4</output>');
+    expect(highest).toContain('aria-live="polite">4</output>');
     expect(only).toContain('aria-label="Fewer shared tags" disabled="">');
     expect(only).toContain(
       'aria-label="More shared tags" title="No two notes share more than 1 tag" disabled="">',

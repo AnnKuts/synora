@@ -109,7 +109,7 @@ export function TagLayerControls({
                   <Icon icon={faMinus} />
                 </button>
                 <output className="tag-threshold-value" aria-live="polite">
-                  ≥{threshold}
+                  {threshold}
                 </output>
                 <button
                   type="button"
