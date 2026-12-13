@@ -28,13 +28,13 @@ CLI перевіряє директорію, запускає Electron як до
 - бінарник Electron не вдалося завантажити — порада перевірити мережу й виконати `npx install-electron`, код `1`;
 - `dist/viewer/` не зібрано — порада виконати `npm run build`, код `1`.
 
-Лише переглядач, без бібліотеки: `npm run build:desktop`. Запуск Electron напряму (збирає переглядач перед стартом):
+Лише переглядач, без бібліотеки: `npm run build:desktop`. Збирання й запуск (`npm start` — без збирання; `npm run graph:desktop` — синонім `npm run dev`):
 
 ```bash
-npm run graph:desktop -- --dir examples/notes
+npm run dev -- --dir examples/notes
 ```
 
-Більший приклад для ручної перевірки — `examples/cs-vault` (50 нотаток з інформатики в підпапках, з псевдонімами, тегами, неоднозначними й відсутніми посиланнями): `npm run graph:desktop -- --dir examples/cs-vault`.
+Більший приклад для ручної перевірки — `examples/cs-vault` (50 нотаток з інформатики в підпапках, з псевдонімами, тегами, неоднозначними й відсутніми посиланнями): `npm start -- --dir examples/cs-vault`.
 
 Без `--dir` переглядач показує стартовий екран: «Open existing vault» відкриває наявну папку системним діалогом, «Create new vault» створює нову порожню папку (або приймає наявну порожню) і відкриває її.
 
