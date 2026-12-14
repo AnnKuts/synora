@@ -208,3 +208,24 @@ describe('a failed case-only rename is rolled back to the original name (AUD-06)
     expect(stateOf(engine)).toEqual(state);
   });
 });
+
+describe('the rollback accepts a source that another program already restored (AUD-01)', () => {
+  it('treats a source holding its original bytes again as restored', async () => {
+    const { root, engine } = await built();
+    const link1 = join(root, 'Link1.md');
+    const link2 = join(root, 'Link2.md');
+    const { writeFileSync } = await import('node:fs');
+    faults.afterReplace = (path) => {
+      if (path === link1) {
+        faults.afterReplace = () => undefined;
+        writeFileSync(link1, VAULT['Link1.md']);
+      }
+    };
+    faults.partial = (path) => path === link2;
+
+    const error = await failure(engine.renameNote('A.md', 'B.md'));
+
+    expect([error.reason, error.details]).toEqual(['write-failed', ['Link2.md']]);
+    expect(textOf(await filesOf(root))).toEqual(VAULT);
+  });
+});

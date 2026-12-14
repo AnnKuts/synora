@@ -61,7 +61,6 @@ async function removeTemporary(path: string): Promise<void> {
     await unlink(path);
   } catch {
     if (process.platform === 'darwin') {
-      await run('/usr/bin/chflags', ['nouchg', path]).catch(() => undefined);
       await run('/bin/chmod', ['-N', path]).catch(() => undefined);
       await unlink(path).catch(() => undefined);
     }

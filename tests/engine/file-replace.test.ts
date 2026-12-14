@@ -121,7 +121,12 @@ describe('replaceFile refuses files it cannot replace without losing something',
 
     const error = await rejection(replaceFile(join(folder, 'A.md'), 'new'));
 
-    expect([error.reason, error.path]).toEqual(['hard-linked', join(folder, 'A.md')]);
+    expect([error.reason, error.path, error.name, error.message]).toEqual([
+      'hard-linked',
+      join(folder, 'A.md'),
+      'ReplaceError',
+      `Cannot replace ${join(folder, 'A.md')}: hard-linked`,
+    ]);
     const [a, other] = await Promise.all([
       stat(join(folder, 'A.md')),
       stat(join(folder, 'Other.md')),
