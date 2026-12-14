@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SynoraEngine } from '../../../src/index.js';
 import { entryRequestHandlers, RENDERER_ENTRY } from '../electron/protocol.js';
 import { NoteService } from '../note-service.js';
+import { SERVICE_DIRECTORIES } from '../vault-policy.js';
 import { folderOf, newEntryPath } from '../src/new-entry.js';
 import { INITIAL_SESSION, noteSession } from '../src/note-session.js';
 import type { NoteContent } from '../src/note-source.js';
@@ -25,7 +26,7 @@ async function vault(files: Record<string, string>) {
     await mkdir(join(root, path, '..'), { recursive: true });
     await writeFile(join(root, path), content);
   }
-  const engine = new SynoraEngine();
+  const engine = new SynoraEngine({ excludedDirectories: SERVICE_DIRECTORIES });
   await engine.build(root);
   return { root, engine, service: new NoteService(engine, root, 'vault') };
 }

@@ -119,6 +119,7 @@ function watchVault(window: BrowserWindow): void {
     },
     300,
     {
+      excluded: watched.excluded,
       onError: (message) =>
         void watched
           .folders()

@@ -27,7 +27,9 @@ import { RenameError } from '../rename/errors.js';
 import { NoteRename, type RenamePlan, type RewrittenLink } from '../rename/note-rename.js';
 import { problemLinks } from '../resolver/link-resolver.js';
 import {
-  inServiceDirectory,
+  type ExcludedDirectories,
+  excludedDirectories,
+  inExcludedDirectory,
   reasonFor,
   readSelectedMarkdownFile,
   ScanError,
@@ -244,6 +246,7 @@ interface PlannedRename {
 
 export interface SynoraEngineOptions {
   parse?: (file: ScannedFile) => KnowledgeNote;
+  excludedDirectories?: readonly string[];
 }
 
 function changedPaths(changes: FileChanges): { changed: string[]; deleted: string[] } {
@@ -271,9 +274,15 @@ export class SynoraEngine implements SynoraApi {
   private invalidIds: string[] = [];
   private queue: Promise<void> = Promise.resolve();
   private readonly parse: (file: ScannedFile) => KnowledgeNote;
+  private readonly excluded: ExcludedDirectories;
 
   constructor(options: SynoraEngineOptions = {}) {
     this.parse = options.parse ?? parseNote;
+    this.excluded = excludedDirectories(options.excludedDirectories ?? []);
+  }
+
+  get excludedDirectories(): ExcludedDirectories {
+    return this.excluded;
   }
 
   build(directory: string): Promise<void> {
@@ -300,7 +309,7 @@ export class SynoraEngine implements SynoraApi {
   private async buildNow(directory: string): Promise<void> {
     const root = resolve(directory);
     const invalid: string[] = [];
-    const files = await scanMarkdownFiles(root, invalid);
+    const files = await scanMarkdownFiles(root, invalid, this.excluded);
     this.state = new KnowledgeGraph(files.map((file) => this.parse(file)));
     this.root = root;
     this.invalidIds = invalid;
@@ -321,7 +330,10 @@ export class SynoraEngine implements SynoraApi {
     deleted: readonly NoteId[],
   ): Promise<void> {
     const reads = await Promise.all(
-      changed.map(async (path) => ({ path, file: await readSelectedMarkdownFile(root, path) })),
+      changed.map(async (path) => ({
+        path,
+        file: await readSelectedMarkdownFile(root, path, this.excluded),
+      })),
     );
     const notes: KnowledgeNote[] = [];
     const excluded: string[] = [];
@@ -370,7 +382,7 @@ export class SynoraEngine implements SynoraApi {
     if (!isValidNoteId(to)) {
       throw new RenameError('invalid-path', [to]);
     }
-    if (inServiceDirectory(to)) {
+    if (inExcludedDirectory(to, this.excluded)) {
       throw new RenameError('destination-excluded', [to]);
     }
     if (to === from) {

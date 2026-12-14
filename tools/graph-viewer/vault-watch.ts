@@ -3,11 +3,18 @@ import { lstat, readdir } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { FileChanges } from '../../src/types/index.js';
 import { isValidNoteId } from '../../src/notes/note-id.js';
-import { isSelectedFile, isServiceDirectory } from '../../src/scanner/markdown-scanner.js';
+import {
+  type ExcludedDirectories,
+  isSelectedFile,
+  NO_EXCLUDED_DIRECTORIES,
+} from '../../src/scanner/markdown-scanner.js';
 
 export type Stamps = Map<string, string>;
 
-export async function stampNotes(root: string): Promise<Stamps> {
+export async function stampNotes(
+  root: string,
+  excluded: ExcludedDirectories = NO_EXCLUDED_DIRECTORIES,
+): Promise<Stamps> {
   const stamps: Stamps = new Map();
   const pending = [''];
   for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
@@ -20,7 +27,7 @@ export async function stampNotes(root: string): Promise<Stamps> {
     for (const entry of entries) {
       const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!isServiceDirectory(entry.name)) {
+        if (!excluded.has(entry.name)) {
           pending.push(path);
         }
       } else if (entry.isFile() && entry.name.endsWith('.md') && isValidNoteId(path)) {
@@ -36,11 +43,15 @@ export async function stampNotes(root: string): Promise<Stamps> {
   return stamps;
 }
 
-export async function stampPaths(root: string, paths: readonly string[]): Promise<Stamps> {
+export async function stampPaths(
+  root: string,
+  paths: readonly string[],
+  excluded: ExcludedDirectories = NO_EXCLUDED_DIRECTORIES,
+): Promise<Stamps> {
   const stamps: Stamps = new Map();
   for (const path of paths) {
     try {
-      if (await isSelectedFile(root, path)) {
+      if (await isSelectedFile(root, path, excluded)) {
         const stats = await lstat(join(root, path));
         stamps.set(path, `${stats.mtimeMs}:${stats.size}`);
       }
@@ -77,13 +88,19 @@ export interface WatchOptions {
   onError?: (message: string) => void;
   retryMs?: number;
   open?: typeof watch;
+  excluded?: ExcludedDirectories;
 }
 
 export function watchFolder(
   root: string,
   onChange: () => void,
   delayMs = 300,
-  { onError = () => undefined, retryMs = 2000, open = watch }: WatchOptions = {},
+  {
+    onError = () => undefined,
+    retryMs = 2000,
+    open = watch,
+    excluded = NO_EXCLUDED_DIRECTORIES,
+  }: WatchOptions = {},
 ): () => void {
   let timer: NodeJS.Timeout | undefined;
   let retry: NodeJS.Timeout | undefined;
@@ -92,7 +109,7 @@ export function watchFolder(
   const start = (): boolean => {
     try {
       const current = open(root, { recursive: true }, (_event, name) => {
-        if (name !== null && name.split(sep).some(isServiceDirectory)) {
+        if (name !== null && name.split(sep).some((segment) => excluded.has(segment))) {
           return;
         }
         clearTimeout(timer);

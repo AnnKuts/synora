@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openVault } from '../note-service.js';
+import { excludedDirectories } from '../../../src/scanner/markdown-scanner.js';
 import { changesBetween, stampNotes, watchFolder } from '../vault-watch.js';
+import { SERVICE_DIRECTORIES } from '../vault-policy.js';
+
+const SERVICE = excludedDirectories(SERVICE_DIRECTORIES);
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -134,7 +138,7 @@ describe('service folders in the desktop service and the watcher (AUD-07)', () =
     await mkdir(join(root, '.empty-hidden'));
     const service = await openVault(root);
 
-    expect([...(await stampNotes(root)).keys()].sort()).toEqual(['.hidden/C.md', 'A.md']);
+    expect([...(await stampNotes(root, SERVICE)).keys()].sort()).toEqual(['.hidden/C.md', 'A.md']);
     expect(service.snapshot().notes.map((note) => note.id)).toEqual(['.hidden/C.md', 'A.md']);
     expect(await service.folders()).toEqual(['.empty-hidden', '.hidden', 'sub']);
     expect(await service.deletionTarget('.hidden')).toEqual({
@@ -168,7 +172,7 @@ describe('service folders in the desktop service and the watcher (AUD-07)', () =
   it('does not call back for changes inside service folders only', async () => {
     const root = await folder({ 'A.md': 'a', '.git/index.md': 'i' });
     let calls = 0;
-    const stop = watchFolder(root, () => (calls += 1), 100);
+    const stop = watchFolder(root, () => (calls += 1), 100, { excluded: SERVICE });
     await new Promise((resolve) => setTimeout(resolve, 800));
     const settled = calls;
     await writeFile(join(root, '.git/index.md'), 'changed');

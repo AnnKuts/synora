@@ -9,7 +9,8 @@ import { basename, join, resolve } from 'node:path';
 import { type FileChanges, RenameError, ScanError, SynoraEngine } from '../../src/index.js';
 import { readFrontmatter } from '../../src/knowledge/frontmatter.js';
 import { isValidNoteId } from '../../src/notes/note-id.js';
-import { isSelectedFile, isServiceDirectory } from '../../src/scanner/markdown-scanner.js';
+import { type ExcludedDirectories, isSelectedFile } from '../../src/scanner/markdown-scanner.js';
+import { SERVICE_DIRECTORIES } from './vault-policy.js';
 import { type EntryKind, folderOf, newEntryPath } from './src/new-entry.js';
 import type {
   EntryDeleteResult,
@@ -115,6 +116,10 @@ export class NoteService {
   ) {}
 
   private stamps: Stamps = new Map();
+
+  get excluded(): ExcludedDirectories {
+    return this.engine.excludedDirectories;
+  }
   private queue: Promise<void> = Promise.resolve();
 
   private exclusive<T>(operation: () => Promise<T>): Promise<T> {
@@ -127,7 +132,7 @@ export class NoteService {
   }
 
   async restamp(): Promise<void> {
-    this.stamps = await stampNotes(this.root);
+    this.stamps = await stampNotes(this.root, this.excluded);
   }
 
   private keepStamps(paths: readonly string[], stamps: Stamps): void {
@@ -143,7 +148,7 @@ export class NoteService {
 
   private async updateTracked(changes: FileChanges): Promise<void> {
     const paths = [...changes.added, ...changes.modified, ...changes.deleted];
-    const stamps = await stampPaths(this.root, paths);
+    const stamps = await stampPaths(this.root, paths, this.excluded);
     await this.engine.update(changes);
     this.keepStamps(paths, stamps);
   }
@@ -165,7 +170,7 @@ export class NoteService {
         message: 'The vault folder is no longer available',
       };
     }
-    const after = await stampNotes(this.root);
+    const after = await stampNotes(this.root, this.excluded);
     const changes = changesBetween(this.stamps, after);
     if (changes === null) {
       return null;
@@ -229,7 +234,7 @@ export class NoteService {
   private async saveNow(id: string, text: string, baseline: string): Promise<NoteSaveResult> {
     const file = await this.load(id);
     if (typeof file === 'string') {
-      const present = await isSelectedFile(this.root, id).catch(() => false);
+      const present = await isSelectedFile(this.root, id, this.excluded).catch(() => false);
       return present || !this.engine.getNotes().some((note) => note.id === id)
         ? { ok: false, message: file }
         : { ok: false, message: `${id} is no longer on disk`, conflict: 'missing' };
@@ -249,7 +254,8 @@ export class NoteService {
     try {
       await replaceFile(join(this.root, id), bytes, {
         unchanged: async (current) =>
-          hash(current) === baseline && (await isSelectedFile(this.root, id).catch(() => false)),
+          hash(current) === baseline &&
+          (await isSelectedFile(this.root, id, this.excluded).catch(() => false)),
       });
     } catch (error) {
       return error instanceof ReplaceError && error.reason === 'changed'
@@ -275,7 +281,7 @@ export class NoteService {
     for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
       const entries = await readdir(join(this.root, folder), { withFileTypes: true });
       for (const entry of entries) {
-        if (entry.isDirectory() && !isServiceDirectory(entry.name)) {
+        if (entry.isDirectory() && !this.excluded.has(entry.name)) {
           const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
           found.push(path);
           pending.push(path);
@@ -352,7 +358,7 @@ export class NoteService {
     try {
       const result = await this.engine.renameNote(id, target.path);
       const touched = [id, target.path, ...result.rewritten.map((link) => link.source)];
-      this.keepStamps(touched, await stampPaths(this.root, touched));
+      this.keepStamps(touched, await stampPaths(this.root, touched, this.excluded));
     } catch (error) {
       return { ok: false, message: renameFailure(target.path, error) };
     }
@@ -370,7 +376,7 @@ export class NoteService {
     if (!named || !IMAGE_EXTENSION.test(path) || path.includes('\\') || path.includes('\0')) {
       return null;
     }
-    return (await isSelectedFile(this.root, path).catch(() => false))
+    return (await isSelectedFile(this.root, path, this.excluded).catch(() => false))
       ? join(this.root, path)
       : null;
   }
@@ -383,7 +389,7 @@ export class NoteService {
     }
     const ids = this.engine.getNotes().map((note) => note.id);
     if (ids.includes(path)) {
-      return (await isSelectedFile(this.root, path).catch(() => false))
+      return (await isSelectedFile(this.root, path, this.excluded).catch(() => false))
         ? { ok: true, absolute: join(this.root, path), notes: [path], folder: false }
         : { ok: false, message: `${path} is no longer a regular file inside the vault` };
     }
@@ -412,7 +418,7 @@ export class NoteService {
       return this.root;
     }
     if (this.engine.getNotes().some((note) => note.id === path)) {
-      return (await isSelectedFile(this.root, path).catch(() => false))
+      return (await isSelectedFile(this.root, path, this.excluded).catch(() => false))
         ? join(this.root, path)
         : null;
     }
@@ -436,7 +442,10 @@ export class NoteService {
 
   private async isVaultFolder(folder: string): Promise<boolean> {
     const segments = folder.split('/');
-    if (!isValidNoteId(`${folder}/x.md`) || segments.some(isServiceDirectory)) {
+    if (
+      !isValidNoteId(`${folder}/x.md`) ||
+      segments.some((segment) => this.excluded.has(segment))
+    ) {
       return false;
     }
     let path = this.root;
@@ -461,7 +470,7 @@ export class NoteService {
     let bytes: Buffer;
     let protectedBy: ReadOnlyReason | null;
     try {
-      if (!(await isSelectedFile(this.root, id))) {
+      if (!(await isSelectedFile(this.root, id, this.excluded))) {
         return `${id} is no longer a regular file inside the vault`;
       }
       const stats = await lstat(join(this.root, id));
@@ -499,7 +508,7 @@ export class NoteService {
 
 export async function openVault(directory: string): Promise<NoteService> {
   const root = resolve(directory);
-  const engine = new SynoraEngine();
+  const engine = new SynoraEngine({ excludedDirectories: SERVICE_DIRECTORIES });
   await engine.build(root);
   const service = new NoteService(engine, root, basename(root), await realpath(root));
   await service.restamp();
