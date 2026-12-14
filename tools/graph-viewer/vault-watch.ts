@@ -33,6 +33,21 @@ export async function stampNotes(root: string): Promise<Stamps> {
   return stamps;
 }
 
+export async function stampPaths(root: string, paths: readonly string[]): Promise<Stamps> {
+  const stamps: Stamps = new Map();
+  for (const path of paths) {
+    try {
+      const stats = await lstat(join(root, path));
+      if (stats.isFile()) {
+        stamps.set(path, `${stats.mtimeMs}:${stats.size}`);
+      }
+    } catch {
+      continue;
+    }
+  }
+  return stamps;
+}
+
 export function changesBetween(before: Stamps, after: Stamps): FileChanges | null {
   const added: string[] = [];
   const modified: string[] = [];

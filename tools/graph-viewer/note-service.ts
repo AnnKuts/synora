@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { RenameError, ScanError, SynoraEngine } from '../../src/index.js';
+import { type FileChanges, RenameError, ScanError, SynoraEngine } from '../../src/index.js';
 import { readFrontmatter } from '../../src/knowledge/frontmatter.js';
 import { isSelectedFile } from '../../src/scanner/markdown-scanner.js';
 import { type EntryKind, folderOf, newEntryPath } from './src/new-entry.js';
@@ -18,7 +18,7 @@ import type {
 } from './src/note-source.js';
 import { createSnapshot, type GraphSnapshot } from './src/snapshot.js';
 import { IMAGE_EXTENSION } from './src/vault-image.js';
-import { changesBetween, type Stamps, stampNotes } from './vault-watch.js';
+import { changesBetween, type Stamps, stampNotes, stampPaths } from './vault-watch.js';
 
 const BYTE_ORDER_MARK = '﻿';
 
@@ -82,29 +82,90 @@ export class NoteService {
   ) {}
 
   private stamps: Stamps = new Map();
+  private queue: Promise<void> = Promise.resolve();
+
+  private exclusive<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(operation);
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
 
   async restamp(): Promise<void> {
     this.stamps = await stampNotes(this.root);
   }
 
-  async syncExternal(): Promise<ExternalChange | null> {
+  private keepStamps(paths: readonly string[], stamps: Stamps): void {
+    for (const path of paths) {
+      const stamp = stamps.get(path);
+      if (stamp === undefined) {
+        this.stamps.delete(path);
+      } else {
+        this.stamps.set(path, stamp);
+      }
+    }
+  }
+
+  private async updateTracked(changes: FileChanges): Promise<void> {
+    const paths = [...changes.added, ...changes.modified, ...changes.deleted];
+    const stamps = await stampPaths(this.root, paths);
+    await this.engine.update(changes);
+    this.keepStamps(paths, stamps);
+  }
+
+  syncExternal(): Promise<ExternalChange | null> {
+    return this.exclusive(() => this.syncNow());
+  }
+
+  private async syncNow(): Promise<ExternalChange | null> {
     const after = await stampNotes(this.root);
     const changes = changesBetween(this.stamps, after);
-    this.stamps = after;
     if (changes === null) {
       return null;
     }
+    const failures = await this.applyChanges(changes);
+    const applied = [...changes.added, ...changes.modified, ...changes.deleted].filter(
+      (path) => !failures.has(path),
+    );
+    this.keepStamps(applied, after);
+    const message =
+      failures.size === 0
+        ? null
+        : [...failures].map(([path, reason]) => `${path}: ${reason}`).join('; ');
+    return { changes, snapshot: this.snapshot(), folders: await this.folders(), message };
+  }
+
+  private async applyChanges(changes: FileChanges): Promise<Map<string, string>> {
+    const failures = new Map<string, string>();
     try {
       await this.engine.update(changes);
-    } catch (error) {
-      return {
-        changes,
-        snapshot: this.snapshot(),
-        folders: await this.folders(),
-        message: reasonOf(error),
-      };
+      return failures;
+    } catch {
+      const single: Array<[string, FileChanges]> = [
+        ...changes.deleted.map((path): [string, FileChanges] => [
+          path,
+          { added: [], modified: [], deleted: [path] },
+        ]),
+        ...changes.added.map((path): [string, FileChanges] => [
+          path,
+          { added: [path], modified: [], deleted: [] },
+        ]),
+        ...changes.modified.map((path): [string, FileChanges] => [
+          path,
+          { added: [], modified: [path], deleted: [] },
+        ]),
+      ];
+      for (const [path, change] of single) {
+        try {
+          await this.engine.update(change);
+        } catch (error) {
+          failures.set(path, reasonOf(error));
+        }
+      }
     }
-    return { changes, snapshot: this.snapshot(), folders: await this.folders(), message: null };
+    return failures;
   }
 
   snapshot(): GraphSnapshot {
@@ -116,7 +177,11 @@ export class NoteService {
     return typeof file === 'string' ? { ok: false, message: file } : { ok: true, note: file.note };
   }
 
-  async save(id: string, text: string, baseline: string): Promise<NoteSaveResult> {
+  save(id: string, text: string, baseline: string): Promise<NoteSaveResult> {
+    return this.exclusive(() => this.saveNow(id, text, baseline));
+  }
+
+  private async saveNow(id: string, text: string, baseline: string): Promise<NoteSaveResult> {
     const file = await this.load(id);
     if (typeof file === 'string') {
       return { ok: false, message: file };
@@ -135,8 +200,7 @@ export class NoteService {
       return { ok: false, message: `Cannot write ${id}: ${reasonOf(error)}` };
     }
     try {
-      await this.engine.update({ added: [], modified: [id], deleted: [] });
-      await this.restamp();
+      await this.updateTracked({ added: [], modified: [id], deleted: [] });
     } catch (error) {
       return {
         ok: false,
@@ -164,7 +228,11 @@ export class NoteService {
     return found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   }
 
-  async createNote(folder: string, name: string): Promise<NoteCreateResult> {
+  createNote(folder: string, name: string): Promise<NoteCreateResult> {
+    return this.exclusive(() => this.createNoteNow(folder, name));
+  }
+
+  private async createNoteNow(folder: string, name: string): Promise<NoteCreateResult> {
     const target = await this.target('note', folder, name);
     if (!target.ok) {
       return target;
@@ -179,8 +247,7 @@ export class NoteService {
       return { ok: false, message: createFailure(id, error) };
     }
     try {
-      await this.engine.update({ added: [id], modified: [], deleted: [] });
-      await this.restamp();
+      await this.updateTracked({ added: [id], modified: [], deleted: [] });
     } catch (error) {
       return {
         ok: false,
@@ -193,7 +260,11 @@ export class NoteService {
       : created;
   }
 
-  async createFolder(parent: string, name: string): Promise<FolderCreateResult> {
+  createFolder(parent: string, name: string): Promise<FolderCreateResult> {
+    return this.exclusive(() => this.createFolderNow(parent, name));
+  }
+
+  private async createFolderNow(parent: string, name: string): Promise<FolderCreateResult> {
     const target = await this.target('folder', parent, name);
     if (!target.ok) {
       return target;
@@ -206,7 +277,11 @@ export class NoteService {
     return { ok: true, path: target.path, folders: await this.folders() };
   }
 
-  async renameNote(id: string, name: string): Promise<NoteRenameResult> {
+  renameNote(id: string, name: string): Promise<NoteRenameResult> {
+    return this.exclusive(() => this.renameNoteNow(id, name));
+  }
+
+  private async renameNoteNow(id: string, name: string): Promise<NoteRenameResult> {
     if (!this.engine.getNotes().some((note) => note.id === id)) {
       return { ok: false, message: `${id} is not a note of this vault` };
     }
@@ -218,8 +293,9 @@ export class NoteService {
       return { ok: false, message: 'The name is unchanged' };
     }
     try {
-      await this.engine.renameNote(id, target.path);
-      await this.restamp();
+      const result = await this.engine.renameNote(id, target.path);
+      const touched = [id, target.path, ...result.rewritten.map((link) => link.source)];
+      this.keepStamps(touched, await stampPaths(this.root, touched));
     } catch (error) {
       return { ok: false, message: renameFailure(target.path, error) };
     }
@@ -261,10 +337,13 @@ export class NoteService {
     return { ok: true, absolute: join(this.root, path), notes, folder: true };
   }
 
-  async removed(notes: string[]): Promise<EntryDeleteResult> {
+  removed(notes: string[]): Promise<EntryDeleteResult> {
+    return this.exclusive(() => this.removedNow(notes));
+  }
+
+  private async removedNow(notes: string[]): Promise<EntryDeleteResult> {
     try {
-      await this.engine.update({ added: [], modified: [], deleted: notes });
-      await this.restamp();
+      await this.updateTracked({ added: [], modified: [], deleted: notes });
     } catch (error) {
       return { ok: false, message: `Deleted, but the graph was not updated: ${reasonOf(error)}` };
     }
