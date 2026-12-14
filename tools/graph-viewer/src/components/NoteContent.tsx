@@ -19,6 +19,9 @@ const READ_ONLY_TEXT: Record<ReadOnlyReason, string> = {
   'not-utf8': 'This file is not valid UTF-8; it is shown approximately and cannot be edited.',
   'mixed-line-endings':
     'This file mixes line endings; it cannot be edited here without changing them.',
+  'hard-linked':
+    'This file has other hard links; saving would separate them, so it cannot be edited here.',
+  'other-owner': 'This file belongs to another user; saving would change its owner.',
 };
 
 const BROWSER_ONLY_TEXT = 'Editing is available in the desktop app.';

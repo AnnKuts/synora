@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { ReplaceError, replaceFile } from '../../src/engine/file-replace.js';
 import { basename, join, resolve } from 'node:path';
 import { type FileChanges, RenameError, ScanError, SynoraEngine } from '../../src/index.js';
 import { readFrontmatter } from '../../src/knowledge/frontmatter.js';
@@ -15,6 +16,7 @@ import type {
   NoteReadResult,
   NoteRenameResult,
   NoteSaveResult,
+  ReadOnlyReason,
 } from './src/note-source.js';
 import { createSnapshot, type GraphSnapshot } from './src/snapshot.js';
 import { IMAGE_EXTENSION } from './src/vault-image.js';
@@ -55,6 +57,22 @@ function createFailure(path: string, error: unknown): string {
     return `The folder of ${path} no longer exists`;
   }
   return `Cannot create ${path}: ${reasonOf(error)}`;
+}
+
+function saveFailure(id: string, error: unknown): string {
+  if (!(error instanceof ReplaceError)) {
+    return `Cannot write ${id}: ${reasonOf(error)}`;
+  }
+  switch (error.reason) {
+    case 'changed':
+      return `${id} changed on disk after it was opened; reopen it first`;
+    case 'hard-linked':
+      return `${id} has other hard links and was not changed`;
+    case 'other-owner':
+      return `${id} belongs to another user and was not changed`;
+    default:
+      return `${id} is no longer a regular file inside the vault`;
+  }
 }
 
 function renameFailure(to: string, error: unknown): string {
@@ -195,9 +213,12 @@ export class NoteService {
     const lf = text.replace(/\r\n?/g, '\n');
     const bytes = Buffer.from(file.byteOrderMark + (file.crlf ? lf.replace(/\n/g, '\r\n') : lf));
     try {
-      await writeFile(join(this.root, id), bytes);
+      await replaceFile(join(this.root, id), bytes, {
+        unchanged: async (current) =>
+          hash(current) === baseline && (await isSelectedFile(this.root, id).catch(() => false)),
+      });
     } catch (error) {
-      return { ok: false, message: `Cannot write ${id}: ${reasonOf(error)}` };
+      return { ok: false, message: saveFailure(id, error) };
     }
     try {
       await this.updateTracked({ added: [], modified: [id], deleted: [] });
@@ -406,10 +427,19 @@ export class NoteService {
       return `${id} is not a note of this vault`;
     }
     let bytes: Buffer;
+    let protectedBy: ReadOnlyReason | null;
     try {
       if (!(await isSelectedFile(this.root, id))) {
         return `${id} is no longer a regular file inside the vault`;
       }
+      const stats = await lstat(join(this.root, id));
+      const uid = process.getuid?.();
+      protectedBy =
+        stats.nlink > 1
+          ? 'hard-linked'
+          : uid !== undefined && uid !== 0 && stats.uid !== uid
+            ? 'other-owner'
+            : null;
       bytes = await readFile(join(this.root, id));
     } catch (error) {
       return `Cannot read ${id}: ${reasonOf(error)}`;
@@ -426,7 +456,7 @@ export class NoteService {
         path: info.path,
         content,
         bodyStart: readFrontmatter(content).bodyStart,
-        readOnly: !utf8 ? 'not-utf8' : endings === 'mixed' ? 'mixed-line-endings' : null,
+        readOnly: !utf8 ? 'not-utf8' : endings === 'mixed' ? 'mixed-line-endings' : protectedBy,
         baseline: hash(bytes),
       },
       byteOrderMark,

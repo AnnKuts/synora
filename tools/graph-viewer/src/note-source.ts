@@ -2,7 +2,7 @@ import type { GraphSnapshot } from './snapshot.js';
 
 export const NOTE_ENDPOINT = '/__synora/note';
 
-export type ReadOnlyReason = 'not-utf8' | 'mixed-line-endings';
+export type ReadOnlyReason = 'not-utf8' | 'mixed-line-endings' | 'hard-linked' | 'other-owner';
 
 export interface NoteContent {
   id: string;
