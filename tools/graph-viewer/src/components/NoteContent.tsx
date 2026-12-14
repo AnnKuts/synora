@@ -9,7 +9,13 @@ import {
 import type { ReactNode } from 'react';
 import type { LinkInfo } from '../../../../src/index.js';
 import type { ReadOnlyReason } from '../note-source.js';
-import { isDirty, type Navigation, type Panel } from '../note-session.js';
+import {
+  type Conflict,
+  type ConflictChoice,
+  isDirty,
+  type Navigation,
+  type Panel,
+} from '../note-session.js';
 import { Icon } from './Icon.js';
 import { MarkdownView } from './MarkdownView.js';
 import { NoteEditor } from './NoteEditor.js';
@@ -46,6 +52,92 @@ interface NoteContentProps {
   onKeepEditing: () => void;
   onToggleTask?: ((body: string) => void) | undefined;
   notice?: string | null;
+  conflictActions?: ConflictActions | undefined;
+}
+
+export interface ConflictActions {
+  onConfirm: (choice: ConflictChoice | null) => void;
+  onOverwrite: () => void;
+  onReload: () => void;
+  onRestore: () => void;
+  onCopy: () => void;
+}
+
+function ConflictBanner({
+  conflict,
+  saving,
+  actions,
+}: {
+  conflict: Conflict;
+  saving: boolean;
+  actions: ConflictActions;
+}) {
+  const copy = (
+    <button type="button" className="button" onClick={actions.onCopy}>
+      Copy my text
+    </button>
+  );
+  if (conflict.kind === 'missing') {
+    return (
+      <div className="note-confirm" role="alertdialog" aria-label="Note deleted on disk">
+        <p>This note was deleted or moved on disk. Your text is still here.</p>
+        <button
+          type="button"
+          className="button primary"
+          onClick={actions.onRestore}
+          disabled={saving}
+        >
+          Restore with my text
+        </button>
+        {copy}
+      </div>
+    );
+  }
+  if (conflict.confirming === 'overwrite') {
+    return (
+      <div className="note-confirm" role="alertdialog" aria-label="Confirm overwrite">
+        <p>
+          Replace the version on disk with your text? The changes made outside synora will be lost.
+        </p>
+        <button
+          type="button"
+          className="button primary"
+          onClick={actions.onOverwrite}
+          disabled={saving}
+        >
+          Replace the file on disk
+        </button>
+        <button type="button" className="button" onClick={() => actions.onConfirm(null)}>
+          Cancel
+        </button>
+      </div>
+    );
+  }
+  if (conflict.confirming === 'reload') {
+    return (
+      <div className="note-confirm" role="alertdialog" aria-label="Confirm reload">
+        <p>Discard your changes and load the version on disk?</p>
+        <button type="button" className="button primary" onClick={actions.onReload}>
+          Discard mine and reload
+        </button>
+        <button type="button" className="button" onClick={() => actions.onConfirm(null)}>
+          Cancel
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="note-confirm" role="alertdialog" aria-label="Note changed on disk">
+      <p>This note changed on disk after you opened it. Your text has not been saved.</p>
+      <button type="button" className="button" onClick={() => actions.onConfirm('overwrite')}>
+        Overwrite…
+      </button>
+      <button type="button" className="button" onClick={() => actions.onConfirm('reload')}>
+        Reload from disk…
+      </button>
+      {copy}
+    </div>
+  );
 }
 
 function Message({ kind, children }: { kind: 'error' | 'warning'; children: ReactNode }) {
@@ -87,6 +179,7 @@ export function NoteContent({
   onKeepEditing,
   onToggleTask,
   notice = null,
+  conflictActions,
 }: NoteContentProps) {
   if (panel.kind === 'empty') {
     return (
@@ -132,7 +225,7 @@ export function NoteContent({
               type="button"
               className="button primary"
               onClick={onSave}
-              disabled={!dirty || saving}
+              disabled={!dirty || saving || panel.conflict !== undefined}
               title="Save (Ctrl+S / Cmd+S)"
             >
               <Icon icon={faFloppyDisk} />
@@ -198,6 +291,13 @@ export function NoteContent({
                   Keep editing
                 </button>
               </div>
+            )}
+            {panel.conflict !== undefined && conflictActions !== undefined && (
+              <ConflictBanner
+                conflict={panel.conflict}
+                saving={panel.saving}
+                actions={conflictActions}
+              />
             )}
             {panel.error !== null && <Message kind="error">{panel.error}</Message>}
             <NoteEditor

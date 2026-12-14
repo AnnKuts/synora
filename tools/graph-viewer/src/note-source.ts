@@ -18,6 +18,7 @@ export interface NoteFailure {
   ok: false;
   message: string;
   baseline?: string;
+  conflict?: 'changed' | 'missing';
 }
 
 export type NoteReadResult = { ok: true; note: NoteContent } | NoteFailure;

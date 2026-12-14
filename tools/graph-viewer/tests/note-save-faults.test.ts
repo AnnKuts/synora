@@ -181,7 +181,8 @@ describe('the file is checked again just before it is replaced (AUD-01)', () => 
 
     expect(result).toEqual({
       ok: false,
-      message: 'A.md changed on disk after it was opened; reopen it first',
+      message: 'A.md changed on disk after it was opened',
+      conflict: 'changed',
     });
     expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(
       'written by another program while saving',

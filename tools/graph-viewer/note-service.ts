@@ -70,7 +70,7 @@ function saveFailure(id: string, error: unknown): string {
   }
   switch (error.reason) {
     case 'changed':
-      return `${id} changed on disk after it was opened; reopen it first`;
+      return `${id} changed on disk after it was opened`;
     case 'hard-linked':
       return `${id} has other hard links and was not changed`;
     case 'other-owner':
@@ -229,13 +229,20 @@ export class NoteService {
   private async saveNow(id: string, text: string, baseline: string): Promise<NoteSaveResult> {
     const file = await this.load(id);
     if (typeof file === 'string') {
-      return { ok: false, message: file };
+      const present = await isSelectedFile(this.root, id).catch(() => false);
+      return present || !this.engine.getNotes().some((note) => note.id === id)
+        ? { ok: false, message: file }
+        : { ok: false, message: `${id} is no longer on disk`, conflict: 'missing' };
     }
     if (file.note.readOnly !== null) {
       return { ok: false, message: `${id} is read-only (${file.note.readOnly})` };
     }
     if (file.note.baseline !== baseline) {
-      return { ok: false, message: `${id} changed on disk after it was opened; reopen it first` };
+      return {
+        ok: false,
+        message: `${id} changed on disk after it was opened`,
+        conflict: 'changed',
+      };
     }
     const lf = text.replace(/\r\n?/g, '\n');
     const bytes = Buffer.from(file.byteOrderMark + (file.crlf ? lf.replace(/\n/g, '\r\n') : lf));
@@ -245,7 +252,9 @@ export class NoteService {
           hash(current) === baseline && (await isSelectedFile(this.root, id).catch(() => false)),
       });
     } catch (error) {
-      return { ok: false, message: saveFailure(id, error) };
+      return error instanceof ReplaceError && error.reason === 'changed'
+        ? { ok: false, message: saveFailure(id, error), conflict: 'changed' }
+        : { ok: false, message: saveFailure(id, error) };
     }
     try {
       await this.updateTracked({ added: [], modified: [id], deleted: [] });
