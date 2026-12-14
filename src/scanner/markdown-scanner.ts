@@ -23,6 +23,20 @@ export class ScanError extends Error {
 }
 
 const MARKDOWN_EXTENSION = '.md';
+const SERVICE_DIRECTORIES: ReadonlySet<string> = new Set([
+  '.git',
+  '.obsidian',
+  '.synora',
+  '.trash',
+]);
+
+export function isServiceDirectory(name: string): boolean {
+  return SERVICE_DIRECTORIES.has(name);
+}
+
+export function inServiceDirectory(relativePath: string): boolean {
+  return relativePath.split('/').slice(0, -1).some(isServiceDirectory);
+}
 const BYTE_ORDER_MARK = '﻿';
 
 export function reasonFor(error: unknown): ScanErrorReason {
@@ -51,6 +65,9 @@ export async function readMarkdownFile(root: string, relativePath: string): Prom
 }
 
 export async function isSelectedFile(root: string, relativePath: string): Promise<boolean> {
+  if (inServiceDirectory(relativePath)) {
+    return false;
+  }
   const segments = relativePath.split('/');
   let path = root;
   for (const [index, segment] of segments.entries()) {
@@ -92,7 +109,9 @@ async function collect(
     const relativePath =
       relativeDirectory === '' ? entry.name : `${relativeDirectory}/${entry.name}`;
     if (entry.isDirectory()) {
-      await collect(root, relativePath, files, invalid);
+      if (!isServiceDirectory(entry.name)) {
+        await collect(root, relativePath, files, invalid);
+      }
     } else if (entry.isFile() && entry.name.endsWith(MARKDOWN_EXTENSION)) {
       if (isValidNoteId(relativePath)) {
         files.push(await readMarkdownFile(root, relativePath));

@@ -1,9 +1,9 @@
 import { type FSWatcher, watch } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import type { FileChanges } from '../../src/types/index.js';
 import { isValidNoteId } from '../../src/notes/note-id.js';
-import { isSelectedFile } from '../../src/scanner/markdown-scanner.js';
+import { isSelectedFile, isServiceDirectory } from '../../src/scanner/markdown-scanner.js';
 
 export type Stamps = Map<string, string>;
 
@@ -20,7 +20,9 @@ export async function stampNotes(root: string): Promise<Stamps> {
     for (const entry of entries) {
       const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
       if (entry.isDirectory()) {
-        pending.push(path);
+        if (!isServiceDirectory(entry.name)) {
+          pending.push(path);
+        }
       } else if (entry.isFile() && entry.name.endsWith('.md') && isValidNoteId(path)) {
         try {
           const stats = await lstat(join(root, path));
@@ -75,7 +77,10 @@ export function watchFolder(root: string, onChange: () => void, delayMs = 300): 
   let timer: NodeJS.Timeout | undefined;
   let watcher: FSWatcher | undefined;
   try {
-    watcher = watch(root, { recursive: true }, () => {
+    watcher = watch(root, { recursive: true }, (_event, name) => {
+      if (name !== null && name.split(sep).some(isServiceDirectory)) {
+        return;
+      }
       clearTimeout(timer);
       timer = setTimeout(onChange, delayMs);
     });

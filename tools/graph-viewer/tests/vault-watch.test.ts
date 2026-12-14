@@ -121,3 +121,64 @@ describe('watching a folder', () => {
     expect(calls).toBe(1);
   });
 });
+
+describe('service folders in the desktop service and the watcher (AUD-07)', () => {
+  it('stamps, folder lists and deletion targets follow the scanner rule', async () => {
+    const root = await folder({
+      'A.md': 'a',
+      '.trash/A.md': 'old',
+      '.obsidian/app.md': 'x',
+      '.hidden/C.md': 'c',
+      'sub/.git/x.md': 'g',
+    });
+    await mkdir(join(root, '.empty-hidden'));
+    const service = await openVault(root);
+
+    expect([...(await stampNotes(root)).keys()].sort()).toEqual(['.hidden/C.md', 'A.md']);
+    expect(service.snapshot().notes.map((note) => note.id)).toEqual(['.hidden/C.md', 'A.md']);
+    expect(await service.folders()).toEqual(['.empty-hidden', '.hidden', 'sub']);
+    expect(await service.deletionTarget('.hidden')).toEqual({
+      ok: true,
+      absolute: join(root, '.hidden'),
+      notes: ['.hidden/C.md'],
+      folder: true,
+    });
+    expect(await service.deletionTarget('.trash')).toEqual({
+      ok: false,
+      message: '.trash is not a note or folder of this vault',
+    });
+    expect((await service.createNote('.hidden', 'New')).ok).toBe(true);
+    expect(await service.createNote('.obsidian', 'New')).toEqual({
+      ok: false,
+      message: '.obsidian is not a folder inside the vault',
+    });
+  });
+
+  it('changes inside service folders do not reach the graph', async () => {
+    const root = await folder({ 'A.md': 'a' });
+    const service = await openVault(root);
+    await mkdir(join(root, '.trash'));
+    await writeFile(join(root, '.trash/B.md'), '[[A]]');
+    await mkdir(join(root, '.git'));
+    await writeFile(join(root, '.git/C.md'), 'c');
+
+    expect(await service.syncExternal()).toBeNull();
+  });
+
+  it('does not call back for changes inside service folders only', async () => {
+    const root = await folder({ 'A.md': 'a', '.git/index.md': 'i' });
+    let calls = 0;
+    const stop = watchFolder(root, () => (calls += 1), 100);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    const settled = calls;
+    await writeFile(join(root, '.git/index.md'), 'changed');
+    await writeFile(join(root, '.git/HEAD'), 'ref');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const ignored = calls - settled;
+    await writeFile(join(root, 'A.md'), 'changed');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    stop();
+
+    expect([ignored, calls - settled]).toEqual([0, 1]);
+  });
+});

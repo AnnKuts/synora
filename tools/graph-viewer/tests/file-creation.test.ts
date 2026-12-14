@@ -116,7 +116,7 @@ describe('NoteService: creating notes', () => {
 });
 
 describe('NoteService: creating and listing folders', () => {
-  it('creates a folder once, lists empty folders and skips hidden ones and symbolic links', async () => {
+  it('creates a folder once, lists empty folders and skips service folders and symbolic links', async () => {
     const { root, service } = await vault({ 'CS/A.md': 'a' });
     await mkdir(join(root, '.obsidian'));
     await symlink(join(root, 'CS'), join(root, 'Alias'));

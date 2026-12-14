@@ -27,6 +27,7 @@ import { RenameError } from '../rename/errors.js';
 import { NoteRename, type RenamePlan, type RewrittenLink } from '../rename/note-rename.js';
 import { problemLinks } from '../resolver/link-resolver.js';
 import {
+  inServiceDirectory,
   reasonFor,
   readSelectedMarkdownFile,
   ScanError,
@@ -368,6 +369,9 @@ export class SynoraEngine implements SynoraApi {
     }
     if (!isValidNoteId(to)) {
       throw new RenameError('invalid-path', [to]);
+    }
+    if (inServiceDirectory(to)) {
+      throw new RenameError('destination-excluded', [to]);
     }
     if (to === from) {
       throw new RenameError('same-path', [to]);

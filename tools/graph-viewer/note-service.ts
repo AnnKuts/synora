@@ -8,7 +8,8 @@ import {
 import { basename, join, resolve } from 'node:path';
 import { type FileChanges, RenameError, ScanError, SynoraEngine } from '../../src/index.js';
 import { readFrontmatter } from '../../src/knowledge/frontmatter.js';
-import { isSelectedFile } from '../../src/scanner/markdown-scanner.js';
+import { isValidNoteId } from '../../src/notes/note-id.js';
+import { isSelectedFile, isServiceDirectory } from '../../src/scanner/markdown-scanner.js';
 import { type EntryKind, folderOf, newEntryPath } from './src/new-entry.js';
 import type {
   EntryDeleteResult,
@@ -253,7 +254,7 @@ export class NoteService {
     for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
       const entries = await readdir(join(this.root, folder), { withFileTypes: true });
       for (const entry of entries) {
-        if (entry.isDirectory() && !entry.name.startsWith('.')) {
+        if (entry.isDirectory() && !isServiceDirectory(entry.name)) {
           const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
           found.push(path);
           pending.push(path);
@@ -414,11 +415,7 @@ export class NoteService {
 
   private async isVaultFolder(folder: string): Promise<boolean> {
     const segments = folder.split('/');
-    const named = segments.every((segment) => {
-      const checked = newEntryPath('folder', '', segment);
-      return checked.ok && checked.path === segment;
-    });
-    if (!named) {
+    if (!isValidNoteId(`${folder}/x.md`) || segments.some(isServiceDirectory)) {
       return false;
     }
     let path = this.root;
