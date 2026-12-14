@@ -104,6 +104,7 @@ async function readOriginal(root: string, relativePath: NoteId): Promise<Origina
 
 class RenameJournal {
   private readonly undo: Array<{ path: string; run: () => Promise<void> }> = [];
+  private originalLost: string | null = null;
 
   constructor(private readonly root: string) {}
 
@@ -125,7 +126,15 @@ class RenameJournal {
   async createFile(relativePath: string, content: string, mode: number): Promise<void> {
     const path = join(this.root, relativePath);
     const handle = await open(path, 'wx', mode);
-    this.undo.push({ path: relativePath, run: () => unlink(path) });
+    this.undo.push({
+      path: relativePath,
+      run: async () => {
+        if (this.originalLost !== null) {
+          throw new Error(`kept because ${this.originalLost} could not be restored`);
+        }
+        await unlink(path);
+      },
+    });
     try {
       await handle.writeFile(content);
       await handle.chmod(mode);
@@ -164,12 +173,19 @@ class RenameJournal {
     await rename(join(this.root, relativePath), join(this.root, aside));
     this.undo.push({
       path: relativePath,
-      run: () => rename(join(this.root, aside), join(this.root, relativePath)),
+      run: async () => {
+        try {
+          await rename(join(this.root, aside), join(this.root, relativePath));
+        } catch (error) {
+          throw new Error(`${(error as Error).message}; the note is kept as ${aside}`);
+        }
+      },
     });
   }
 
   async deleteFile(
     original: OriginalFile,
+    keptIn: string,
     relativePath = original.file.relativePath,
   ): Promise<void> {
     const path = join(this.root, relativePath);
@@ -177,8 +193,13 @@ class RenameJournal {
     this.undo.push({
       path: relativePath,
       run: async () => {
-        await writeFile(path, original.bytes, { flag: 'wx', mode: original.mode });
-        await chmod(path, original.mode);
+        try {
+          await writeFile(path, original.bytes, { flag: 'wx', mode: original.mode });
+          await chmod(path, original.mode);
+        } catch (error) {
+          this.originalLost = relativePath;
+          throw new Error(`${(error as Error).message}; its text is kept in ${keptIn}`);
+        }
       },
     });
   }
@@ -440,7 +461,7 @@ export class SynoraEngine implements SynoraApi {
         await journal.rewriteFile(original, original.byteOrderMark + file.content);
       }
       failedPath = from;
-      await journal.deleteFile(renamed, aside);
+      await journal.deleteFile(renamed, to, aside);
       failedPath = to;
       await this.commit(root, [to, ...changed.map((file) => file.relativePath)], [from]);
     } catch (error) {
