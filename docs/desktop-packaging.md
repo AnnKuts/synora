@@ -40,7 +40,7 @@ directory or checkout. The packaged app ignores the development-only `SYNORA_VIE
 
 ### Signing: ad hoc, not notarized
 
-Since 0.1.1 the whole bundle (the app, its helpers and frameworks) carries a valid **ad hoc**
+In builds after v0.1.0 the whole bundle (the app, its helpers and frameworks) carries a valid **ad hoc**
 signature (`mac.identity: '-'` in `electron-builder.yml`), so `codesign --verify --deep --strict`
 accepts it and the code seal detects damaged or modified files. Version 0.1.0 was not signed as a
 bundle: only the Electron binary had its linker signature, which `codesign --verify` rejected.
