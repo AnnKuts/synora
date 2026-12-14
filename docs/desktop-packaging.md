@@ -38,14 +38,23 @@ You can also copy `synora.app` to another folder and open it directly. Keep the 
 bundle together. Application resources are located relative to the bundle, not the working
 directory or checkout. The packaged app ignores the development-only `SYNORA_VIEWER_URL` variable.
 
-### Unsigned application limitations
+### Signing: ad hoc, not notarized
 
-This build has no Developer ID signature or Apple notarization. macOS Gatekeeper may block a
-downloaded copy. After attempting to open it, use **System Settings → Privacy & Security → Open
-Anyway**, then confirm, only if you trust the source. Managed Macs may prohibit this override.
-Do not disable Gatekeeper globally. See [Apple's instructions](https://support.apple.com/en-us/102445).
-Local build success does not guarantee that a quarantined download will launch without this step.
-Updates require manually replacing the app with a newer build; vault folders stay in place.
+Since 0.1.1 the whole bundle (the app, its helpers and frameworks) carries a valid **ad hoc**
+signature (`mac.identity: '-'` in `electron-builder.yml`), so `codesign --verify --deep --strict`
+accepts it and the code seal detects damaged or modified files. Version 0.1.0 was not signed as a
+bundle: only the Electron binary had its linker signature, which `codesign --verify` rejected.
+
+An ad hoc signature is **not** a Developer ID signature and **not** notarization. It names no
+developer, so Apple's checks still fail (`spctl` rejects the app; `syspolicy_check distribution`
+reports "adhoc signed" and a missing notarization ticket). Gatekeeper therefore still blocks a
+copy downloaded with a browser. After attempting to open it, use **System Settings → Privacy &
+Security → Open Anyway**, then confirm, only if you trust the source. Managed Macs may prohibit this
+override. Do not disable Gatekeeper globally. See
+[Apple's instructions](https://support.apple.com/en-us/102445). Removing these warnings requires an
+Apple Developer ID certificate, a hardened-runtime build and notarization, which this project does
+not have. Updates require manually replacing the app with a newer build; vault folders stay in
+place, and no update feed is packaged.
 
 ## Package contents and verification
 
@@ -58,6 +67,10 @@ PNG and SVG supply the Dock and UI branding. Fonts and their licenses are bundle
 
 Before distributing a build:
 
+0. Run `./tools/release/verify-macos-app.sh` after `npm run package:desktop`. It checks the
+   architecture, the version, the signature (`codesign --verify --deep --strict`), that no update
+   feed is packaged, the DMG and ZIP, and launches a copy of the app outside the checkout without
+   Node.js on `PATH` until it reports the example vault. CI and the release workflow run it too.
 1. Run `npm run typecheck` and the desktop build, protocol and note-service tests:
    `npx vitest run tools/graph-viewer/tests/desktop-build.test.ts tools/graph-viewer/tests/electron-protocol.test.ts tools/graph-viewer/tests/note-service.test.ts`.
 2. Copy the app outside the checkout and launch it through Finder with no arguments. Verify the
@@ -72,7 +85,7 @@ Packaging configuration follows the [electron-builder v26 documentation](https:/
 
 ## Publishing a new release
 
-`package.json` is the single source of truth for the application version. Pushing a matching Git tag `v<version>` (for example `v0.2.0`) runs `.github/workflows/release.yml` on `macos-15`, which verifies tag/version parity, runs `npm run typecheck`, `npm run format:check`, `npm test`, `npm run build` and `npm run package:desktop`, checks the arm64 bundle, DMG and ZIP artifacts, and publishes a GitHub Release with generated notes and both artifacts attached.
+`package.json` is the single source of truth for the application version. Pushing a matching Git tag `v<version>` (for example `v0.2.0`) runs `.github/workflows/release.yml`. Its build job on `macos-15` has read-only permissions: it verifies tag/version parity and that the tagged commit is on `main`, runs `npm run typecheck`, `npm run format:check`, `npm test`, `npm run build`, `npm run package:desktop` and `./tools/release/verify-macos-app.sh`, and writes `SHA256SUMS.txt`. A separate publish job, the only one with write permission, creates the GitHub Release with generated notes, the DMG, the ZIP and the checksums. Tags with a suffix (`v0.2.0-rc.1`) are published as pre-releases. The workflow refuses to overwrite an existing release; delete it deliberately first. Actions are pinned to commit SHAs.
 
 To publish a subsequent release from an up-to-date `main` branch:
 
