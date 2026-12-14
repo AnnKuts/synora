@@ -33,6 +33,22 @@ export interface ReplaceOptions {
 }
 
 const TEMPORARY_SUFFIX = '.synora-tmp';
+const PARKED_SUFFIX = '.synora-rename';
+const LEFTOVER = /^\.(.+)\.[0-9a-f]{12}\.synora-(tmp|rename)$/;
+
+export type LeftoverKind = 'save' | 'rename';
+
+export function leftoverOf(name: string): { original: string; kind: LeftoverKind } | null {
+  const match = LEFTOVER.exec(name);
+  if (match === null || match[1] === undefined) {
+    return null;
+  }
+  return { original: match[1], kind: match[2] === 'tmp' ? 'save' : 'rename' };
+}
+
+export function parkingName(name: string): string {
+  return `.${name}.${randomBytes(6).toString('hex')}${PARKED_SUFFIX}`;
+}
 const run = promisify(execFile);
 
 export function isTemporaryFile(name: string): boolean {

@@ -17,7 +17,6 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
 import { dirname, join, relative, resolve } from 'node:path';
 import { UnknownNoteError } from '../graph/errors.js';
 import type { PageRankOptions, PageRankResult } from '../graph/page-rank.js';
@@ -45,7 +44,7 @@ import type {
   NoteInfo,
   SynoraApi,
 } from '../types/index.js';
-import { ReplaceError, replaceFile } from './file-replace.js';
+import { parkingName, ReplaceError, replaceFile } from './file-replace.js';
 import { KnowledgeGraph } from './knowledge-graph.js';
 
 export type NoteDiagnostic = Diagnostic & { source: NoteId };
@@ -444,9 +443,7 @@ export class SynoraEngine implements SynoraApi {
     const [moved, ...changed] = plan.files;
     const journal = new RenameJournal(root);
     let failedPath: string = to;
-    const aside = sameFile
-      ? join(dirname(from), `.${fileNameOf(from)}.${randomBytes(6).toString('hex')}.synora-rename`)
-      : from;
+    const aside = sameFile ? join(dirname(from), parkingName(fileNameOf(from))) : from;
     try {
       if (sameFile) {
         failedPath = from;

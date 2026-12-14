@@ -6,6 +6,8 @@ import type {
   NoteReadResult,
   NoteRenameResult,
   NoteSaveResult,
+  Leftover,
+  LeftoverRecoverResult,
 } from './note-source.js';
 import type { GraphSnapshot } from './snapshot.js';
 
@@ -39,6 +41,8 @@ export interface SynoraDesktopApi extends VaultControls {
   renameNote(id: string, name: string): Promise<NoteRenameResult>;
   revealPath(path: string): Promise<void>;
   deleteEntry(path: string): Promise<EntryDeleteResult>;
+  listLeftovers(): Promise<Leftover[]>;
+  recoverLeftover(path: string): Promise<LeftoverRecoverResult>;
 }
 
 declare global {

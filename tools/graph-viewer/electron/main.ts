@@ -33,6 +33,8 @@ import {
   REVEAL_CHANNEL,
   DELETE_ENTRY_CHANNEL,
   GRAPH_CHANGED_CHANNEL,
+  LIST_LEFTOVERS_CHANNEL,
+  RECOVER_LEFTOVER_CHANNEL,
   SAVE_NOTE_CHANNEL,
 } from './ipc.js';
 import {
@@ -310,6 +312,14 @@ async function start(): Promise<void> {
   );
   ipcMain.handle(RENAME_NOTE_CHANNEL, files.rename);
   ipcMain.handle(REVEAL_CHANNEL, files.reveal);
+  ipcMain.handle(
+    LIST_LEFTOVERS_CHANNEL,
+    vaultRequestHandler(async () => (vault === null ? [] : vault.leftovers()), developmentUrl),
+  );
+  ipcMain.handle(
+    RECOVER_LEFTOVER_CHANNEL,
+    pathRequestHandler((path) => currentVault().recoverLeftover(path), developmentUrl),
+  );
 
   const window = new BrowserWindow({
     width: 1280,

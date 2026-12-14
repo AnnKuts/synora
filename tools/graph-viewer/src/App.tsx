@@ -18,6 +18,7 @@ import { Graph3DView } from './components/Graph3DView.js';
 import { GraphLegend } from './components/GraphLegend.js';
 import { GraphViewToggle } from './components/GraphViewToggle.js';
 import { LayoutControls } from './components/LayoutControls.js';
+import { LeftoverNotice } from './components/LeftoverNotice.js';
 import { Icon } from './components/Icon.js';
 import { NoteContent } from './components/NoteContent.js';
 import { type EdgeSelection, InfoPanel, type Selection } from './components/InfoPanel.js';
@@ -39,7 +40,7 @@ import {
   withGraphWidth,
 } from './layout.js';
 import { type EntryKind, folderOf, newEntryPath } from './new-entry.js';
-import type { ExternalChange, NoteSource } from './note-source.js';
+import type { ExternalChange, Leftover, NoteSource } from './note-source.js';
 import { INITIAL_SESSION, isDirty, type Navigation, noteSession } from './note-session.js';
 import { emptyGraph3DMemory, type Graph3DMemory, type View, webglAvailable } from './graph-3d.js';
 import { browserStorage, load2D, load3D, store2D, store3D } from './layout-store.js';
@@ -207,6 +208,37 @@ export function App({
   useEffect(() => {
     source.listFolders?.().then(setFolders, () => setFolders([]));
   }, [source]);
+  const [leftovers, setLeftovers] = useState<readonly Leftover[]>([]);
+  const [leftoverMessage, setLeftoverMessage] = useState<string | null>(null);
+  const [leftoversHidden, setLeftoversHidden] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  useEffect(() => {
+    source.listLeftovers?.().then(setLeftovers, () => setLeftovers([]));
+  }, [source]);
+  const recover = (path: string) => {
+    if (source.recoverLeftover === undefined || recovering) {
+      return;
+    }
+    setRecovering(true);
+    source.recoverLeftover(path).then(
+      (result) => {
+        setRecovering(false);
+        if (!result.ok) {
+          setLeftoverMessage(result.message);
+          return;
+        }
+        setSnapshot(result.snapshot);
+        setFolders(result.folders);
+        setLeftovers(result.leftovers);
+        setLeftoverMessage(`Restored ${path} as ${result.note.id}`);
+        open(result.note.id);
+      },
+      (error: unknown) => {
+        setRecovering(false);
+        setLeftoverMessage(String(error));
+      },
+    );
+  };
   const canGoBack = session.history.length > 0 || selectedId !== null || graphNodeId !== null;
   const goBack = () => {
     if (session.history.length === 0) {
@@ -681,6 +713,16 @@ export function App({
         onBrandMenu={switching === undefined ? undefined : setVaultMenu}
         brandMenuOpen={vaultMenu !== null}
       />
+      {!leftoversHidden && (
+        <LeftoverNotice
+          leftovers={leftovers}
+          message={leftoverMessage}
+          busy={recovering}
+          onRestore={recover}
+          onReveal={reveal === undefined ? undefined : (path) => void reveal(path)}
+          onDismiss={() => setLeftoversHidden(true)}
+        />
+      )}
       {explorerMenu !== null && (
         <ContextMenu
           items={explorerItems(explorerMenu.target)}

@@ -9,8 +9,13 @@ import { basename, join, resolve } from 'node:path';
 import { type FileChanges, RenameError, ScanError, SynoraEngine } from '../../src/index.js';
 import { readFrontmatter } from '../../src/knowledge/frontmatter.js';
 import { isValidNoteId } from '../../src/notes/note-id.js';
-import { type ExcludedDirectories, isSelectedFile } from '../../src/scanner/markdown-scanner.js';
+import {
+  type ExcludedDirectories,
+  inExcludedDirectory,
+  isSelectedFile,
+} from '../../src/scanner/markdown-scanner.js';
 import { SERVICE_DIRECTORIES } from './vault-policy.js';
+import { findLeftovers } from './leftovers.js';
 import { type EntryKind, folderOf, newEntryPath } from './src/new-entry.js';
 import type {
   EntryDeleteResult,
@@ -23,6 +28,8 @@ import type {
   NoteRenameResult,
   NoteSaveResult,
   ReadOnlyReason,
+  Leftover,
+  LeftoverRecoverResult,
 } from './src/note-source.js';
 import { createSnapshot, type GraphSnapshot } from './src/snapshot.js';
 import { IMAGE_EXTENSION } from './src/vault-image.js';
@@ -413,9 +420,72 @@ export class NoteService {
     return { ok: true, deleted: notes, snapshot: this.snapshot(), folders: await this.folders() };
   }
 
+  leftovers(): Promise<Leftover[]> {
+    return findLeftovers(this.root, this.excluded);
+  }
+
+  recoverLeftover(path: string): Promise<LeftoverRecoverResult> {
+    return this.exclusive(() => this.recoverLeftoverNow(path));
+  }
+
+  private async recoverLeftoverNow(path: string): Promise<LeftoverRecoverResult> {
+    const leftover = (await this.leftovers()).find((found) => found.path === path);
+    if (leftover === undefined) {
+      return { ok: false, message: `${path} is not a left-over file of this vault` };
+    }
+    let bytes: Buffer;
+    try {
+      bytes = await readFile(join(this.root, path));
+    } catch (error) {
+      return { ok: false, message: `Cannot read ${path}: ${reasonOf(error)}` };
+    }
+    const stem = leftover.note.replace(/\.md$/, '');
+    const candidates = [
+      ...(leftover.kind === 'rename' ? [leftover.note] : []),
+      ...Array.from({ length: 99 }, (_, index) =>
+        index === 0 ? `${stem} (recovered).md` : `${stem} (recovered ${index + 1}).md`,
+      ),
+    ];
+    for (const target of candidates) {
+      if (!isValidNoteId(target) || inExcludedDirectory(target, this.excluded)) {
+        continue;
+      }
+      try {
+        await writeFile(join(this.root, target), bytes, { flag: 'wx' });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+          continue;
+        }
+        return { ok: false, message: createFailure(target, error) };
+      }
+      try {
+        await this.updateTracked({ added: [target], modified: [], deleted: [] });
+      } catch (error) {
+        return {
+          ok: false,
+          message: `Recovered ${target}, but the graph was not updated: ${reasonOf(error)}`,
+        };
+      }
+      const restored = await this.read(target);
+      return restored.ok
+        ? {
+            ok: true,
+            note: restored.note,
+            snapshot: this.snapshot(),
+            folders: await this.folders(),
+            leftovers: await this.leftovers(),
+          }
+        : restored;
+    }
+    return { ok: false, message: `No free name to recover ${path} next to ${leftover.note}` };
+  }
+
   async revealPath(path: string): Promise<string | null> {
     if (path === '') {
       return this.root;
+    }
+    if ((await this.leftovers()).some((found) => found.path === path)) {
+      return join(this.root, path);
     }
     if (this.engine.getNotes().some((note) => note.id === path)) {
       return (await isSelectedFile(this.root, path, this.excluded).catch(() => false))
