@@ -58,6 +58,15 @@ vi.mock('node:fs/promises', async (importOriginal) => {
         },
       });
     },
+    copyFile: async (...args: Parameters<typeof actual.copyFile>) => {
+      if (faults.failing.has('copy') && inVault(args[1])) {
+        throw injected('copy');
+      }
+      if (faults.failing.has('race') && inVault(args[1])) {
+        await actual.writeFile(String(args[0]), 'written by another program while saving');
+      }
+      return actual.copyFile(...args);
+    },
     rename: async (...args: Parameters<typeof actual.rename>) => {
       if (faults.failing.has('rename') && inVault(args[1])) {
         throw injected('rename');
