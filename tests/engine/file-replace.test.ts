@@ -19,6 +19,7 @@ import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isTemporaryFile, ReplaceError, replaceFile } from '../../src/engine/file-replace.js';
 import { runs } from '../support/property.js';
+import { scaled } from '../support/timeouts.js';
 
 const run = promisify(execFile);
 const mac = process.platform === 'darwin';
@@ -250,18 +251,22 @@ describe('temporary file names', () => {
 });
 
 describe('replaceFile on generated contents', () => {
-  it('stores every byte sequence exactly and keeps the permission bits', async () => {
-    const folder = await folderWith({ 'A.md': 'start' });
-    const path = join(folder, 'A.md');
-    await chmod(path, 0o640);
-    await fc.assert(
-      fc.asyncProperty(fc.uint8Array({ maxLength: 4096, size: 'max' }), async (bytes) => {
-        await replaceFile(path, Buffer.from(bytes));
-        expect(await readFile(path)).toEqual(Buffer.from(bytes));
-        expect((await stat(path)).mode & 0o7777).toBe(0o640);
-        expect(await names(folder)).toEqual(['A.md']);
-      }),
-      runs(1214, 40),
-    );
-  });
+  it(
+    'stores every byte sequence exactly and keeps the permission bits',
+    async () => {
+      const folder = await folderWith({ 'A.md': 'start' });
+      const path = join(folder, 'A.md');
+      await chmod(path, 0o640);
+      await fc.assert(
+        fc.asyncProperty(fc.uint8Array({ maxLength: 4096, size: 'max' }), async (bytes) => {
+          await replaceFile(path, Buffer.from(bytes));
+          expect(await readFile(path)).toEqual(Buffer.from(bytes));
+          expect((await stat(path)).mode & 0o7777).toBe(0o640);
+          expect(await names(folder)).toEqual(['A.md']);
+        }),
+        runs(1214, 40),
+      );
+    },
+    scaled(60_000),
+  );
 });

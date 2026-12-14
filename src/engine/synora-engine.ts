@@ -11,11 +11,13 @@ import {
   mkdir,
   open,
   readFile,
+  rename,
   rmdir,
   stat,
   unlink,
   writeFile,
 } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 import { dirname, join, relative, resolve } from 'node:path';
 import { UnknownNoteError } from '../graph/errors.js';
 import type { PageRankOptions, PageRankResult } from '../graph/page-rank.js';
@@ -155,11 +157,22 @@ class RenameJournal {
     });
   }
 
-  async deleteFile(original: OriginalFile): Promise<void> {
-    const path = join(this.root, original.file.relativePath);
+  async moveAside(relativePath: string, aside: string): Promise<void> {
+    await rename(join(this.root, relativePath), join(this.root, aside));
+    this.undo.push({
+      path: relativePath,
+      run: () => rename(join(this.root, aside), join(this.root, relativePath)),
+    });
+  }
+
+  async deleteFile(
+    original: OriginalFile,
+    relativePath = original.file.relativePath,
+  ): Promise<void> {
+    const path = join(this.root, relativePath);
     await unlink(path);
     this.undo.push({
-      path: original.file.relativePath,
+      path: relativePath,
       run: async () => {
         await writeFile(path, original.bytes, { flag: 'wx', mode: original.mode });
         await chmod(path, original.mode);
@@ -180,7 +193,15 @@ class RenameJournal {
   }
 }
 
-async function checkDestination(root: string, to: NoteId): Promise<void> {
+async function isSameFile(root: string, from: NoteId, to: NoteId): Promise<boolean> {
+  if (dirname(from) !== dirname(to)) {
+    return false;
+  }
+  const [a, b] = await Promise.all([lstat(join(root, from)), lstat(join(root, to))]);
+  return a.isFile() && a.dev === b.dev && a.ino === b.ino;
+}
+
+async function checkDestination(root: string, from: NoteId, to: NoteId): Promise<boolean> {
   const segments = to.split('/');
   let path = root;
   for (const [index, segment] of segments.entries()) {
@@ -191,7 +212,7 @@ async function checkDestination(root: string, to: NoteId): Promise<void> {
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === 'ENOENT') {
-        return;
+        return false;
       }
       if (code === 'ENAMETOOLONG') {
         throw new RenameError('invalid-path', [to], { cause: error });
@@ -199,12 +220,16 @@ async function checkDestination(root: string, to: NoteId): Promise<void> {
       throw new ScanError(path, reasonFor(error), error);
     }
     if (index === segments.length - 1) {
+      if (await isSameFile(root, from, to)) {
+        return true;
+      }
       throw new RenameError('destination-exists', [to]);
     }
     if (!isDirectory) {
       throw new RenameError('destination-excluded', [to]);
     }
   }
+  return false;
 }
 
 interface PlannedRename {
@@ -213,6 +238,7 @@ interface PlannedRename {
   renamed: OriginalFile;
   sources: OriginalFile[];
   plan: RenamePlan;
+  sameFile: boolean;
 }
 
 export interface SynoraEngineOptions {
@@ -362,7 +388,7 @@ export class SynoraEngine implements SynoraApi {
     if (invalid.length > 0) {
       throw new RenameError('invalid-path', invalid);
     }
-    await checkDestination(root, to);
+    const sameFile = await checkDestination(root, from, to);
     const renamed = await readOriginal(root, from);
     const sources = await Promise.all(sourcePaths.map((path) => readOriginal(root, path)));
     const plan = new NoteRename({
@@ -372,16 +398,24 @@ export class SynoraEngine implements SynoraApi {
       to,
       parse: this.parse,
     }).plan();
-    return { from, to, renamed, sources, plan };
+    return { from, to, renamed, sources, plan, sameFile };
   }
 
   private async applyRename(root: string, planned: PlannedRename): Promise<void> {
-    const { from, to, renamed, sources, plan } = planned;
+    const { from, to, renamed, sources, plan, sameFile } = planned;
     const originals = new Map(sources.map((source) => [source.file.relativePath, source]));
     const [moved, ...changed] = plan.files;
     const journal = new RenameJournal(root);
     let failedPath: string = to;
+    const aside = sameFile
+      ? join(dirname(from), `.${fileNameOf(from)}.${randomBytes(6).toString('hex')}.synora-rename`)
+      : from;
     try {
+      if (sameFile) {
+        failedPath = from;
+        await journal.moveAside(from, aside);
+        failedPath = to;
+      }
       await journal.createFolders(dirname(to));
       await journal.createFile(to, renamed.byteOrderMark + (moved?.content ?? ''), renamed.mode);
       for (const file of changed) {
@@ -390,7 +424,7 @@ export class SynoraEngine implements SynoraApi {
         await journal.rewriteFile(original, original.byteOrderMark + file.content);
       }
       failedPath = from;
-      await journal.deleteFile(renamed);
+      await journal.deleteFile(renamed, aside);
       failedPath = to;
       await this.commit(root, [to, ...changed.map((file) => file.relativePath)], [from]);
     } catch (error) {

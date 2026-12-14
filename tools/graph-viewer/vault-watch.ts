@@ -3,6 +3,7 @@ import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FileChanges } from '../../src/types/index.js';
 import { isValidNoteId } from '../../src/notes/note-id.js';
+import { isSelectedFile } from '../../src/scanner/markdown-scanner.js';
 
 export type Stamps = Map<string, string>;
 
@@ -37,8 +38,8 @@ export async function stampPaths(root: string, paths: readonly string[]): Promis
   const stamps: Stamps = new Map();
   for (const path of paths) {
     try {
-      const stats = await lstat(join(root, path));
-      if (stats.isFile()) {
+      if (await isSelectedFile(root, path)) {
+        const stats = await lstat(join(root, path));
         stamps.set(path, `${stats.mtimeMs}:${stats.size}`);
       }
     } catch {

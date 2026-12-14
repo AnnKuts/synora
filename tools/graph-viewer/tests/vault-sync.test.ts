@@ -396,3 +396,22 @@ describe('own operations mixed with outside changes, differential against build(
     );
   }, 120_000);
 });
+
+describe('renaming a note by changing only its letter case (AUD-06)', () => {
+  it('works through the desktop service and leaves nothing for the next sync', async () => {
+    const { root, service } = await vault({ 'note.md': 'n', 'Index.md': '[[note]]' });
+    const insensitive = await lstat(join(root, 'NOTE.md')).then(
+      () => true,
+      () => false,
+    );
+
+    const result = await service.renameNote('note.md', 'Note');
+
+    expect(result.ok).toBe(true);
+    expect(result.ok && [result.from, result.note.id]).toEqual(['note.md', 'Note.md']);
+    expect(edgesOf(service.snapshot())).toEqual(['Index.md -> Note.md']);
+    await matchesBuild(service, root);
+    expect(await service.syncExternal()).toBeNull();
+    expect(insensitive || (await exists(root, 'note.md')) === false).toBe(true);
+  });
+});

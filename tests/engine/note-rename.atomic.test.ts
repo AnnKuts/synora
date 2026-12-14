@@ -178,3 +178,33 @@ describe('renameNote() and hard links (AUD-01)', () => {
     expect(stateOf(engine)).toEqual(state);
   });
 });
+
+describe('a failed case-only rename is rolled back to the original name (AUD-06)', () => {
+  it('restores note.md with its original letter case and leaves no parked file', async () => {
+    const root = await vaultWith({ 'note.md': '# n\n', 'Index.md': 'see [[note]]\n' });
+    roots.push(root);
+    const engine = new SynoraEngine();
+    await engine.build(root);
+    const { stat } = await import('node:fs/promises');
+    const insensitive = await stat(join(root, 'NOTE.md')).then(
+      () => true,
+      () => false,
+    );
+    if (!insensitive) {
+      return;
+    }
+    const state = stateOf(engine);
+    faults.attempts.clear();
+    faults.partial = (path) => path === join(root, 'Index.md');
+
+    const error = await failure(engine.renameNote('note.md', 'Note.md'));
+
+    expect([error.reason, error.details]).toEqual(['write-failed', ['Index.md']]);
+    expect((await readdir(root)).sort()).toEqual(['Index.md', 'note.md']);
+    expect(textOf(await filesOf(root))).toEqual({
+      'Index.md': 'see [[note]]\n',
+      'note.md': '# n\n',
+    });
+    expect(stateOf(engine)).toEqual(state);
+  });
+});
