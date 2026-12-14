@@ -14,8 +14,8 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -25,12 +25,5 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run package:desktop
-      - name: Verify macOS artifacts
-        run: |
-          VERSION="$(node -p "require('./package.json').version")"
-          test -d release/mac-arm64/synora.app
-          lipo release/mac-arm64/synora.app/Contents/MacOS/synora -verify_arch arm64
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' release/mac-arm64/synora.app/Contents/Info.plist)" = "${VERSION}"
-          hdiutil verify "release/synora-${VERSION}-arm64.dmg"
-          test -f "release/synora-${VERSION}-arm64.zip"
-          unzip -t "release/synora-${VERSION}-arm64.zip" >/dev/null
+      - name: Verify the macOS app, its signature and a launch outside the checkout
+        run: ./tools/release/verify-macos-app.sh

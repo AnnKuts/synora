@@ -7,17 +7,21 @@ on:
       - 'v[0-9]+.[0-9]+.[0-9]+-*'
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
-  release-macos:
+  build:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -29,33 +33,61 @@ jobs:
             echo "Tag ${GITHUB_REF_NAME} does not match package.json version (${EXPECTED_TAG})" >&2
             exit 1
           fi
+      - name: Verify the tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "Tag ${GITHUB_REF_NAME} points to ${GITHUB_SHA}, which is not on main" >&2
+            exit 1
+          fi
       - run: npm ci
       - run: npm run typecheck
       - run: npm run format:check
       - run: npm test
       - run: npm run build
       - run: npm run package:desktop
-      - name: Verify macOS artifacts
+      - name: Verify the macOS app, its signature and a launch outside the checkout
+        run: ./tools/release/verify-macos-app.sh
+      - name: Write checksums
         run: |
           VERSION="$(node -p "require('./package.json').version")"
-          test -d release/mac-arm64/synora.app
-          lipo release/mac-arm64/synora.app/Contents/MacOS/synora -verify_arch arm64
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' release/mac-arm64/synora.app/Contents/Info.plist)" = "${VERSION}"
-          hdiutil verify "release/synora-${VERSION}-arm64.dmg"
-          test -f "release/synora-${VERSION}-arm64.zip"
-          unzip -t "release/synora-${VERSION}-arm64.zip" >/dev/null
+          cd release
+          shasum -a 256 "synora-${VERSION}-arm64.dmg" "synora-${VERSION}-arm64.zip" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-release
+          path: |
+            release/synora-*-arm64.dmg
+            release/synora-*-arm64.zip
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: macos-release
+          path: release
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          VERSION="$(node -p "require('./package.json').version")"
           TAG="${GITHUB_REF_NAME}"
-          DMG="release/synora-${VERSION}-arm64.dmg"
-          ZIP="release/synora-${VERSION}-arm64.zip"
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "${DMG}" "${ZIP}" --clobber
-          else
-            gh release create "${TAG}" "${DMG}" "${ZIP}" \
-              --title "synora ${TAG}" \
-              --generate-notes
+            echo "Release ${TAG} already exists; delete it deliberately before publishing again" >&2
+            exit 1
           fi
+          PRERELEASE=""
+          case "${TAG}" in *-*) PRERELEASE="--prerelease" ;; esac
+          gh release create "${TAG}" release/*.dmg release/*.zip release/SHA256SUMS.txt \
+            --verify-tag \
+            --title "synora ${TAG}" \
+            --generate-notes \
+            ${PRERELEASE}
