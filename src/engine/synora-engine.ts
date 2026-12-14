@@ -40,6 +40,7 @@ import type {
   NoteInfo,
   SynoraApi,
 } from '../types/index.js';
+import { ReplaceError, replaceFile } from './file-replace.js';
 import { KnowledgeGraph } from './knowledge-graph.js';
 
 export type NoteDiagnostic = Diagnostic & { source: NoteId };
@@ -130,15 +131,28 @@ class RenameJournal {
 
   async rewriteFile(original: OriginalFile, content: string): Promise<void> {
     const path = join(this.root, original.file.relativePath);
+    const written = Buffer.from(content);
+    try {
+      await replaceFile(path, written, { unchanged: (now) => now.equals(original.bytes) });
+    } catch (error) {
+      if (error instanceof ReplaceError && error.reason === 'changed') {
+        throw new RenameError('stale-note', [original.file.relativePath]);
+      }
+      throw error;
+    }
     this.undo.push({
       path: original.file.relativePath,
       run: async () => {
-        if (!(await readFile(path)).equals(original.bytes)) {
-          await writeFile(path, original.bytes);
+        const current = await readFile(path);
+        if (current.equals(original.bytes)) {
+          return;
         }
+        if (!current.equals(written)) {
+          throw new Error('changed by another program during the rename; left as it is');
+        }
+        await replaceFile(path, original.bytes, { unchanged: (now) => now.equals(written) });
       },
     });
-    await writeFile(path, content);
   }
 
   async deleteFile(original: OriginalFile): Promise<void> {
@@ -383,6 +397,9 @@ export class SynoraEngine implements SynoraApi {
       const failures = await journal.rollback();
       if (failures.length > 0) {
         throw new RenameError('rollback-failed', failures, { cause: error });
+      }
+      if (error instanceof RenameError) {
+        throw error;
       }
       const reason =
         (error as NodeJS.ErrnoException).code === 'ENAMETOOLONG' ? 'invalid-path' : 'write-failed';

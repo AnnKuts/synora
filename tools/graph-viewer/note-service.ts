@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
-import { ReplaceError, replaceFile } from '../../src/engine/file-replace.js';
+import {
+  ReplaceError,
+  type ReplaceErrorReason,
+  replaceFile,
+} from '../../src/engine/file-replace.js';
 import { basename, join, resolve } from 'node:path';
 import { type FileChanges, RenameError, ScanError, SynoraEngine } from '../../src/index.js';
 import { readFrontmatter } from '../../src/knowledge/frontmatter.js';
@@ -75,6 +79,12 @@ function saveFailure(id: string, error: unknown): string {
   }
 }
 
+const UNREPLACEABLE: Partial<Record<ReplaceErrorReason, string>> = {
+  'hard-linked': 'has other hard links',
+  'other-owner': 'belongs to another user',
+  'not-a-file': 'is not a regular file',
+};
+
 function renameFailure(to: string, error: unknown): string {
   if (!(error instanceof RenameError)) {
     return `Cannot rename: ${reasonOf(error)}`;
@@ -86,6 +96,10 @@ function renameFailure(to: string, error: unknown): string {
       return 'Renaming would change where other links lead';
     case 'stale-note':
       return 'A note changed on disk; save or reopen it first';
+    case 'write-failed':
+      return error.cause instanceof ReplaceError && error.cause.reason in UNREPLACEABLE
+        ? `${error.details.join(', ')} ${UNREPLACEABLE[error.cause.reason]}; nothing was renamed`
+        : error.message;
     default:
       return error.message;
   }

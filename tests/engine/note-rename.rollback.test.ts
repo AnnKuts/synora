@@ -25,6 +25,13 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       if (faults.failWrite(path, attempt)) throw injected(path);
       return actual.writeFile(...args);
     },
+    rename: async (...args: Parameters<typeof actual.rename>) => {
+      const path = String(args[1]);
+      const attempt = (faults.writes.get(path) ?? 0) + 1;
+      faults.writes.set(path, attempt);
+      if (faults.failWrite(path, attempt)) throw injected(path);
+      return actual.rename(...args);
+    },
     readFile: async (...args: Parameters<typeof actual.readFile>) => {
       if (faults.failRead(String(args[0]))) throw injected(String(args[0]));
       return actual.readFile(...args);

@@ -209,3 +209,19 @@ describe('notes that cannot be replaced safely are read-only (AUD-01)', () => {
     expect(await readFile(join(root, 'Linked.txt'), 'utf8')).toBe(ORIGINAL);
   });
 });
+
+describe('renaming through the desktop service when a link source is hard-linked (AUD-01)', () => {
+  it('explains why nothing was renamed', async () => {
+    const { root, service } = await vault();
+    const { link } = await import('node:fs/promises');
+    await writeFile(join(root, 'B.md'), 'see [[A]]');
+    await service.syncExternal();
+    await link(join(root, 'B.md'), join(root, 'B-copy.txt'));
+
+    expect(await service.renameNote('A.md', 'Renamed')).toEqual({
+      ok: false,
+      message: 'B.md has other hard links; nothing was renamed',
+    });
+    expect((await readdir(root)).sort()).toEqual(['A.md', 'B-copy.txt', 'B.md']);
+  });
+});

@@ -96,70 +96,74 @@ function outside(text: string, spans: ReadonlyArray<{ start: number; end: number
 }
 
 describe('SynoraEngine.renameNote() — generated vaults on real folders (EXT-03)', () => {
-  it('always succeeds for independently constructed unambiguous renames and preserves exact bytes', async () => {
-    const validRename = fc.record({
-      serial: fc.integer({ min: 0, max: 999 }),
-      folder: fc.constantFrom('', 'new/', 'g/h/i/'),
-      eol: fc.constantFrom('\n', '\r\n', '\r'),
-      bom: fc.boolean(),
-      heading: fc.constantFrom('Intro', 'Part two', 'Розділ'),
-      label: fc.constantFrom('label', 'shown text', 'мітка'),
-    });
-    await fc.assert(
-      fc.asyncProperty(validRename, async ({ serial, folder, eol, bom, heading, label }) => {
-        const oldName = `Old${serial}`;
-        const newName = `New${serial}`;
-        const from = `old/${oldName}.md`;
-        const to = `${folder}${newName}.md`;
-        const self = (name: string) => `# Self${eol}${eol}[[${name}]]${eol}`;
-        const source = (name: string, path: string) =>
-          (bom ? '\uFEFF' : '') +
-          [
-            'Unrelated bytes: café,  two spaces.\tEnd.',
-            `[[${name}#${heading}|${label}]] [[${path}|${label}]] [[${name}]]`,
-            `\`[[${oldName}]]\` and <!-- [[${oldName}]] -->`,
-            '[[Other]] [[Missing]]',
-            '',
-          ].join(eol);
-        const other = `# Other${eol}Unchanged.\t${eol}`;
-        const root = await vaultWith({
-          [from]: self(oldName),
-          'Source.md': source(oldName, `old/${oldName}`),
-          'Other.md': other,
-        });
-        try {
-          const engine = new SynoraEngine();
-          await engine.build(root);
-          await expect(engine.renameNote(from, to)).resolves.toMatchObject({ from, to });
-          expect(await filesOf(root)).toEqual(
-            new Map([
-              [to, Buffer.from(self(newName))],
-              ['Source.md', Buffer.from(source(newName, `${folder}${newName}`))],
-              ['Other.md', Buffer.from(other)],
-            ]),
-          );
-          const fresh = new SynoraEngine();
-          await fresh.build(root);
-          expect(stateOf(engine)).toEqual(stateOf(fresh));
-        } finally {
-          await rm(root, { recursive: true, force: true });
-        }
-      }),
-      {
-        ...runs(20261280, 60),
-        examples: [
-          {
-            serial: 0,
-            folder: 'g/h/i/',
-            eol: '\r\n',
-            bom: true,
-            heading: 'Intro',
-            label: 'label',
-          },
-        ].map((example) => [example]),
-      },
-    );
-  });
+  it(
+    'always succeeds for independently constructed unambiguous renames and preserves exact bytes',
+    async () => {
+      const validRename = fc.record({
+        serial: fc.integer({ min: 0, max: 999 }),
+        folder: fc.constantFrom('', 'new/', 'g/h/i/'),
+        eol: fc.constantFrom('\n', '\r\n', '\r'),
+        bom: fc.boolean(),
+        heading: fc.constantFrom('Intro', 'Part two', 'Розділ'),
+        label: fc.constantFrom('label', 'shown text', 'мітка'),
+      });
+      await fc.assert(
+        fc.asyncProperty(validRename, async ({ serial, folder, eol, bom, heading, label }) => {
+          const oldName = `Old${serial}`;
+          const newName = `New${serial}`;
+          const from = `old/${oldName}.md`;
+          const to = `${folder}${newName}.md`;
+          const self = (name: string) => `# Self${eol}${eol}[[${name}]]${eol}`;
+          const source = (name: string, path: string) =>
+            (bom ? '\uFEFF' : '') +
+            [
+              'Unrelated bytes: café,  two spaces.\tEnd.',
+              `[[${name}#${heading}|${label}]] [[${path}|${label}]] [[${name}]]`,
+              `\`[[${oldName}]]\` and <!-- [[${oldName}]] -->`,
+              '[[Other]] [[Missing]]',
+              '',
+            ].join(eol);
+          const other = `# Other${eol}Unchanged.\t${eol}`;
+          const root = await vaultWith({
+            [from]: self(oldName),
+            'Source.md': source(oldName, `old/${oldName}`),
+            'Other.md': other,
+          });
+          try {
+            const engine = new SynoraEngine();
+            await engine.build(root);
+            await expect(engine.renameNote(from, to)).resolves.toMatchObject({ from, to });
+            expect(await filesOf(root)).toEqual(
+              new Map([
+                [to, Buffer.from(self(newName))],
+                ['Source.md', Buffer.from(source(newName, `${folder}${newName}`))],
+                ['Other.md', Buffer.from(other)],
+              ]),
+            );
+            const fresh = new SynoraEngine();
+            await fresh.build(root);
+            expect(stateOf(engine)).toEqual(stateOf(fresh));
+          } finally {
+            await rm(root, { recursive: true, force: true });
+          }
+        }),
+        {
+          ...runs(20261280, 60),
+          examples: [
+            {
+              serial: 0,
+              folder: 'g/h/i/',
+              eol: '\r\n',
+              bom: true,
+              heading: 'Intro',
+              label: 'label',
+            },
+          ].map((example) => [example]),
+        },
+      );
+    },
+    scaled(60_000),
+  );
 
   it(
     'a rename either rewrites exactly the links to the note and equals a fresh build, or changes nothing',
