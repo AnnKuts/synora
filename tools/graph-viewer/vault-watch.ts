@@ -73,23 +73,58 @@ export function changesBetween(before: Stamps, after: Stamps): FileChanges | nul
     : { added: added.sort(), modified: modified.sort(), deleted: deleted.sort() };
 }
 
-export function watchFolder(root: string, onChange: () => void, delayMs = 300): () => void {
+export interface WatchOptions {
+  onError?: (message: string) => void;
+  retryMs?: number;
+  open?: typeof watch;
+}
+
+export function watchFolder(
+  root: string,
+  onChange: () => void,
+  delayMs = 300,
+  { onError = () => undefined, retryMs = 2000, open = watch }: WatchOptions = {},
+): () => void {
   let timer: NodeJS.Timeout | undefined;
+  let retry: NodeJS.Timeout | undefined;
   let watcher: FSWatcher | undefined;
-  try {
-    watcher = watch(root, { recursive: true }, (_event, name) => {
-      if (name !== null && name.split(sep).some(isServiceDirectory)) {
-        return;
-      }
-      clearTimeout(timer);
-      timer = setTimeout(onChange, delayMs);
-    });
-    watcher.on('error', () => watcher?.close());
-  } catch {
-    watcher = undefined;
-  }
+  let stopped = false;
+  const start = (): boolean => {
+    try {
+      const current = open(root, { recursive: true }, (_event, name) => {
+        if (name !== null && name.split(sep).some(isServiceDirectory)) {
+          return;
+        }
+        clearTimeout(timer);
+        timer = setTimeout(onChange, delayMs);
+      });
+      current.on('error', (error: Error) => {
+        current.close();
+        if (watcher === current && !stopped) {
+          watcher = undefined;
+          onError(error.message);
+          retry = setTimeout(restart, retryMs);
+        }
+      });
+      watcher = current;
+      return true;
+    } catch (error) {
+      onError((error as Error).message);
+      return false;
+    }
+  };
+  const restart = () => {
+    if (!stopped && start()) {
+      onChange();
+    } else if (!stopped) {
+      retry = setTimeout(restart, retryMs);
+    }
+  };
+  start();
   return () => {
+    stopped = true;
     clearTimeout(timer);
+    clearTimeout(retry);
     watcher?.close();
   };
 }

@@ -153,6 +153,18 @@ export class NoteService {
   }
 
   private async syncNow(): Promise<ExternalChange | null> {
+    const available = await lstat(this.root).then(
+      (stats) => stats.isDirectory(),
+      () => false,
+    );
+    if (!available) {
+      return {
+        changes: { added: [], modified: [], deleted: [] },
+        snapshot: this.snapshot(),
+        folders: [],
+        message: 'The vault folder is no longer available',
+      };
+    }
     const after = await stampNotes(this.root);
     const changes = changesBetween(this.stamps, after);
     if (changes === null) {

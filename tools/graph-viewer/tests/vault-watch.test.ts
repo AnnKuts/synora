@@ -182,3 +182,55 @@ describe('service folders in the desktop service and the watcher (AUD-07)', () =
     expect([ignored, calls - settled]).toEqual([0, 1]);
   });
 });
+
+describe('a watcher that fails and a vault folder that disappears (AUD-08)', () => {
+  it('reports a watcher error, starts watching again and asks for a sync of what it missed', async () => {
+    const { EventEmitter } = await import('node:events');
+    const watchers: Array<InstanceType<typeof EventEmitter> & { closed: boolean }> = [];
+    const open = (() => {
+      const watcher = Object.assign(new EventEmitter(), {
+        closed: false,
+        close() {
+          watcher.closed = true;
+        },
+      });
+      watchers.push(watcher);
+      return watcher;
+    }) as unknown as typeof import('node:fs').watch;
+    const events: string[] = [];
+
+    const stop = watchFolder('/vault', () => events.push('sync'), 10, {
+      onError: (message) => events.push(`error: ${message}`),
+      retryMs: 20,
+      open,
+    });
+    watchers[0]?.emit('error', new Error('EMFILE: too many open files'));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    stop();
+
+    expect(events).toEqual(['error: EMFILE: too many open files', 'sync']);
+    expect(watchers.map((watcher) => watcher.closed)).toEqual([true, true]);
+  });
+
+  it('keeps the graph and the stamps when the vault folder is gone, and finds nothing new when it returns', async () => {
+    const { rename: move } = await import('node:fs/promises');
+    const root = await folder({ 'A.md': '[[B]]', 'B.md': 'b' });
+    const service = await openVault(root);
+    const before = service.snapshot();
+    await move(root, `${root}-moved`);
+    roots.push(`${root}-moved`);
+
+    const gone = await service.syncExternal();
+    await move(`${root}-moved`, root);
+    const back = await service.syncExternal();
+
+    expect(gone).toEqual({
+      changes: { added: [], modified: [], deleted: [] },
+      snapshot: before,
+      folders: [],
+      message: 'The vault folder is no longer available',
+    });
+    expect(back).toBeNull();
+    expect(service.snapshot()).toEqual(before);
+  });
+});
