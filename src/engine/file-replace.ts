@@ -70,7 +70,12 @@ async function removeTemporary(path: string): Promise<void> {
 async function absent(path: string): Promise<boolean> {
   return lstat(path).then(
     () => false,
-    (error: NodeJS.ErrnoException) => error.code === 'ENOENT',
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') {
+        return true;
+      }
+      throw error;
+    },
   );
 }
 
