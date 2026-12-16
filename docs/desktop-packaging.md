@@ -18,8 +18,8 @@ npm run package:desktop
 Outputs (version comes from `package.json`):
 
 - `release/mac-arm64/synora.app` — standalone application bundle.
-- `release/synora-0.1.0-arm64.dmg` — drag-to-Applications installer.
-- `release/synora-0.1.0-arm64.zip` — ZIP archive containing `synora.app`.
+- `release/synora-0.1.1-beta-arm64.dmg` — drag-to-Applications installer.
+- `release/synora-0.1.1-beta-arm64.zip` — ZIP archive containing `synora.app`.
 
 `release/` is ignored by Git. Do not commit application bundles, installers or generated builder
 metadata. This command signs the bundle ad hoc only (no Developer ID signature, no notarization),
@@ -29,7 +29,7 @@ and CLI `bin` remain unchanged; electron-builder overrides `main` only in the pa
 
 ## Install and open
 
-1. Open the DMG in Finder.
+1. Download the [macOS beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta) and open the DMG in Finder.
 2. Drag **synora** into **Applications**, then eject the disk image.
 3. Open **synora** from Applications. The welcome screen offers **Open vault** and **Create vault**.
 4. Choose a Markdown folder anywhere you have read/write access. The vault remains an ordinary
@@ -86,19 +86,8 @@ Packaging configuration follows the [electron-builder v26 documentation](https:/
 
 ## Publishing a new release
 
-`package.json` is the single source of truth for the application version. Pushing a matching Git tag `v<version>` (for example `v0.2.0`) runs `.github/workflows/release.yml`. Its build job on `macos-15` has read-only permissions: it verifies tag/version parity and that the tagged commit is on `main`, runs `npm run typecheck`, `npm run format:check`, `npm test`, `npm run build`, `npm run package:desktop` and `./tools/release/verify-macos-app.sh`, and writes `SHA256SUMS.txt`. A separate publish job, the only one with write permission, creates the GitHub Release with generated notes, the DMG, the ZIP and the checksums. Tags with a suffix (`v0.2.0-rc.1`) are published as pre-releases. The workflow refuses to overwrite an existing release; delete it deliberately first. Actions are pinned to commit SHAs.
+`package.json` is the single source of truth for the application version. Pushing a matching Git tag `v<version>` (for example `v0.2.0`) runs `.github/workflows/release.yml`. Its build job on `macos-15` has read-only permissions: it verifies tag/version parity and that the tagged commit is on `main`, runs `npm run typecheck`, `npm run format:check`, `npm test`, `npm run build`, `npm run package:desktop` and `./tools/release/verify-macos-app.sh`, and writes `SHA256SUMS.txt`. A separate publish job, the only one with write permission, creates the GitHub Release with the tag as its title, the DMG, the ZIP and the checksums. It uses `docs/releases/<tag>.md` for release notes when present and generates them otherwise. Tags with a suffix such as `v0.1.1-beta` produce pre-releases. Existing releases are never overwritten.
 
-To publish a subsequent release from an up-to-date `main` branch:
+Prepare the version in both package manifests on `dev`. Update download links and release notes, then merge into `main` by pull request after CI passes. Tag the verified merge commit and push only that tag. Link to a specific beta on [GitHub Releases](https://github.com/AnnKuts/synora/releases) because the latest stable release excludes pre-releases.
 
-```sh
-git checkout main
-git pull --ff-only origin main
-npm version 0.2.0 --no-git-tag-version
-git add package.json package-lock.json
-git commit -m "chore(release): bump version to 0.2.0"
-git push origin main
-git tag v0.2.0
-git push origin v0.2.0
-```
-
-If the tag does not match `package.json`, the release workflow fails before building. Existing releases can be downloaded from [GitHub Releases](https://github.com/AnnKuts/synora/releases).
+The original release titled `v0.1.0-beta` retains its [v0.1.0 tag and downloads](https://github.com/AnnKuts/synora/releases/tag/v0.1.0).
