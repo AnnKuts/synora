@@ -10,8 +10,10 @@ import type {
   NoteInfo,
   ResolvedLinkInfo,
   SynoraApi,
+  SynoraEngineOptions,
   UnresolvedLinkInfo,
 } from '../../src/index.js';
+import type { SynoraEngine } from '../../src/index.js';
 
 describe('public API contract (architecture §4.4)', () => {
   it('declares the build and update operations with the specified signatures', () => {
@@ -86,5 +88,16 @@ describe('LinkInfo resolution states (architecture §4.4, syntax §3.4)', () => 
   it('exposes target and candidates only after narrowing by status', () => {
     expectTypeOf<LinkInfo>().not.toHaveProperty('target');
     expectTypeOf<LinkInfo>().not.toHaveProperty('candidates');
+  });
+});
+
+describe('engine options', () => {
+  it('accepts an optional list of excluded folder names; none are excluded by default (AC-01.1)', () => {
+    expectTypeOf<SynoraEngineOptions['excludedDirectories']>().toEqualTypeOf<
+      readonly string[] | undefined
+    >();
+    expectTypeOf<ConstructorParameters<typeof SynoraEngine>>().toEqualTypeOf<
+      [options?: SynoraEngineOptions]
+    >();
   });
 });

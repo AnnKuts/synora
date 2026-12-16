@@ -14,6 +14,7 @@ files:
   - THIRD_PARTY_NOTICES.md
   - '!node_modules/**'
 asar: true
+publish: null
 npmRebuild: false
 mac:
   target:
@@ -23,7 +24,8 @@ mac:
       arch: arm64
   icon: assets/brand/macos/Synora.icns
   category: public.app-category.productivity
-  identity: null
+  identity: '-'
+  hardenedRuntime: false
   notarize: false
 dmg:
   sign: false

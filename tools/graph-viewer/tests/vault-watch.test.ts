@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openVault } from '../note-service.js';
+import { excludedDirectories } from '../../../src/scanner/markdown-scanner.js';
 import { changesBetween, stampNotes, watchFolder } from '../vault-watch.js';
+import { SERVICE_DIRECTORIES } from '../vault-policy.js';
+
+const SERVICE = excludedDirectories(SERVICE_DIRECTORIES);
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -119,5 +123,118 @@ describe('watching a folder', () => {
 
     expect(afterStop).toBe(1);
     expect(calls).toBe(1);
+  });
+});
+
+describe('service folders in the desktop service and the watcher (AUD-07)', () => {
+  it('stamps, folder lists and deletion targets follow the scanner rule', async () => {
+    const root = await folder({
+      'A.md': 'a',
+      '.trash/A.md': 'old',
+      '.obsidian/app.md': 'x',
+      '.hidden/C.md': 'c',
+      'sub/.git/x.md': 'g',
+    });
+    await mkdir(join(root, '.empty-hidden'));
+    const service = await openVault(root);
+
+    expect([...(await stampNotes(root, SERVICE)).keys()].sort()).toEqual(['.hidden/C.md', 'A.md']);
+    expect(service.snapshot().notes.map((note) => note.id)).toEqual(['.hidden/C.md', 'A.md']);
+    expect(await service.folders()).toEqual(['.empty-hidden', '.hidden', 'sub']);
+    expect(await service.deletionTarget('.hidden')).toEqual({
+      ok: true,
+      absolute: join(root, '.hidden'),
+      notes: ['.hidden/C.md'],
+      folder: true,
+    });
+    expect(await service.deletionTarget('.trash')).toEqual({
+      ok: false,
+      message: '.trash is not a note or folder of this vault',
+    });
+    expect((await service.createNote('.hidden', 'New')).ok).toBe(true);
+    expect(await service.createNote('.obsidian', 'New')).toEqual({
+      ok: false,
+      message: '.obsidian is not a folder inside the vault',
+    });
+  });
+
+  it('changes inside service folders do not reach the graph', async () => {
+    const root = await folder({ 'A.md': 'a' });
+    const service = await openVault(root);
+    await mkdir(join(root, '.trash'));
+    await writeFile(join(root, '.trash/B.md'), '[[A]]');
+    await mkdir(join(root, '.git'));
+    await writeFile(join(root, '.git/C.md'), 'c');
+
+    expect(await service.syncExternal()).toBeNull();
+  });
+
+  it('does not call back for changes inside service folders only', async () => {
+    const root = await folder({ 'A.md': 'a', '.git/index.md': 'i' });
+    let calls = 0;
+    const stop = watchFolder(root, () => (calls += 1), 100, { excluded: SERVICE });
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    const settled = calls;
+    await writeFile(join(root, '.git/index.md'), 'changed');
+    await writeFile(join(root, '.git/HEAD'), 'ref');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const ignored = calls - settled;
+    await writeFile(join(root, 'A.md'), 'changed');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    stop();
+
+    expect([ignored, calls - settled]).toEqual([0, 1]);
+  });
+});
+
+describe('a watcher that fails and a vault folder that disappears (AUD-08)', () => {
+  it('reports a watcher error, starts watching again and asks for a sync of what it missed', async () => {
+    const { EventEmitter } = await import('node:events');
+    const watchers: Array<InstanceType<typeof EventEmitter> & { closed: boolean }> = [];
+    const open = (() => {
+      const watcher = Object.assign(new EventEmitter(), {
+        closed: false,
+        close() {
+          watcher.closed = true;
+        },
+      });
+      watchers.push(watcher);
+      return watcher;
+    }) as unknown as typeof import('node:fs').watch;
+    const events: string[] = [];
+
+    const stop = watchFolder('/vault', () => events.push('sync'), 10, {
+      onError: (message) => events.push(`error: ${message}`),
+      retryMs: 20,
+      open,
+    });
+    watchers[0]?.emit('error', new Error('EMFILE: too many open files'));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    stop();
+
+    expect(events).toEqual(['error: EMFILE: too many open files', 'sync']);
+    expect(watchers.map((watcher) => watcher.closed)).toEqual([true, true]);
+  });
+
+  it('keeps the graph and the stamps when the vault folder is gone, and finds nothing new when it returns', async () => {
+    const { rename: move } = await import('node:fs/promises');
+    const root = await folder({ 'A.md': '[[B]]', 'B.md': 'b' });
+    const service = await openVault(root);
+    const before = service.snapshot();
+    await move(root, `${root}-moved`);
+    roots.push(`${root}-moved`);
+
+    const gone = await service.syncExternal();
+    await move(`${root}-moved`, root);
+    const back = await service.syncExternal();
+
+    expect(gone).toEqual({
+      changes: { added: [], modified: [], deleted: [] },
+      snapshot: before,
+      folders: [],
+      message: 'The vault folder is no longer available',
+    });
+    expect(back).toBeNull();
+    expect(service.snapshot()).toEqual(before);
   });
 });

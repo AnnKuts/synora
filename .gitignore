@@ -161,3 +161,6 @@ reports/
 
 # Desktop application bundles and installers
 /release/
+
+# Local Claude Code settings
+.claude/

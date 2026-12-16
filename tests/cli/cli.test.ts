@@ -214,3 +214,30 @@ describe('synora CLI — help and errors', () => {
     });
   });
 });
+
+describe('CLI keeps the submitted scanning contract (AC-01.1)', () => {
+  it('counts notes in .git, .obsidian, .synora and .trash folders like any other folder', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'synora-cli-service-'));
+    await mkdir(join(root, '.trash'));
+    await mkdir(join(root, '.obsidian'));
+    await writeFile(join(root, 'Note.md'), 'n');
+    await writeFile(join(root, 'x.md'), '[[Note]]');
+    await writeFile(join(root, '.trash/Note.md'), 'old');
+    await writeFile(join(root, '.obsidian/app.md'), 'a');
+
+    const notes = await run('notes', root);
+    const problems = await run('problems', root);
+    await rm(root, { recursive: true, force: true });
+
+    expect(notes.code).toBe(EXIT_OK);
+    expect(notes.out.map((line) => line.split(/\s/)[0])).toEqual([
+      '.obsidian/app.md',
+      '.trash/Note.md',
+      'Note.md',
+      'x.md',
+    ]);
+    expect(problems.out).toEqual([
+      '[ambiguous] x.md  [[Note]]  candidates: .trash/Note.md, Note.md',
+    ]);
+  });
+});

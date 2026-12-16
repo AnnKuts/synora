@@ -1498,3 +1498,21 @@ button.wiki-link:hover {
   color: var(--warning);
   font-size: var(--text-xs);
 }
+
+.vault-notice {
+  margin: var(--space-2) var(--space-3) 0;
+}
+
+.vault-notice-list {
+  flex: 1 0 100%;
+  margin: 0;
+  padding-left: var(--space-3);
+}
+
+.vault-notice-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-1) 0;
+}

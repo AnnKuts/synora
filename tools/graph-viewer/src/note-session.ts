@@ -1,11 +1,24 @@
 import { editableText, type NoteContent, type NoteReadResult } from './note-source.js';
 
+export type ConflictChoice = 'overwrite' | 'reload';
+
+export type Conflict =
+  | { kind: 'changed'; disk: NoteContent; confirming: ConflictChoice | null }
+  | { kind: 'missing'; disk: null; confirming: null };
+
 export type Panel =
   | { kind: 'empty' }
   | { kind: 'loading'; id: string }
   | { kind: 'failed'; id: string; message: string }
   | { kind: 'viewing'; note: NoteContent }
-  | { kind: 'editing'; note: NoteContent; text: string; saving: boolean; error: string | null };
+  | {
+      kind: 'editing';
+      note: NoteContent;
+      text: string;
+      saving: boolean;
+      error: string | null;
+      conflict?: Conflict;
+    };
 
 export type Navigation = { kind: 'open'; id: string | null } | { kind: 'back' } | { kind: 'view' };
 
@@ -29,7 +42,10 @@ export type NoteAction =
   | { type: 'saved'; note: NoteContent }
   | { type: 'saveFailed'; message: string; baseline?: string | undefined }
   | { type: 'discard' }
-  | { type: 'keepEditing' };
+  | { type: 'keepEditing' }
+  | { type: 'diskChanged'; id: string; note: NoteContent | null }
+  | { type: 'confirm'; choice: ConflictChoice | null }
+  | { type: 'reload' };
 
 export const INITIAL_SESSION: NoteSession = {
   selectedId: null,
@@ -40,6 +56,34 @@ export const INITIAL_SESSION: NoteSession = {
 
 export function isDirty(panel: Panel): boolean {
   return panel.kind === 'editing' && panel.text !== editableText(panel.note);
+}
+
+function editingOf(note: NoteContent): Panel {
+  return { kind: 'editing', note, text: editableText(note), saving: false, error: null };
+}
+
+function onDisk(session: NoteSession, id: string, disk: NoteContent | null): NoteSession {
+  const { panel } = session;
+  if (session.selectedId !== id || (panel.kind !== 'viewing' && panel.kind !== 'editing')) {
+    return session;
+  }
+  if (disk === null) {
+    return panel.kind === 'editing' && isDirty(panel)
+      ? {
+          ...session,
+          panel: { ...panel, conflict: { kind: 'missing', disk: null, confirming: null } },
+        }
+      : noteSession(session, { type: 'removed', ids: [id] });
+  }
+  if (disk.baseline === panel.note.baseline) {
+    return session;
+  }
+  if (panel.kind === 'viewing') {
+    return { ...session, panel: { kind: 'viewing', note: disk } };
+  }
+  return isDirty(panel)
+    ? { ...session, panel: { ...panel, conflict: { kind: 'changed', disk, confirming: null } } }
+    : { ...session, panel: editingOf(disk) };
 }
 
 function open(id: string | null, history: string[]): NoteSession {
@@ -178,16 +222,7 @@ export function noteSession(session: NoteSession, action: NoteAction): NoteSessi
       if (panel.kind !== 'editing') {
         return session;
       }
-      const saved: NoteSession = {
-        ...session,
-        panel: {
-          kind: 'editing',
-          note: action.note,
-          text: editableText(action.note),
-          saving: false,
-          error: null,
-        },
-      };
+      const saved: NoteSession = { ...session, panel: editingOf(action.note) };
       return session.pending === null ? saved : apply(saved, session.pending);
     }
     case 'saveFailed':
@@ -209,6 +244,21 @@ export function noteSession(session: NoteSession, action: NoteAction): NoteSessi
       };
     case 'discard':
       return session.pending === null ? session : apply(session, session.pending);
+    case 'diskChanged':
+      return onDisk(session, action.id, action.note);
+    case 'confirm':
+      return panel.kind === 'editing' && panel.conflict?.kind === 'changed'
+        ? {
+            ...session,
+            panel: { ...panel, conflict: { ...panel.conflict, confirming: action.choice } },
+          }
+        : session;
+    case 'reload':
+      return panel.kind === 'editing' &&
+        panel.conflict?.kind === 'changed' &&
+        panel.conflict.confirming === 'reload'
+        ? { ...session, panel: editingOf(panel.conflict.disk) }
+        : session;
     case 'keepEditing':
       return { ...session, pending: null };
     default: {

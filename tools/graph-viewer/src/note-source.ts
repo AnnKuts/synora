@@ -2,7 +2,7 @@ import type { GraphSnapshot } from './snapshot.js';
 
 export const NOTE_ENDPOINT = '/__synora/note';
 
-export type ReadOnlyReason = 'not-utf8' | 'mixed-line-endings';
+export type ReadOnlyReason = 'not-utf8' | 'mixed-line-endings' | 'hard-linked' | 'other-owner';
 
 export interface NoteContent {
   id: string;
@@ -18,6 +18,7 @@ export interface NoteFailure {
   ok: false;
   message: string;
   baseline?: string;
+  conflict?: 'changed' | 'missing';
 }
 
 export type NoteReadResult = { ok: true; note: NoteContent } | NoteFailure;
@@ -44,6 +45,22 @@ export interface ExternalChange {
   message: string | null;
 }
 
+export interface Leftover {
+  path: string;
+  kind: 'save' | 'rename';
+  note: string;
+}
+
+export type LeftoverRecoverResult =
+  | {
+      ok: true;
+      note: NoteContent;
+      snapshot: GraphSnapshot;
+      folders: string[];
+      leftovers: Leftover[];
+    }
+  | NoteFailure;
+
 export interface NoteSource {
   readNote(id: string): Promise<NoteReadResult>;
   saveNote?: (id: string, text: string, baseline: string) => Promise<NoteSaveResult>;
@@ -53,6 +70,8 @@ export interface NoteSource {
   renameNote?: (id: string, name: string) => Promise<NoteRenameResult>;
   revealPath?: (path: string) => Promise<void>;
   deleteEntry?: (path: string) => Promise<EntryDeleteResult>;
+  listLeftovers?: () => Promise<Leftover[]>;
+  recoverLeftover?: (path: string) => Promise<LeftoverRecoverResult>;
 }
 
 export function editableText(note: NoteContent): string {

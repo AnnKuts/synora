@@ -13,7 +13,7 @@ import {
 } from 'electron';
 import { type NoteService, openVault } from '../note-service.js';
 import type { UnsavedChoice, VaultAction, VaultOpenResult } from '../src/desktop-api.js';
-import type { EntryDeleteResult } from '../src/note-source.js';
+import type { EntryDeleteResult, ExternalChange } from '../src/note-source.js';
 import type { GraphSnapshot } from '../src/snapshot.js';
 import { prepareNewVault } from '../vault-directory.js';
 import { watchFolder } from '../vault-watch.js';
@@ -33,6 +33,8 @@ import {
   REVEAL_CHANNEL,
   DELETE_ENTRY_CHANNEL,
   GRAPH_CHANGED_CHANNEL,
+  LIST_LEFTOVERS_CHANNEL,
+  RECOVER_LEFTOVER_CHANNEL,
   SAVE_NOTE_CHANNEL,
 } from './ipc.js';
 import {
@@ -99,17 +101,41 @@ function watchVault(window: BrowserWindow): void {
     stopWatching = () => undefined;
     return;
   }
-  stopWatching = watchFolder(watched.root, () => {
-    syncing = syncing.then(async () => {
-      if (vault !== watched) {
-        return;
-      }
-      const change = await watched.syncExternal().catch(() => null);
-      if (change !== null && vault === watched && !window.isDestroyed()) {
-        window.webContents.send(GRAPH_CHANGED_CHANNEL, change);
-      }
-    });
-  });
+  const notify = (change: ExternalChange) => {
+    if (vault === watched && !window.isDestroyed()) {
+      window.webContents.send(GRAPH_CHANGED_CHANNEL, change);
+    }
+  };
+  stopWatching = watchFolder(
+    watched.root,
+    () => {
+      syncing = syncing.then(async () => {
+        if (vault !== watched) {
+          return;
+        }
+        const change = await watched.syncExternal().catch(() => null);
+        if (change !== null) {
+          notify(change);
+        }
+      });
+    },
+    300,
+    {
+      excluded: watched.excluded,
+      onError: (message) =>
+        void watched
+          .folders()
+          .catch(() => [])
+          .then((folders) =>
+            notify({
+              changes: { added: [], modified: [], deleted: [] },
+              snapshot: watched.snapshot(),
+              folders,
+              message: `watching the vault stopped (${message}); trying again`,
+            }),
+          ),
+    },
+  );
 }
 
 function windowTitle(): string {
@@ -286,6 +312,14 @@ async function start(): Promise<void> {
   );
   ipcMain.handle(RENAME_NOTE_CHANNEL, files.rename);
   ipcMain.handle(REVEAL_CHANNEL, files.reveal);
+  ipcMain.handle(
+    LIST_LEFTOVERS_CHANNEL,
+    vaultRequestHandler(async () => (vault === null ? [] : vault.leftovers()), developmentUrl),
+  );
+  ipcMain.handle(
+    RECOVER_LEFTOVER_CHANNEL,
+    pathRequestHandler((path) => currentVault().recoverLeftover(path), developmentUrl),
+  );
 
   const window = new BrowserWindow({
     width: 1280,

@@ -18,6 +18,7 @@ import { Graph3DView } from './components/Graph3DView.js';
 import { GraphLegend } from './components/GraphLegend.js';
 import { GraphViewToggle } from './components/GraphViewToggle.js';
 import { LayoutControls } from './components/LayoutControls.js';
+import { LeftoverNotice } from './components/LeftoverNotice.js';
 import { Icon } from './components/Icon.js';
 import { NoteContent } from './components/NoteContent.js';
 import { type EdgeSelection, InfoPanel, type Selection } from './components/InfoPanel.js';
@@ -39,13 +40,14 @@ import {
   withGraphWidth,
 } from './layout.js';
 import { type EntryKind, folderOf, newEntryPath } from './new-entry.js';
-import type { ExternalChange, NoteSource } from './note-source.js';
+import type { ExternalChange, Leftover, NoteSource } from './note-source.js';
 import { INITIAL_SESSION, isDirty, type Navigation, noteSession } from './note-session.js';
 import { emptyGraph3DMemory, type Graph3DMemory, type View, webglAvailable } from './graph-3d.js';
 import { browserStorage, load2D, load3D, store2D, store3D } from './layout-store.js';
 import type { GraphSnapshot } from './snapshot.js';
 import { tagIndex } from './tags.js';
 import { mayLeaveVault } from './vault-switch.js';
+import { followDisk, overwrite, renameBlocker, restore } from './conflict-actions.js';
 
 const SAVE_KEY = 's';
 const REVEAL_LABEL =
@@ -206,6 +208,37 @@ export function App({
   useEffect(() => {
     source.listFolders?.().then(setFolders, () => setFolders([]));
   }, [source]);
+  const [leftovers, setLeftovers] = useState<readonly Leftover[]>([]);
+  const [leftoverMessage, setLeftoverMessage] = useState<string | null>(null);
+  const [leftoversHidden, setLeftoversHidden] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  useEffect(() => {
+    source.listLeftovers?.().then(setLeftovers, () => setLeftovers([]));
+  }, [source]);
+  const recover = (path: string) => {
+    if (source.recoverLeftover === undefined || recovering) {
+      return;
+    }
+    setRecovering(true);
+    source.recoverLeftover(path).then(
+      (result) => {
+        setRecovering(false);
+        if (!result.ok) {
+          setLeftoverMessage(result.message);
+          return;
+        }
+        setSnapshot(result.snapshot);
+        setFolders(result.folders);
+        setLeftovers(result.leftovers);
+        setLeftoverMessage(`Restored ${path} as ${result.note.id}`);
+        open(result.note.id);
+      },
+      (error: unknown) => {
+        setRecovering(false);
+        setLeftoverMessage(String(error));
+      },
+    );
+  };
   const canGoBack = session.history.length > 0 || selectedId !== null || graphNodeId !== null;
   const goBack = () => {
     if (session.history.length === 0) {
@@ -225,8 +258,9 @@ export function App({
     if (source.renameNote === undefined) {
       return;
     }
-    if (id === selectedId && dirty) {
-      failEntry('Save or discard the changes of this note first');
+    const blocker = renameBlocker(id, selectedNote === null ? null : { note: selectedNote, dirty });
+    if (blocker !== null) {
+      failEntry(blocker);
       return;
     }
     const checked = newEntryPath('note', folderOf(id), name);
@@ -442,18 +476,29 @@ export function App({
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
+  const conflictContext = { source, dispatch, onSnapshot: setSnapshot };
   const save = () => {
-    if (panel.kind !== 'editing' || panel.saving || !dirty || source.saveNote === undefined) {
+    if (
+      panel.kind !== 'editing' ||
+      panel.saving ||
+      !dirty ||
+      panel.conflict !== undefined ||
+      source.saveNote === undefined
+    ) {
       return;
     }
+    const { id } = panel.note;
     dispatch({ type: 'saveStarted' });
-    source.saveNote(panel.note.id, panel.text, panel.note.baseline).then(
+    source.saveNote(id, panel.text, panel.note.baseline).then(
       (result) => {
         if (result.ok) {
           setSnapshot(result.snapshot);
           dispatch({ type: 'saved', note: result.note });
         } else {
           dispatch({ type: 'saveFailed', message: result.message, baseline: result.baseline });
+          if (result.conflict !== undefined) {
+            void followDisk(conflictContext, id);
+          }
         }
       },
       (error: unknown) => dispatch({ type: 'saveFailed', message: String(error) }),
@@ -462,6 +507,9 @@ export function App({
   const saveNow = async (): Promise<boolean> => {
     if (panel.kind !== 'editing' || source.saveNote === undefined) {
       return true;
+    }
+    if (panel.conflict !== undefined) {
+      return false;
     }
     dispatch({ type: 'saveStarted' });
     try {
@@ -472,6 +520,9 @@ export function App({
         return true;
       }
       dispatch({ type: 'saveFailed', message: result.message, baseline: result.baseline });
+      if (result.conflict !== undefined) {
+        await followDisk(conflictContext, panel.note.id);
+      }
     } catch (error) {
       dispatch({ type: 'saveFailed', message: String(error) });
     }
@@ -519,15 +570,12 @@ export function App({
     if (change.message !== null) {
       setTaskNotice(`The graph could not follow a change on disk: ${change.message}`);
     }
-    if (!dirty) {
-      dispatch({ type: 'removed', ids: change.changes.deleted });
-    }
     const id = selectedId;
-    if (id !== null && panel.kind === 'viewing' && change.changes.modified.includes(id)) {
-      source.readNote(id).then(
-        (result) => result.ok && dispatch({ type: 'refreshed', note: result.note }),
-        () => undefined,
-      );
+    dispatch({ type: 'removed', ids: change.changes.deleted.filter((deleted) => deleted !== id) });
+    if (id !== null && change.changes.deleted.includes(id)) {
+      dispatch({ type: 'diskChanged', id, note: null });
+    } else if (id !== null && change.changes.modified.includes(id)) {
+      void followDisk(conflictContext, id);
     }
   };
   const latestExternal = useRef(applyExternal);
@@ -566,6 +614,9 @@ export function App({
           dispatch({ type: 'refreshed', note: result.note });
         } else {
           setTaskNotice(result.message);
+          if (result.conflict !== undefined) {
+            void followDisk(conflictContext, note.id);
+          }
         }
       },
       (error: unknown) => {
@@ -575,6 +626,27 @@ export function App({
     );
   };
   useEffect(() => setTaskNotice(null), [selectedId]);
+  const conflictActions =
+    panel.kind === 'editing' && panel.conflict !== undefined
+      ? {
+          onConfirm: (choice: 'overwrite' | 'reload' | null) =>
+            dispatch({ type: 'confirm', choice }),
+          onReload: () => dispatch({ type: 'reload' }),
+          onOverwrite: () => {
+            if (panel.conflict?.kind === 'changed' && panel.conflict.confirming === 'overwrite') {
+              void overwrite(conflictContext, panel.note.id, panel.text, panel.conflict.disk);
+            }
+          },
+          onRestore: () => {
+            if (panel.conflict?.kind === 'missing') {
+              void restore(conflictContext, panel.note.id, panel.text);
+            }
+          },
+          onCopy: () => {
+            void navigator.clipboard?.writeText(panel.text).catch(() => undefined);
+          },
+        }
+      : undefined;
   const latestSave = useRef(save);
   useEffect(() => {
     latestSave.current = save;
@@ -641,6 +713,16 @@ export function App({
         onBrandMenu={switching === undefined ? undefined : setVaultMenu}
         brandMenuOpen={vaultMenu !== null}
       />
+      {!leftoversHidden && (
+        <LeftoverNotice
+          leftovers={leftovers}
+          message={leftoverMessage}
+          busy={recovering}
+          onRestore={recover}
+          onReveal={reveal === undefined ? undefined : (path) => void reveal(path)}
+          onDismiss={() => setLeftoversHidden(true)}
+        />
+      )}
       {explorerMenu !== null && (
         <ContextMenu
           items={explorerItems(explorerMenu.target)}
@@ -748,6 +830,7 @@ export function App({
               onKeepEditing={() => dispatch({ type: 'keepEditing' })}
               onToggleTask={source.saveNote === undefined ? undefined : toggleTask}
               notice={taskNotice}
+              conflictActions={conflictActions}
             />
           ))}
         {sideShown && (
