@@ -5,6 +5,7 @@ export {
   UnsupportedOperationError,
   type NoteDiagnostic,
   type RenameResult,
+  type SynoraEngineOptions,
 } from './engine/synora-engine.js';
 export { RenameError, type RenameErrorReason } from './rename/errors.js';
 export type { RewrittenLink } from './rename/note-rename.js';

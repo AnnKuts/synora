@@ -1,12 +1,20 @@
 import { type FSWatcher, watch } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import type { FileChanges } from '../../src/types/index.js';
 import { isValidNoteId } from '../../src/notes/note-id.js';
+import {
+  type ExcludedDirectories,
+  isSelectedFile,
+  NO_EXCLUDED_DIRECTORIES,
+} from '../../src/scanner/markdown-scanner.js';
 
 export type Stamps = Map<string, string>;
 
-export async function stampNotes(root: string): Promise<Stamps> {
+export async function stampNotes(
+  root: string,
+  excluded: ExcludedDirectories = NO_EXCLUDED_DIRECTORIES,
+): Promise<Stamps> {
   const stamps: Stamps = new Map();
   const pending = [''];
   for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
@@ -19,7 +27,9 @@ export async function stampNotes(root: string): Promise<Stamps> {
     for (const entry of entries) {
       const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
       if (entry.isDirectory()) {
-        pending.push(path);
+        if (!excluded.has(entry.name)) {
+          pending.push(path);
+        }
       } else if (entry.isFile() && entry.name.endsWith('.md') && isValidNoteId(path)) {
         try {
           const stats = await lstat(join(root, path));
@@ -28,6 +38,25 @@ export async function stampNotes(root: string): Promise<Stamps> {
           continue;
         }
       }
+    }
+  }
+  return stamps;
+}
+
+export async function stampPaths(
+  root: string,
+  paths: readonly string[],
+  excluded: ExcludedDirectories = NO_EXCLUDED_DIRECTORIES,
+): Promise<Stamps> {
+  const stamps: Stamps = new Map();
+  for (const path of paths) {
+    try {
+      if (await isSelectedFile(root, path, excluded)) {
+        const stats = await lstat(join(root, path));
+        stamps.set(path, `${stats.mtimeMs}:${stats.size}`);
+      }
+    } catch {
+      continue;
     }
   }
   return stamps;
@@ -55,20 +84,64 @@ export function changesBetween(before: Stamps, after: Stamps): FileChanges | nul
     : { added: added.sort(), modified: modified.sort(), deleted: deleted.sort() };
 }
 
-export function watchFolder(root: string, onChange: () => void, delayMs = 300): () => void {
+export interface WatchOptions {
+  onError?: (message: string) => void;
+  retryMs?: number;
+  open?: typeof watch;
+  excluded?: ExcludedDirectories;
+}
+
+export function watchFolder(
+  root: string,
+  onChange: () => void,
+  delayMs = 300,
+  {
+    onError = () => undefined,
+    retryMs = 2000,
+    open = watch,
+    excluded = NO_EXCLUDED_DIRECTORIES,
+  }: WatchOptions = {},
+): () => void {
   let timer: NodeJS.Timeout | undefined;
+  let retry: NodeJS.Timeout | undefined;
   let watcher: FSWatcher | undefined;
-  try {
-    watcher = watch(root, { recursive: true }, () => {
-      clearTimeout(timer);
-      timer = setTimeout(onChange, delayMs);
-    });
-    watcher.on('error', () => watcher?.close());
-  } catch {
-    watcher = undefined;
-  }
+  let stopped = false;
+  const start = (): boolean => {
+    try {
+      const current = open(root, { recursive: true }, (_event, name) => {
+        if (name !== null && name.split(sep).some((segment) => excluded.has(segment))) {
+          return;
+        }
+        clearTimeout(timer);
+        timer = setTimeout(onChange, delayMs);
+      });
+      current.on('error', (error: Error) => {
+        current.close();
+        if (watcher === current && !stopped) {
+          watcher = undefined;
+          onError(error.message);
+          retry = setTimeout(restart, retryMs);
+        }
+      });
+      watcher = current;
+      return true;
+    } catch (error) {
+      onError((error as Error).message);
+      return false;
+    }
+  };
+  const restart = () => {
+    if (!stopped && start()) {
+      onChange();
+    } else if (!stopped) {
+      retry = setTimeout(restart, retryMs);
+    }
+  };
+  start();
   return () => {
+    stopped = true;
     clearTimeout(timer);
+    clearTimeout(retry);
     watcher?.close();
   };
 }

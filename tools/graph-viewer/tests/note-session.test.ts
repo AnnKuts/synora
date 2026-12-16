@@ -208,3 +208,111 @@ describe('note session: editing and unsaved changes (E-1, E-3, E-5)', () => {
     expect(withoutBaseline.panel).toMatchObject({ note: { baseline: 'hash-A.md' } });
   });
 });
+
+describe('note session: the note changes on disk while it is edited (AUD-04)', () => {
+  const disk = { ...note('A.md', '# A from elsewhere'), baseline: 'hash-disk' };
+  const changed: NoteAction = { type: 'diskChanged', id: 'A.md', note: disk };
+  const deleted: NoteAction = { type: 'diskChanged', id: 'A.md', note: null };
+
+  it('reloads an editor without local changes', () => {
+    expect(run(openA, loadedA, edit, changed).panel).toEqual({
+      kind: 'editing',
+      note: disk,
+      text: '# A from elsewhere',
+      saving: false,
+      error: null,
+    });
+  });
+
+  it('keeps local changes and records a conflict with the version on disk', () => {
+    expect(run(openA, loadedA, edit, typed, changed).panel).toEqual({
+      kind: 'editing',
+      note: note('A.md'),
+      text: '# A\nmore',
+      saving: false,
+      error: null,
+      conflict: { kind: 'changed', disk, confirming: null },
+    });
+  });
+
+  it('ignores a report about the version it already has', () => {
+    const same: NoteAction = { type: 'diskChanged', id: 'A.md', note: note('A.md', '# A') };
+    expect(run(openA, loadedA, edit, typed, same)).toEqual(run(openA, loadedA, edit, typed));
+  });
+
+  it('keeps local changes of a note deleted on disk and offers to restore it', () => {
+    const session = run(openA, loadedA, edit, typed, deleted);
+    expect(session.selectedId).toBe('A.md');
+    expect(session.panel).toEqual({
+      kind: 'editing',
+      note: note('A.md'),
+      text: '# A\nmore',
+      saving: false,
+      error: null,
+      conflict: { kind: 'missing', disk: null, confirming: null },
+    });
+  });
+
+  it('closes an unchanged editor whose note was deleted', () => {
+    expect(run(openA, loadedA, edit, deleted)).toEqual({
+      selectedId: null,
+      history: [],
+      panel: { kind: 'empty' },
+      pending: null,
+    });
+  });
+
+  it('refreshes a viewed note and closes a viewed note that was deleted', () => {
+    expect(run(openA, loadedA, changed).panel).toEqual({ kind: 'viewing', note: disk });
+    expect(run(openA, loadedA, deleted).panel).toEqual({ kind: 'empty' });
+  });
+
+  it('asks before discarding local changes and only then loads the version on disk', () => {
+    const asked = run(openA, loadedA, edit, typed, changed, { type: 'confirm', choice: 'reload' });
+    expect(asked.panel).toMatchObject({ text: '# A\nmore', conflict: { confirming: 'reload' } });
+    expect(noteSession(asked, { type: 'reload' }).panel).toEqual({
+      kind: 'editing',
+      note: disk,
+      text: '# A from elsewhere',
+      saving: false,
+      error: null,
+    });
+    expect(noteSession(asked, { type: 'confirm', choice: null }).panel).toEqual(
+      run(openA, loadedA, edit, typed, changed).panel,
+    );
+  });
+
+  it('a reload without a confirmed choice changes nothing', () => {
+    const conflict = run(openA, loadedA, edit, typed, changed);
+    expect(noteSession(conflict, { type: 'reload' })).toEqual(conflict);
+  });
+
+  it('a successful overwrite clears the conflict; a newer disk version replaces the one confirmed', () => {
+    const asked = run(openA, loadedA, edit, typed, changed, {
+      type: 'confirm',
+      choice: 'overwrite',
+    });
+    const saved = note('A.md', '# A\nmore');
+    expect(noteSession(asked, { type: 'saved', note: saved }).panel).toEqual({
+      kind: 'editing',
+      note: saved,
+      text: '# A\nmore',
+      saving: false,
+      error: null,
+    });
+    const newer = { ...note('A.md', '# newer'), baseline: 'hash-newer' };
+    expect(noteSession(asked, { type: 'diskChanged', id: 'A.md', note: newer }).panel).toEqual({
+      kind: 'editing',
+      note: note('A.md'),
+      text: '# A\nmore',
+      saving: false,
+      error: null,
+      conflict: { kind: 'changed', disk: newer, confirming: null },
+    });
+  });
+
+  it('a report about another note does not touch the editor', () => {
+    const other: NoteAction = { type: 'diskChanged', id: 'B.md', note: note('B.md') };
+    expect(run(openA, loadedA, edit, typed, other)).toEqual(run(openA, loadedA, edit, typed));
+  });
+});

@@ -23,6 +23,27 @@ export class ScanError extends Error {
 }
 
 const MARKDOWN_EXTENSION = '.md';
+const FOLDER_NAME = /^(?!\.{1,2}$)[^/\\\0]+$/;
+
+export type ExcludedDirectories = ReadonlySet<string>;
+
+export const NO_EXCLUDED_DIRECTORIES: ExcludedDirectories = new Set();
+
+export function excludedDirectories(names: readonly string[]): ExcludedDirectories {
+  for (const name of names) {
+    if (!FOLDER_NAME.test(name)) {
+      throw new TypeError(`Invalid excluded directory "${name}": expected one folder name`);
+    }
+  }
+  return new Set(names);
+}
+
+export function inExcludedDirectory(relativePath: string, excluded: ExcludedDirectories): boolean {
+  return relativePath
+    .split('/')
+    .slice(0, -1)
+    .some((folder) => excluded.has(folder));
+}
 const BYTE_ORDER_MARK = '﻿';
 
 export function reasonFor(error: unknown): ScanErrorReason {
@@ -50,7 +71,14 @@ export async function readMarkdownFile(root: string, relativePath: string): Prom
   };
 }
 
-export async function isSelectedFile(root: string, relativePath: string): Promise<boolean> {
+export async function isSelectedFile(
+  root: string,
+  relativePath: string,
+  excluded: ExcludedDirectories = NO_EXCLUDED_DIRECTORIES,
+): Promise<boolean> {
+  if (inExcludedDirectory(relativePath, excluded)) {
+    return false;
+  }
   const segments = relativePath.split('/');
   let path = root;
   for (const [index, segment] of segments.entries()) {
@@ -76,8 +104,11 @@ export async function isSelectedFile(root: string, relativePath: string): Promis
 export async function readSelectedMarkdownFile(
   root: string,
   relativePath: string,
+  excluded: ExcludedDirectories = NO_EXCLUDED_DIRECTORIES,
 ): Promise<ScannedFile | null> {
-  return (await isSelectedFile(root, relativePath)) ? readMarkdownFile(root, relativePath) : null;
+  return (await isSelectedFile(root, relativePath, excluded))
+    ? readMarkdownFile(root, relativePath)
+    : null;
 }
 
 async function collect(
@@ -85,6 +116,7 @@ async function collect(
   relativeDirectory: string,
   files: ScannedFile[],
   invalid: string[],
+  excluded: ExcludedDirectories,
 ): Promise<void> {
   const directory = join(root, relativeDirectory);
   const entries = await attempt(directory, () => readdir(directory, { withFileTypes: true }));
@@ -92,7 +124,9 @@ async function collect(
     const relativePath =
       relativeDirectory === '' ? entry.name : `${relativeDirectory}/${entry.name}`;
     if (entry.isDirectory()) {
-      await collect(root, relativePath, files, invalid);
+      if (!excluded.has(entry.name)) {
+        await collect(root, relativePath, files, invalid, excluded);
+      }
     } else if (entry.isFile() && entry.name.endsWith(MARKDOWN_EXTENSION)) {
       if (isValidNoteId(relativePath)) {
         files.push(await readMarkdownFile(root, relativePath));
@@ -106,6 +140,7 @@ async function collect(
 export async function scanMarkdownFiles(
   root: string,
   invalid: string[] = [],
+  excluded: ExcludedDirectories = NO_EXCLUDED_DIRECTORIES,
 ): Promise<ScannedFile[]> {
   const rootStats = await attempt(root, () => stat(root));
   if (!rootStats.isDirectory()) {
@@ -113,7 +148,7 @@ export async function scanMarkdownFiles(
   }
   const files: ScannedFile[] = [];
   const skipped: string[] = [];
-  await collect(root, '', files, skipped);
+  await collect(root, '', files, skipped, excluded);
   invalid.push(...skipped.sort(compareNoteIds));
   return files.sort((a, b) => compareNoteIds(a.relativePath, b.relativePath));
 }

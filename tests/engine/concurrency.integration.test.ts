@@ -19,6 +19,15 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       }
       return actual.writeFile(...args);
     },
+    rename: async (...args: Parameters<typeof actual.rename>) => {
+      const path = String(args[1]);
+      fault.writes.push([path, await actual.readFile(String(args[0]), 'utf8')]);
+      if (path === fault.path) {
+        fault.path = '';
+        throw Object.assign(new Error('injected write failure'), { code: 'EIO' });
+      }
+      return actual.rename(...args);
+    },
   };
 });
 

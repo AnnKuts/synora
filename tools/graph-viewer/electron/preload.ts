@@ -16,6 +16,8 @@ import {
   REVEAL_CHANNEL,
   DELETE_ENTRY_CHANNEL,
   GRAPH_CHANGED_CHANNEL,
+  LIST_LEFTOVERS_CHANNEL,
+  RECOVER_LEFTOVER_CHANNEL,
   SAVE_NOTE_CHANNEL,
 } from './ipc.js';
 
@@ -53,6 +55,8 @@ const api: SynoraDesktopApi = {
   renameNote: (id, name) => ipcRenderer.invoke(RENAME_NOTE_CHANNEL, id, name),
   revealPath: (path) => ipcRenderer.invoke(REVEAL_CHANNEL, path),
   deleteEntry: (path) => ipcRenderer.invoke(DELETE_ENTRY_CHANNEL, path),
+  listLeftovers: () => ipcRenderer.invoke(LIST_LEFTOVERS_CHANNEL),
+  recoverLeftover: (path) => ipcRenderer.invoke(RECOVER_LEFTOVER_CHANNEL, path),
 };
 
 contextBridge.exposeInMainWorld('synora', api);

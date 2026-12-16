@@ -3,6 +3,7 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   stat,
@@ -212,9 +213,23 @@ describe('NoteService.save (E-2, E-4, E-5)', () => {
 
     expect(await service.save('A.md', 'mine', note.baseline)).toEqual({
       ok: false,
-      message: 'A.md changed on disk after it was opened; reopen it first',
+      message: 'A.md changed on disk after it was opened',
+      conflict: 'changed',
     });
     expect(await readFile(join(root, 'A.md'), 'utf8')).toBe('changed elsewhere');
+  });
+
+  it('reports a note deleted on disk as a missing conflict and writes nothing (AUD-04)', async () => {
+    const { root, service } = await vault({ 'A.md': 'a', 'B.md': 'b' });
+    const note = await opened(service, 'A.md');
+    await rm(join(root, 'A.md'));
+
+    expect(await service.save('A.md', 'mine', note.baseline)).toEqual({
+      ok: false,
+      message: 'A.md is no longer on disk',
+      conflict: 'missing',
+    });
+    expect((await readdir(root)).sort()).toEqual(['B.md']);
   });
 
   it('refuses read-only notes and ids outside the vault without writing', async () => {

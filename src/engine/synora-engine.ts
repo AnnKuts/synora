@@ -11,6 +11,7 @@ import {
   mkdir,
   open,
   readFile,
+  rename,
   rmdir,
   stat,
   unlink,
@@ -25,6 +26,9 @@ import { RenameError } from '../rename/errors.js';
 import { NoteRename, type RenamePlan, type RewrittenLink } from '../rename/note-rename.js';
 import { problemLinks } from '../resolver/link-resolver.js';
 import {
+  type ExcludedDirectories,
+  excludedDirectories,
+  inExcludedDirectory,
   reasonFor,
   readSelectedMarkdownFile,
   ScanError,
@@ -40,6 +44,7 @@ import type {
   NoteInfo,
   SynoraApi,
 } from '../types/index.js';
+import { parkingName, ReplaceError, replaceFile } from './file-replace.js';
 import { KnowledgeGraph } from './knowledge-graph.js';
 
 export type NoteDiagnostic = Diagnostic & { source: NoteId };
@@ -98,6 +103,7 @@ async function readOriginal(root: string, relativePath: NoteId): Promise<Origina
 
 class RenameJournal {
   private readonly undo: Array<{ path: string; run: () => Promise<void> }> = [];
+  private originalLost: string | null = null;
 
   constructor(private readonly root: string) {}
 
@@ -119,7 +125,15 @@ class RenameJournal {
   async createFile(relativePath: string, content: string, mode: number): Promise<void> {
     const path = join(this.root, relativePath);
     const handle = await open(path, 'wx', mode);
-    this.undo.push({ path: relativePath, run: () => unlink(path) });
+    this.undo.push({
+      path: relativePath,
+      run: async () => {
+        if (this.originalLost !== null) {
+          throw new Error(`kept because ${this.originalLost} could not be restored`);
+        }
+        await unlink(path);
+      },
+    });
     try {
       await handle.writeFile(content);
       await handle.chmod(mode);
@@ -130,25 +144,61 @@ class RenameJournal {
 
   async rewriteFile(original: OriginalFile, content: string): Promise<void> {
     const path = join(this.root, original.file.relativePath);
+    const written = Buffer.from(content);
+    try {
+      await replaceFile(path, written, { unchanged: (now) => now.equals(original.bytes) });
+    } catch (error) {
+      if (error instanceof ReplaceError && error.reason === 'changed') {
+        throw new RenameError('stale-note', [original.file.relativePath]);
+      }
+      throw error;
+    }
     this.undo.push({
       path: original.file.relativePath,
       run: async () => {
-        if (!(await readFile(path)).equals(original.bytes)) {
-          await writeFile(path, original.bytes);
+        const current = await readFile(path);
+        if (current.equals(original.bytes)) {
+          return;
+        }
+        if (!current.equals(written)) {
+          throw new Error('changed by another program during the rename; left as it is');
+        }
+        await replaceFile(path, original.bytes, { unchanged: (now) => now.equals(written) });
+      },
+    });
+  }
+
+  async moveAside(relativePath: string, aside: string): Promise<void> {
+    await rename(join(this.root, relativePath), join(this.root, aside));
+    this.undo.push({
+      path: relativePath,
+      run: async () => {
+        try {
+          await rename(join(this.root, aside), join(this.root, relativePath));
+        } catch (error) {
+          throw new Error(`${(error as Error).message}; the note is kept as ${aside}`);
         }
       },
     });
-    await writeFile(path, content);
   }
 
-  async deleteFile(original: OriginalFile): Promise<void> {
-    const path = join(this.root, original.file.relativePath);
+  async deleteFile(
+    original: OriginalFile,
+    keptIn: string,
+    relativePath = original.file.relativePath,
+  ): Promise<void> {
+    const path = join(this.root, relativePath);
     await unlink(path);
     this.undo.push({
-      path: original.file.relativePath,
+      path: relativePath,
       run: async () => {
-        await writeFile(path, original.bytes, { flag: 'wx', mode: original.mode });
-        await chmod(path, original.mode);
+        try {
+          await writeFile(path, original.bytes, { flag: 'wx', mode: original.mode });
+          await chmod(path, original.mode);
+        } catch (error) {
+          this.originalLost = relativePath;
+          throw new Error(`${(error as Error).message}; its text is kept in ${keptIn}`);
+        }
       },
     });
   }
@@ -166,7 +216,15 @@ class RenameJournal {
   }
 }
 
-async function checkDestination(root: string, to: NoteId): Promise<void> {
+async function isSameFile(root: string, from: NoteId, to: NoteId): Promise<boolean> {
+  if (dirname(from) !== dirname(to)) {
+    return false;
+  }
+  const [a, b] = await Promise.all([lstat(join(root, from)), lstat(join(root, to))]);
+  return a.isFile() && a.dev === b.dev && a.ino === b.ino;
+}
+
+async function checkDestination(root: string, from: NoteId, to: NoteId): Promise<boolean> {
   const segments = to.split('/');
   let path = root;
   for (const [index, segment] of segments.entries()) {
@@ -177,7 +235,7 @@ async function checkDestination(root: string, to: NoteId): Promise<void> {
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === 'ENOENT') {
-        return;
+        return false;
       }
       if (code === 'ENAMETOOLONG') {
         throw new RenameError('invalid-path', [to], { cause: error });
@@ -185,12 +243,16 @@ async function checkDestination(root: string, to: NoteId): Promise<void> {
       throw new ScanError(path, reasonFor(error), error);
     }
     if (index === segments.length - 1) {
+      if (await isSameFile(root, from, to)) {
+        return true;
+      }
       throw new RenameError('destination-exists', [to]);
     }
     if (!isDirectory) {
       throw new RenameError('destination-excluded', [to]);
     }
   }
+  return false;
 }
 
 interface PlannedRename {
@@ -199,10 +261,12 @@ interface PlannedRename {
   renamed: OriginalFile;
   sources: OriginalFile[];
   plan: RenamePlan;
+  sameFile: boolean;
 }
 
 export interface SynoraEngineOptions {
   parse?: (file: ScannedFile) => KnowledgeNote;
+  excludedDirectories?: readonly string[];
 }
 
 function changedPaths(changes: FileChanges): { changed: string[]; deleted: string[] } {
@@ -230,9 +294,15 @@ export class SynoraEngine implements SynoraApi {
   private invalidIds: string[] = [];
   private queue: Promise<void> = Promise.resolve();
   private readonly parse: (file: ScannedFile) => KnowledgeNote;
+  private readonly excluded: ExcludedDirectories;
 
   constructor(options: SynoraEngineOptions = {}) {
     this.parse = options.parse ?? parseNote;
+    this.excluded = excludedDirectories(options.excludedDirectories ?? []);
+  }
+
+  get excludedDirectories(): ExcludedDirectories {
+    return this.excluded;
   }
 
   build(directory: string): Promise<void> {
@@ -259,7 +329,7 @@ export class SynoraEngine implements SynoraApi {
   private async buildNow(directory: string): Promise<void> {
     const root = resolve(directory);
     const invalid: string[] = [];
-    const files = await scanMarkdownFiles(root, invalid);
+    const files = await scanMarkdownFiles(root, invalid, this.excluded);
     this.state = new KnowledgeGraph(files.map((file) => this.parse(file)));
     this.root = root;
     this.invalidIds = invalid;
@@ -280,7 +350,10 @@ export class SynoraEngine implements SynoraApi {
     deleted: readonly NoteId[],
   ): Promise<void> {
     const reads = await Promise.all(
-      changed.map(async (path) => ({ path, file: await readSelectedMarkdownFile(root, path) })),
+      changed.map(async (path) => ({
+        path,
+        file: await readSelectedMarkdownFile(root, path, this.excluded),
+      })),
     );
     const notes: KnowledgeNote[] = [];
     const excluded: string[] = [];
@@ -329,6 +402,9 @@ export class SynoraEngine implements SynoraApi {
     if (!isValidNoteId(to)) {
       throw new RenameError('invalid-path', [to]);
     }
+    if (inExcludedDirectory(to, this.excluded)) {
+      throw new RenameError('destination-excluded', [to]);
+    }
     if (to === from) {
       throw new RenameError('same-path', [to]);
     }
@@ -348,7 +424,7 @@ export class SynoraEngine implements SynoraApi {
     if (invalid.length > 0) {
       throw new RenameError('invalid-path', invalid);
     }
-    await checkDestination(root, to);
+    const sameFile = await checkDestination(root, from, to);
     const renamed = await readOriginal(root, from);
     const sources = await Promise.all(sourcePaths.map((path) => readOriginal(root, path)));
     const plan = new NoteRename({
@@ -358,16 +434,22 @@ export class SynoraEngine implements SynoraApi {
       to,
       parse: this.parse,
     }).plan();
-    return { from, to, renamed, sources, plan };
+    return { from, to, renamed, sources, plan, sameFile };
   }
 
   private async applyRename(root: string, planned: PlannedRename): Promise<void> {
-    const { from, to, renamed, sources, plan } = planned;
+    const { from, to, renamed, sources, plan, sameFile } = planned;
     const originals = new Map(sources.map((source) => [source.file.relativePath, source]));
     const [moved, ...changed] = plan.files;
     const journal = new RenameJournal(root);
     let failedPath: string = to;
+    const aside = sameFile ? join(dirname(from), parkingName(fileNameOf(from))) : from;
     try {
+      if (sameFile) {
+        failedPath = from;
+        await journal.moveAside(from, aside);
+        failedPath = to;
+      }
       await journal.createFolders(dirname(to));
       await journal.createFile(to, renamed.byteOrderMark + (moved?.content ?? ''), renamed.mode);
       for (const file of changed) {
@@ -376,13 +458,16 @@ export class SynoraEngine implements SynoraApi {
         await journal.rewriteFile(original, original.byteOrderMark + file.content);
       }
       failedPath = from;
-      await journal.deleteFile(renamed);
+      await journal.deleteFile(renamed, to, aside);
       failedPath = to;
       await this.commit(root, [to, ...changed.map((file) => file.relativePath)], [from]);
     } catch (error) {
       const failures = await journal.rollback();
       if (failures.length > 0) {
         throw new RenameError('rollback-failed', failures, { cause: error });
+      }
+      if (error instanceof RenameError) {
+        throw error;
       }
       const reason =
         (error as NodeJS.ErrnoException).code === 'ENAMETOOLONG' ? 'invalid-path' : 'write-failed';
