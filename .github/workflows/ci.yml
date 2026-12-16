@@ -24,7 +24,10 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run build
-      - run: npm run package:desktop
+      - name: Package the macOS app
+        run: npm run package:desktop
+        env:
+          CSC_FOR_PULL_REQUEST: 'true'
       - name: Verify the macOS app, its signature and a launch outside the checkout
         run: ./tools/release/verify-macos-app.sh
 
