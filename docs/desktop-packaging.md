@@ -22,7 +22,8 @@ Outputs (version comes from `package.json`):
 - `release/synora-0.1.0-arm64.zip` — ZIP archive containing `synora.app`.
 
 `release/` is ignored by Git. Do not commit application bundles, installers or generated builder
-metadata. This command never publishes artifacts and does not sign, notarize or configure updates.
+metadata. This command signs the bundle ad hoc only (no Developer ID signature, no notarization),
+never publishes artifacts and configures no update feed.
 Existing build, development, test and CLI commands are unchanged. The library's `main`, `exports`
 and CLI `bin` remain unchanged; electron-builder overrides `main` only in the packaged manifest.
 
