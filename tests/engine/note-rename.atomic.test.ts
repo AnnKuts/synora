@@ -9,6 +9,7 @@ const faults = vi.hoisted(() => ({
   partial: (_path: string, _attempt: number): boolean => false,
   afterReplace: (_path: string): void => undefined,
   afterCreate: (_path: string): void => undefined,
+  afterOpenCopy: (_path: string): void => undefined,
 }));
 
 function injected(path: string): Error {
@@ -46,6 +47,9 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       if (args[1] === 'wx') {
         faults.afterCreate(String(args[0]));
       }
+      if (args[1] === 'r+') {
+        faults.afterOpenCopy(String(args[0]));
+      }
       return handle;
     },
   };
@@ -58,6 +62,7 @@ afterEach(async () => {
   faults.partial = () => false;
   faults.afterReplace = () => undefined;
   faults.afterCreate = () => undefined;
+  faults.afterOpenCopy = () => undefined;
   for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
   }
@@ -130,6 +135,33 @@ describe('the rollback of renameNote() keeps edits made by other programs (AUD-0
     expect(textOf(await filesOf(root))).toEqual({
       'A.md': VAULT['A.md'],
       'Link1.md': 'edited by another program [[B]]\n',
+      'Link2.md': VAULT['Link2.md'],
+    });
+  });
+
+  it('a source edited while the rollback prepares its copy is left as edited and reported', async () => {
+    const { root, engine } = await built();
+    const link1 = join(root, 'Link1.md');
+    const link2 = join(root, 'Link2.md');
+    const { writeFileSync } = await import('node:fs');
+    let copies = 0;
+    faults.afterOpenCopy = (path) => {
+      if (path.includes('/.Link1.md.') && ++copies === 2) {
+        writeFileSync(link1, 'edited by another program during the rollback\n');
+      }
+    };
+    faults.partial = (path) => path === link2;
+
+    const error = await failure(engine.renameNote('A.md', 'B.md'));
+
+    expect(copies).toBe(2);
+    expect([error.reason, error.details]).toEqual([
+      'rollback-failed',
+      [`Link1.md: Cannot replace ${link1}: changed`],
+    ]);
+    expect(textOf(await filesOf(root))).toEqual({
+      'A.md': VAULT['A.md'],
+      'Link1.md': 'edited by another program during the rollback\n',
       'Link2.md': VAULT['Link2.md'],
     });
   });
