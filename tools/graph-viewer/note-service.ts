@@ -2,6 +2,7 @@ import type { BigIntStats } from 'node:fs';
 import { createHash } from 'node:crypto';
 import {
   type FileHandle,
+  link,
   lstat,
   mkdir,
   open,
@@ -15,8 +16,10 @@ import {
   ReplaceError,
   type ReplaceErrorReason,
   replaceFile,
+  temporaryPath,
+  syncDirectory,
 } from '../../src/engine/file-replace.js';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { type FileChanges, RenameError, ScanError, SynoraEngine } from '../../src/index.js';
 import { readFrontmatter } from '../../src/knowledge/frontmatter.js';
 import { isValidNoteId } from '../../src/notes/note-id.js';
@@ -339,7 +342,11 @@ export class NoteService {
     const existing = new Set(this.engine.getNotes().map((note) => note.id));
     for (let number = 1; ; number++) {
       const candidate = number === 1 ? name : `${name} ${number}`;
-      const target = await this.target('note', folder, candidate);
+      const target = await this.target(
+        'note',
+        folder,
+        bytes === undefined ? candidate : candidate + '.md',
+      );
       if (!target.ok) {
         return target;
       }
@@ -349,20 +356,46 @@ export class NoteService {
         return { ok: false, message: `${id} already exists` };
       }
       const path = join(this.root, id);
+      // Empty notes have no intermediate content. Stage copies beside their
+      // destination so link() publishes the complete bytes without overwriting.
+      let staged = bytes === undefined ? path : temporaryPath(path);
+      if (bytes !== undefined && Buffer.byteLength(basename(staged)) > 255) {
+        staged = temporaryPath(join(dirname(path), 'copy.md'));
+      }
       let file: FileHandle;
       try {
-        // Keep O_EXCL (`wx`) rather than temp+rename (which overwrites) or temp+link (unsupported on
-        // FAT/exFAT/some cloud mounts and temporarily sets nlink > 1). External processes outside this
-        // queue may briefly observe an incomplete file until close().
-        file = await open(path, 'wx');
+        file = await open(staged, 'wx');
       } catch (error) {
         if (numbered && (error as NodeJS.ErrnoException).code === 'EEXIST') continue;
         return { ok: false, message: createFailure(id, error) };
       }
-      const writeError = await this.writeExclusiveFile(id, path, file, bytes);
-      if (writeError !== null) {
-        return { ok: false, message: writeError };
+      if (bytes === undefined) {
+        try {
+          await file.close();
+        } catch (error) {
+          return { ok: false, message: createFailure(id, error) };
+        }
+      } else {
+        const failure = await this.writeExclusiveFile(id, staged, file, bytes);
+        if (failure !== null) return { ok: false, message: failure };
+        let publishError: unknown;
+        try {
+          await link(staged, path);
+        } catch (error) {
+          publishError = error;
+        }
+        try {
+          await unlink(staged);
+        } catch (error) {
+          const status = publishError ? createFailure(id, publishError) : `Created ${id}`;
+          return { ok: false, message: `${status}. Check ${basename(staged)}: ${reasonOf(error)}` };
+        }
+        if (publishError) {
+          if ((publishError as NodeJS.ErrnoException).code === 'EEXIST') continue;
+          return { ok: false, message: createFailure(id, publishError) };
+        }
       }
+      await syncDirectory(dirname(path));
       return this.finishCreation(id);
     }
   }
@@ -371,7 +404,7 @@ export class NoteService {
     id: string,
     path: string,
     file: FileHandle,
-    bytes?: Buffer,
+    bytes: Buffer,
   ): Promise<string | null> {
     let owned: BigIntStats | null = null;
     let statError: unknown = null;
@@ -379,10 +412,8 @@ export class NoteService {
     let closeError: unknown = null;
 
     try {
-      if (bytes) {
-        await file.writeFile(bytes);
-        await file.sync();
-      }
+      await file.writeFile(bytes);
+      await file.sync();
     } catch (error) {
       writeError = error;
     }
@@ -401,10 +432,7 @@ export class NoteService {
       closeError = error;
     }
 
-    if (writeError === null && closeError === null) {
-      return null;
-    }
-
+    const failure = writeError ?? closeError ?? statError;
     const notes: string[] = [];
     if (writeError !== null && closeError !== null) {
       notes.push(`close failed: ${reasonOf(closeError)}`);
@@ -425,19 +453,25 @@ export class NoteService {
           owned.mtimeNs === current.mtimeNs &&
           owned.ctimeNs === current.ctimeNs
         ) {
+          if (failure === null) {
+            return current.size === BigInt(bytes.length)
+              ? null
+              : `Cannot publish ${id}: incomplete write`;
+          }
           await unlink(path);
         } else {
+          if (failure === null) return `Cannot publish ${id}: staged file changed`;
           notes.push(`Check ${id}: file changed before cleanup and was left in place`);
         }
       } catch (cleanup) {
+        if (failure === null) return createFailure(id, cleanup);
         if ((cleanup as NodeJS.ErrnoException).code !== 'ENOENT') {
           notes.push(`Check ${id}: ${reasonOf(cleanup)}`);
         }
       }
     }
 
-    const failure = createFailure(id, writeError ?? closeError);
-    return notes.length === 0 ? failure : `${failure}. ${notes.join('; ')}`;
+    return [createFailure(id, failure), ...notes].join('. ');
   }
 
   private async finishCreation(id: string): Promise<NoteCreateResult> {

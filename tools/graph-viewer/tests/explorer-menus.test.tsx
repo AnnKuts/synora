@@ -238,6 +238,27 @@ describe('duplicating a note', () => {
     );
     expect(await readFile(join(root, 'A copy.md'), 'utf8')).toBe('external');
   });
+  it('can duplicate a long valid name without adding the staging suffix to its length', async () => {
+    const stem = 'n'.repeat(239);
+    const { service } = await vault({ [stem + '.md']: 'long' });
+    expect(await service.duplicateNote(stem + '.md')).toMatchObject({
+      ok: true,
+      note: { id: stem + ' copy.md', content: 'long' },
+    });
+  });
+  it('fills the first free suffix even when a later copy already exists', async () => {
+    const { root, service } = await vault({
+      'A.md': 'original',
+      'A copy.md': 'keep',
+      'A copy 3.md': 'later',
+    });
+    expect(await service.duplicateNote('A.md')).toMatchObject({
+      ok: true,
+      note: { id: 'A copy 2.md', content: 'original' },
+    });
+    expect(await readFile(join(root, 'A copy 3.md'), 'utf8')).toBe('later');
+    expect(await readFile(join(root, 'A copy.md'), 'utf8')).toBe('keep');
+  });
   it('keeps a mixed-ending duplicate read-only and leaves a dirty editor intact', async () => {
     const { service } = await vault({ 'Mixed.md': 'a\r\nb\n', 'Clean.md': 'body' });
     const copy = await service.duplicateNote('Mixed.md');
@@ -261,6 +282,17 @@ describe('duplicating a note', () => {
       'Algorithms copy.md',
     ]);
     for (const r of copies) expect(r.ok && r.note.content).toBe('# Markdown');
+  });
+  it('rejects a paste through a directory symlink without touching either vault', async () => {
+    const { root, service } = await vault({ 'A.md': 'original' });
+    const outside = await vault({ 'A.md': 'private' });
+    await symlink(outside.root, join(root, 'shortcut'), 'dir');
+    const initial = service.snapshot();
+    expect((await service.duplicateNote('A.md', 'shortcut')).ok).toBe(false);
+    expect(await readdir(outside.root)).toEqual(['A.md']);
+    expect(await readFile(join(outside.root, 'A.md'), 'utf8')).toBe('private');
+    expect(await readFile(join(root, 'A.md'), 'utf8')).toBe('original');
+    expect(service.snapshot()).toEqual(initial);
   });
   it('rejects traversal and a source replaced by a symbolic link', async () => {
     const { root, service } = await vault({ 'A.md': 'old', 'B.md': 'private' });
@@ -353,6 +385,28 @@ describe('duplicate IPC and file clipboard shortcuts', () => {
       id: 'A.md',
     });
 
+    for (const key of ['c', 'v', 'd']) {
+      for (const guard of [
+        { metaOrCtrl: false },
+        { shift: true },
+        { alt: true },
+        { defaultPrevented: true },
+        { isComposing: true },
+        { blocked: true },
+        { canDuplicate: false },
+      ]) {
+        expect(resolveExplorerShortcut({ ...base, key, ...guard })).toBeNull();
+      }
+    }
+    for (const key of ['c', 'd']) {
+      expect(resolveExplorerShortcut({ ...base, key, activeNoteId: null })).toBeNull();
+      expect(resolveExplorerShortcut({ ...base, key, selectedFolder: 'Sub' })).toBeNull();
+    }
+    expect(resolveExplorerShortcut({ ...base, key: 'D' })).toEqual({
+      kind: 'duplicate',
+      id: 'A.md',
+    });
+    expect(resolveExplorerShortcut({ ...base, key: 's' })).toBeNull();
     // Never intercept text copy/paste inside editors or inputs, or when text is selected.
     expect(resolveExplorerShortcut({ ...base, key: 'c', inTextField: true })).toBeNull();
     expect(resolveExplorerShortcut({ ...base, key: 'v', inTextField: true })).toBeNull();

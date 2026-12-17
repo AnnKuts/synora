@@ -1,10 +1,12 @@
+import { comparable } from './comparable-snapshot.js';
+import { writeFileSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SynoraEngine } from '../../../src/index.js';
 import { scanMarkdownFiles } from '../../../src/scanner/markdown-scanner.js';
-import { NoteService } from '../note-service.js';
+import { openVault, NoteService } from '../note-service.js';
 import { stampNotes } from '../vault-watch.js';
 
 type Step = 'write' | 'sync' | 'rename' | 'copy' | 'cleanup' | 'race';
@@ -13,6 +15,10 @@ const faults = vi.hoisted(() => ({
   root: '',
   failing: new Set<string>(),
   events: [] as string[],
+  opened: '',
+  trace: [] as string[],
+  beforeWrite: null as null | (() => Promise<void>),
+  beforeUnlink: null as null | (() => Promise<void>),
   replaceOnClose: false,
   rewriteOnClose: false,
 }));
@@ -34,6 +40,22 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
   return {
     ...actual,
+    readFile: async (...args: Parameters<typeof actual.readFile>) => {
+      if (inVault(args[0]) && faults.failing.delete('read')) throw injected('read');
+      return actual.readFile(...args);
+    },
+    lstat: async (...args: Parameters<typeof actual.lstat>) => {
+      if (String(args[0]) === faults.opened && faults.failing.delete('lstat'))
+        throw injected('lstat');
+      return actual.lstat(...args);
+    },
+    link: async (...args: Parameters<typeof actual.link>) => {
+      if (inVault(args[1])) {
+        faults.trace.push('publish');
+        if (faults.failing.delete('link')) throw injected('link');
+      }
+      return actual.link(...args);
+    },
     writeFile: async (...args: Parameters<typeof actual.writeFile>) => {
       if (faults.failing.has('write') && inVault(args[0])) {
         return partial(args[0], args[1]);
@@ -41,13 +63,41 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       return actual.writeFile(...args);
     },
     open: async (...args: Parameters<typeof actual.open>) => {
+      if (inVault(args[0]) && args[1] === 'wx' && faults.failing.delete('open'))
+        throw injected('open');
       const handle = await actual.open(...args);
+      if (String(args[0]) === faults.root && args[1] === 'r') {
+        const sync = handle.sync.bind(handle);
+        handle.sync = async () => {
+          faults.trace.push('directory-sync');
+          if (faults.failing.delete('directory-sync'))
+            throw Object.assign(new Error('unsupported'), { code: 'EINVAL' });
+          await sync();
+        };
+      }
       if (!inVault(args[0]) || args[1] === 'r') {
         return handle;
       }
       const path = String(args[0]);
+      faults.opened = path;
       return new Proxy(handle, {
         get(target, property) {
+          if (property === 'stat' && faults.failing.has('stat'))
+            return async () => {
+              throw injected('stat');
+            };
+          if (property === 'writeFile' && faults.failing.delete('short-write')) {
+            return (bytes: Buffer) => target.writeFile(bytes.subarray(0, 3));
+          }
+          if (property === 'writeFile' && faults.beforeWrite)
+            return async (data: Buffer) => {
+              const inspect = faults.beforeWrite!;
+              faults.beforeWrite = null;
+              await target.writeFile(data.subarray(0, 3));
+              await inspect();
+              await target.writeFile(data.subarray(3));
+            };
+          if (property === 'sync') faults.trace.push('file-sync');
           if (property === 'writeFile' && faults.failing.has('write')) {
             return (data: unknown) => partial(path, data);
           }
@@ -58,6 +108,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
           }
           if (property === 'close') {
             return async () => {
+              faults.trace.push('close');
               faults.events.push('close');
               await target.close();
               if (faults.rewriteOnClose) {
@@ -96,7 +147,9 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     },
     unlink: async (...args: Parameters<typeof actual.unlink>) => {
       if (inVault(args[0])) {
+        faults.trace.push('unlink');
         faults.events.push('unlink');
+        await faults.beforeUnlink?.();
       }
       if (faults.failing.has('cleanup') && inVault(args[0])) {
         throw injected('cleanup');
@@ -135,6 +188,10 @@ afterEach(async () => {
   faults.root = '';
   faults.failing.clear();
   faults.events.length = 0;
+  faults.trace.length = 0;
+  faults.opened = '';
+  faults.beforeWrite = null;
+  faults.beforeUnlink = null;
   faults.rewriteOnClose = false;
   faults.replaceOnClose = false;
   for (const root of roots.splice(0)) {
@@ -155,7 +212,7 @@ async function vault() {
   if (!read.ok) {
     throw new Error(read.message);
   }
-  return { root, service, baseline: read.note.baseline };
+  return { root, service, engine, baseline: read.note.baseline };
 }
 
 describe('a failed save leaves the note on disk as it was (AUD-01)', () => {
@@ -321,11 +378,16 @@ describe('duplicating a note under file system faults', () => {
       expect(faults.events).toEqual(['close', 'unlink']);
       expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
 
+      const leftover = faults.opened;
+      expect(leftover).toMatch(/\.synora-tmp$/);
+      const partial = await readFile(leftover);
+      expect(await readdir(root)).not.toContain('A copy.md');
       faults.failing.clear();
       expect(await service.duplicateNote('A.md')).toMatchObject({
         ok: true,
-        note: { id: 'A copy 2.md', content: ORIGINAL },
+        note: { id: 'A copy.md', content: ORIGINAL },
       });
+      expect(await readFile(leftover)).toEqual(partial);
     },
   );
 
@@ -341,13 +403,30 @@ describe('duplicating a note under file system faults', () => {
         message: expect.stringContaining(`injected failure at ${step}`),
       });
       expect(faults.events).toEqual(['close']);
-      expect(await readFile(join(root, 'A copy.md'), 'utf8')).toBe(
-        'edited in place by another process',
-      );
+      expect(await readdir(root)).not.toContain('A copy.md');
+      expect(await readFile(faults.opened, 'utf8')).toBe('edited in place by another process');
       expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
     },
   );
 
+  it('refuses a short write even if the writer incorrectly reports success', async () => {
+    const { root, service } = await vault();
+    const before = service.snapshot();
+    faults.root = root;
+    faults.failing.add('short-write');
+    expect(await service.duplicateNote('A.md')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('incomplete write'),
+    });
+    expect(await readdir(root)).not.toContain('A copy.md');
+    expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
+    expect(service.snapshot()).toEqual(before);
+    expect(await service.syncExternal()).toBeNull();
+    expect(await service.duplicateNote('A.md')).toMatchObject({
+      ok: true,
+      note: { id: 'A copy.md', content: ORIGINAL },
+    });
+  });
   it('does not remove a replacement written by another process before cleanup', async () => {
     const { root, service } = await vault();
     faults.root = root;
@@ -360,8 +439,186 @@ describe('duplicating a note under file system faults', () => {
       ok: false,
       message: expect.stringContaining('injected failure at write'),
     });
+    expect(result).toMatchObject({
+      message: expect.stringContaining('file changed before cleanup'),
+    });
     expect(faults.events).toEqual(['close']);
-    expect(await readFile(join(root, 'A copy.md'), 'utf8')).toBe('replaced by another process');
+    expect(await readdir(root)).not.toContain('A copy.md');
+    expect(await readFile(faults.opened, 'utf8')).toBe('replaced by another process');
     expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
   });
+});
+
+describe('publication of a duplicate', () => {
+  it('an independent reader sees no incomplete Markdown file during the write', async () => {
+    const { root, service } = await vault();
+    faults.root = root;
+    let visible: string[] = [];
+    faults.beforeWrite = async () => {
+      visible = (await readdir(root)).filter((path) => path.endsWith('.md')).sort();
+    };
+    expect((await service.duplicateNote('A.md')).ok).toBe(true);
+    expect(visible).toEqual(['A.md', 'B.md']);
+    expect(await readFile(join(root, 'A copy.md'), 'utf8')).toBe(ORIGINAL);
+  });
+  it('preserves a competing file installed between the cleanup check and unlink', async () => {
+    const { root, service } = await vault();
+    faults.root = root;
+    faults.failing.add('write');
+    const destination = join(root, 'A copy.md');
+    faults.beforeUnlink = async () => {
+      await rm(destination, { force: true });
+      writeFileSync(destination, 'competitor', { flag: 'wx' });
+    };
+    expect((await service.duplicateNote('A.md')).ok).toBe(false);
+    expect(await readFile(destination, 'utf8')).toBe('competitor');
+    expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
+    expect(service.snapshot().notes.map((n) => n.id)).toEqual(['A.md', 'B.md']);
+  });
+  it('flushes data before publication and attempts directory sync after cleanup', async () => {
+    const { root, service } = await vault();
+    faults.root = root;
+    faults.failing.add('directory-sync');
+    expect((await service.duplicateNote('A.md')).ok).toBe(true);
+    expect(faults.trace).toEqual(['file-sync', 'close', 'publish', 'unlink', 'directory-sync']);
+    expect(await readFile(join(root, 'A copy.md'), 'utf8')).toBe(ORIGINAL);
+    expect(await service.syncExternal()).toBeNull();
+  });
+});
+
+it.each(['open', 'read', 'stat', 'lstat', 'link'])(
+  'rejects %s errors before publication and retries safely',
+  async (step) => {
+    const { root, service } = await vault();
+    const initial = service.snapshot();
+    faults.root = root;
+    faults.failing.add(step);
+    expect(await service.duplicateNote('A.md')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('injected failure at ' + step),
+    });
+    expect(service.snapshot()).toEqual(initial);
+    expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
+    expect(await readFile(join(root, 'B.md'), 'utf8')).toBe('b');
+    const entries = await readdir(root);
+    expect(entries.filter((path) => !path.endsWith('.synora-tmp')).sort()).toEqual([
+      'A.md',
+      'B.md',
+    ]);
+    expect(entries).toHaveLength(['stat', 'lstat'].includes(step) ? 3 : 2);
+    faults.failing.clear();
+    expect(await service.duplicateNote('A.md')).toMatchObject({
+      ok: true,
+      note: { id: 'A copy.md', content: ORIGINAL },
+    });
+    expect(await service.syncExternal()).toBeNull();
+  },
+);
+
+it('reports a published copy if graph update fails and lets the next sync recover it', async () => {
+  const { root, service, engine } = await vault();
+  const initial = service.snapshot();
+  vi.spyOn(engine, 'update').mockRejectedValueOnce(injected('update'));
+  expect(await service.duplicateNote('A.md')).toMatchObject({
+    ok: false,
+    message: expect.stringContaining('Created A copy.md, but the graph was not updated'),
+  });
+  expect(service.snapshot()).toEqual(initial);
+  expect(await readFile(join(root, 'A copy.md'), 'utf8')).toBe(ORIGINAL);
+  expect((await service.syncExternal())?.changes.added).toEqual(['A copy.md']);
+  expect(await service.duplicateNote('A.md')).toMatchObject({
+    ok: true,
+    note: { id: 'A copy 2.md' },
+  });
+  expect(await service.syncExternal()).toBeNull();
+});
+
+it('publishes exactly once per writer when a second service wins during a partial write', async () => {
+  const { root, service } = await vault();
+  const other = await openVault(root);
+  faults.root = root;
+  let release!: () => void;
+  const resume = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let entered!: () => void;
+  const paused = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  faults.beforeWrite = async () => {
+    entered();
+    await resume;
+  };
+  const slow = service.duplicateNote('A.md');
+  await paused;
+  const fast = other.duplicateNote('A.md').finally(release);
+  const results = await Promise.allSettled([slow, fast]);
+  expect(results).toMatchObject(
+    ['A copy 2.md', 'A copy.md'].map((id) => ({
+      status: 'fulfilled',
+      value: { ok: true, note: { id, content: ORIGINAL } },
+    })),
+  );
+  expect((await readdir(root)).sort()).toEqual(['A copy 2.md', 'A copy.md', 'A.md', 'B.md']);
+  for (const id of ['A copy 2.md', 'A copy.md', 'A.md'])
+    expect(await readFile(join(root, id), 'utf8')).toBe(ORIGINAL);
+  expect((await service.syncExternal())?.changes.added).toEqual(['A copy.md']);
+  expect((await other.syncExternal())?.changes.added).toEqual(['A copy 2.md']);
+  const rebuilt = await openVault(root);
+  for (const view of [service, other]) {
+    expect(comparable(view.snapshot()).notes).toEqual(comparable(rebuilt.snapshot()).notes);
+    expect(await view.syncExternal()).toBeNull();
+  }
+});
+
+it('refuses to publish a different file substituted after a successful close', async () => {
+  const { root, service } = await vault();
+  faults.root = root;
+  faults.replaceOnClose = true;
+  expect(await service.duplicateNote('A.md')).toMatchObject({
+    ok: false,
+    message: expect.stringContaining('staged file changed'),
+  });
+  expect(await readFile(faults.opened, 'utf8')).toBe('replaced by another process');
+  expect(await readdir(root)).not.toContain('A copy.md');
+  expect(await service.syncExternal()).toBeNull();
+});
+
+it.each([false, true])(
+  'reports cleanup errors with the actual publication outcome (link failure %s)',
+  async (linkFailure) => {
+    const { root, service } = await vault();
+    faults.root = root;
+    if (linkFailure) faults.failing.add('link');
+    faults.failing.add('cleanup');
+    const result = await service.duplicateNote('A.md');
+    if (result.ok) throw Error('cleanup failure hidden');
+    expect(result.message).toContain(
+      linkFailure ? 'injected failure at link' : 'Created A copy.md',
+    );
+    expect(result.message).toContain('injected failure at cleanup');
+    expect(await readFile(faults.opened, 'utf8')).toBe(ORIGINAL);
+    expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
+    expect((await readdir(root)).includes('A copy.md')).toBe(!linkFailure);
+    expect((await service.syncExternal())?.changes.added ?? []).toEqual(
+      linkFailure ? [] : ['A copy.md'],
+    );
+    faults.failing.clear();
+    expect(await service.duplicateNote('A.md')).toMatchObject({
+      ok: true,
+      note: { id: linkFailure ? 'A copy.md' : 'A copy 2.md' },
+    });
+  },
+);
+
+it('reports a failed close for an empty note without removing its public name', async () => {
+  const { root, service } = await vault();
+  faults.root = root;
+  faults.failing.add('close');
+  expect(await service.createNote('', 'Empty')).toMatchObject({
+    ok: false,
+    message: expect.stringContaining('injected failure at close'),
+  });
+  expect(await readFile(join(root, 'Empty.md'), 'utf8')).toBe('');
+  expect((await service.syncExternal())?.changes.added).toEqual(['Empty.md']);
 });
