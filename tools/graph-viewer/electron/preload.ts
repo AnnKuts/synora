@@ -5,6 +5,7 @@ import {
   CLOSE_VAULT_CHANNEL,
   CONFIRM_UNSAVED_CHANNEL,
   CREATE_FOLDER_CHANNEL,
+  DUPLICATE_NOTE_CHANNEL,
   CREATE_NOTE_CHANNEL,
   CREATE_VAULT_CHANNEL,
   START_NOTE_CHANNEL,
@@ -52,6 +53,7 @@ const api: SynoraDesktopApi = {
     };
   },
   listFolders: () => ipcRenderer.invoke(LIST_FOLDERS_CHANNEL),
+  duplicateNote: (id) => ipcRenderer.invoke(DUPLICATE_NOTE_CHANNEL, id),
   createNote: (folder, name) => ipcRenderer.invoke(CREATE_NOTE_CHANNEL, folder, name),
   createFolder: (parent, name) => ipcRenderer.invoke(CREATE_FOLDER_CHANNEL, parent, name),
   renameNote: (id, name) => ipcRenderer.invoke(RENAME_NOTE_CHANNEL, id, name),

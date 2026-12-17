@@ -1,3 +1,4 @@
+import { comparable } from './comparable-snapshot.js';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SynoraEngine } from '../../../src/index.js';
 import { fileRequestHandlers, RENDERER_ENTRY } from '../electron/protocol.js';
-import { NoteService } from '../note-service.js';
+import { openVault, NoteService } from '../note-service.js';
 import { FileExplorer } from '../src/components/FileExplorer.js';
 import { INITIAL_SESSION, noteSession } from '../src/note-session.js';
 import type { NoteContent } from '../src/note-source.js';
@@ -167,5 +168,95 @@ describe('explorer state after a rename', () => {
     expect(html).toContain('value="Old"');
     expect(html).not.toContain('title="CS/Old.md"');
     expect(html).toContain('title="Other.md"');
+  });
+});
+
+describe('duplicating a note', () => {
+  it('preserves bytes and re-resolves title, aliases and self-links exactly like a rebuild', async () => {
+    const original = 'Курс/Алгоритми.md';
+    const copy = 'Курс/Алгоритми copy.md';
+    const text =
+      '\ufeff---\r\ntitle: Sorting\r\naliases: [Sort]\r\n---\r\n**bold**  \r\n[[Алгоритми]] ![img](pic.png)\r\n';
+    const { root } = await vault({
+      [original]: text,
+      'Index.md': '[[Sorting]] [[Sort]] [[Алгоритми copy]]',
+    });
+    const service = await openVault(root);
+    const result = await service.duplicateNote(original);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.note.id).toBe(copy);
+    for (const path of [original, copy])
+      expect(await readFile(join(root, path))).toEqual(Buffer.from(text));
+    expect(
+      result.snapshot.notes.find((n) => n.id === 'Index.md')?.links.map((l) => l.status),
+    ).toEqual(['ambiguous', 'ambiguous', 'resolved']);
+    expect(result.snapshot.edges).toEqual(
+      expect.arrayContaining([
+        { source: original, target: original },
+        { source: copy, target: original },
+        { source: 'Index.md', target: copy },
+      ]),
+    );
+    expect(await service.syncExternal()).toBeNull();
+    expect(comparable(result.snapshot)).toEqual(comparable((await openVault(root)).snapshot()));
+    const session = noteSession(INITIAL_SESSION, { type: 'created', note: result.note });
+    expect(session.panel.kind).toBe('editing');
+    const html = renderToStaticMarkup(
+      <FileExplorer
+        notes={result.snapshot.notes}
+        activeId={session.selectedId}
+        onOpen={() => undefined}
+        dirty={false}
+      />,
+    );
+    expect(html).toContain(`aria-selected="true" title="${copy}"`);
+  });
+  it('serializes save and copies, and skips even unindexed collisions', async () => {
+    const { root, service } = await vault({ 'A.md': 'old' });
+    const initial = await service.read('A.md');
+    if (!initial.ok) throw new Error(initial.message);
+    await writeFile(join(root, 'A copy.md'), 'external');
+    await mkdir(join(root, 'A copy 2.md'));
+    const [saved, ...copies] = await Promise.all([
+      service.save('A.md', 'new', initial.note.baseline),
+      ...Array.from({ length: 3 }, () => service.duplicateNote('A.md')),
+    ]);
+    expect(saved?.ok).toBe(true);
+    expect(copies.map((r) => r.ok && [r.note.id, r.note.content])).toEqual(
+      [3, 4, 5].map((i) => [`A copy ${i}.md`, 'new']),
+    );
+    expect(await readFile(join(root, 'A copy.md'), 'utf8')).toBe('external');
+  });
+  it('keeps a mixed-ending duplicate read-only and leaves a dirty editor intact', async () => {
+    const { service } = await vault({ 'Mixed.md': 'a\r\nb\n', 'Clean.md': 'body' });
+    const copy = await service.duplicateNote('Mixed.md');
+    const clean = await service.read('Clean.md');
+    if (!copy.ok || !clean.ok) throw new Error('Missing note');
+    expect(copy.note.readOnly).toBe('mixed-line-endings');
+    const created = { type: 'created' as const, note: copy.note };
+    expect(noteSession(INITIAL_SESSION, created).panel.kind).toBe('viewing');
+    const editing = noteSession(INITIAL_SESSION, { type: 'created', note: clean.note });
+    const dirty = noteSession(editing, { type: 'change', text: 'draft' });
+    expect(noteSession(dirty, created).panel).toEqual(dirty.panel);
+  });
+  it('uses exclusive creation even across independent services', async () => {
+    const { root, service } = await vault({ 'Algorithms.md': '# Markdown' });
+    const second = await openVault(root);
+    const copies = await Promise.all(
+      [service, second].map((s) => s.duplicateNote('Algorithms.md')),
+    );
+    expect(copies.map((r) => r.ok && r.note.id).sort()).toEqual([
+      'Algorithms copy 2.md',
+      'Algorithms copy.md',
+    ]);
+    for (const r of copies) expect(r.ok && r.note.content).toBe('# Markdown');
+  });
+  it('rejects traversal and a source replaced by a symbolic link', async () => {
+    const { root, service } = await vault({ 'A.md': 'old', 'B.md': 'private' });
+    await rm(join(root, 'A.md'));
+    await symlink(join(root, 'B.md'), join(root, 'A.md'));
+    for (const id of ['A.md', '../B.md', 'missing.md'])
+      expect((await service.duplicateNote(id)).ok).toBe(false);
+    expect((await readdir(root)).sort()).toEqual(['A.md', 'B.md']);
   });
 });

@@ -3,9 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import logo from '../../../../assets/brand/logo.svg';
 import type { VaultAction, VaultOpenResult } from '../desktop-api.js';
 import type { GraphSnapshot } from '../snapshot.js';
-import { Icon } from './Icon.js';
-
 import type { NoteContent } from '../note-source.js';
+import { Icon } from './Icon.js';
 
 interface WelcomeProps {
   onNewNote?: () => Promise<VaultOpenResult>;

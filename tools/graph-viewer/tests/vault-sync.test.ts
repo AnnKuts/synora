@@ -1,3 +1,4 @@
+import { comparable } from './comparable-snapshot.js';
 import { chmod, lstat, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import fc from 'fast-check';
 import { tmpdir } from 'node:os';
@@ -44,19 +45,6 @@ async function rebuilt(root: string): Promise<GraphSnapshot> {
   const engine = new SynoraEngine();
   await engine.build(root);
   return { ...createSnapshot(engine, 'vault'), vaultId: root };
-}
-
-function comparable(snapshot: GraphSnapshot): GraphSnapshot {
-  const key = (edge: { source: string; target: string }) => `${edge.source}\u0000${edge.target}`;
-  return {
-    ...snapshot,
-    edges: [...snapshot.edges].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)),
-    notes: snapshot.notes.map((note) => ({
-      ...note,
-      incoming: [...note.incoming].sort(),
-      outgoing: [...note.outgoing].sort(),
-    })),
-  };
 }
 
 async function matchesBuild(service: NoteService, root: string): Promise<void> {
@@ -137,6 +125,7 @@ describe('own operations do not hide outside changes (AUD-02)', () => {
   const operations: Array<[string, (service: NoteService) => Promise<{ ok: boolean }>]> = [
     ['save', async (service) => service.save('A.md', 'a saved', await opened(service, 'A.md'))],
     ['createNote', (service) => service.createNote('', 'New')],
+    ['duplicateNote', (service) => service.duplicateNote('A.md')],
     ['createFolder', (service) => service.createFolder('', 'Folder')],
     ['renameNote', (service) => service.renameNote('A.md', 'Renamed')],
   ];
@@ -297,16 +286,33 @@ describe('own operations and outside changes in a fixed interleaving', () => {
 });
 
 const NAMES = ['A', 'B', 'C', 'Ж', 'x y'];
-const target = fc.constantFrom(...NAMES, 'Missing');
-const body = fc
+const target = fc.constantFrom(...NAMES, 'A copy', 'Missing');
+const links = fc
   .array(target, { maxLength: 3 })
   .map((targets) => targets.map((name) => `[[${name}]]`).join(' '));
+const frontmatter = fc.oneof(
+  fc.constant(''),
+  fc
+    .record({
+      title: fc.option(fc.constantFrom(...NAMES, 'Shared'), { nil: undefined }),
+      alias: fc.option(fc.constantFrom(...NAMES, 'Alias'), { nil: undefined }),
+    })
+    .map(({ title, alias }) => {
+      const lines = [
+        ...(title === undefined ? [] : [`title: "${title}"`]),
+        ...(alias === undefined ? [] : [`aliases: ["${alias}"]`]),
+      ];
+      return lines.length === 0 ? '' : `---\n${lines.join('\n')}\n---\n`;
+    }),
+);
+const body = fc.tuple(frontmatter, links).map(([head, text]) => `${head}${text}`);
 
 type Step =
   | { kind: 'outside-write'; name: string; body: string }
   | { kind: 'outside-delete'; name: string }
   | { kind: 'save'; name: string; body: string }
   | { kind: 'create'; name: string }
+  | { kind: 'duplicate'; name: string }
   | { kind: 'rename'; name: string; to: string }
   | { kind: 'delete'; name: string }
   | { kind: 'sync' };
@@ -317,6 +323,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
   fc.record({ kind: fc.constant('outside-delete' as const), name }),
   fc.record({ kind: fc.constant('save' as const), name, body }),
   fc.record({ kind: fc.constant('create' as const), name }),
+  fc.record({ kind: fc.constant('duplicate' as const), name }),
   fc.record({ kind: fc.constant('rename' as const), name, to: name }),
   fc.record({ kind: fc.constant('delete' as const), name }),
   fc.constant({ kind: 'sync' as const }),
@@ -346,6 +353,9 @@ async function perform(root: string, service: NoteService, action: Step): Promis
     }
     case 'create':
       await service.createNote('', action.name);
+      return;
+    case 'duplicate':
+      await service.duplicateNote(`${action.name}.md`);
       return;
     case 'rename':
       await service.renameNote(`${action.name}.md`, action.to);

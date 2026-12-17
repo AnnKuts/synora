@@ -12,6 +12,8 @@ type Step = 'write' | 'sync' | 'rename' | 'copy' | 'cleanup' | 'race';
 const faults = vi.hoisted(() => ({
   root: '',
   failing: new Set<string>(),
+  events: [] as string[],
+  replaceOnClose: false,
 }));
 
 function injected(step: string): NodeJS.ErrnoException {
@@ -53,6 +55,20 @@ vi.mock('node:fs/promises', async (importOriginal) => {
               throw injected('sync');
             };
           }
+          if (property === 'close') {
+            return async () => {
+              faults.events.push('close');
+              await target.close();
+              if (faults.replaceOnClose) {
+                faults.replaceOnClose = false;
+                await actual.unlink(path);
+                await actual.writeFile(path, 'replaced by another process');
+              }
+              if (faults.failing.has('close')) {
+                throw injected('close');
+              }
+            };
+          }
           const value = Reflect.get(target, property, target);
           return typeof value === 'function' ? value.bind(target) : value;
         },
@@ -74,6 +90,9 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       return actual.rename(...args);
     },
     unlink: async (...args: Parameters<typeof actual.unlink>) => {
+      if (inVault(args[0])) {
+        faults.events.push('unlink');
+      }
       if (faults.failing.has('cleanup') && inVault(args[0])) {
         throw injected('cleanup');
       }
@@ -110,6 +129,8 @@ const roots: string[] = [];
 afterEach(async () => {
   faults.root = '';
   faults.failing.clear();
+  faults.events.length = 0;
+  faults.replaceOnClose = false;
   for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
   }
@@ -233,5 +254,89 @@ describe('renaming through the desktop service when a link source is hard-linked
       message: 'B.md has other hard links; nothing was renamed',
     });
     expect((await readdir(root)).sort()).toEqual(['A.md', 'B-copy.txt', 'B.md']);
+  });
+});
+
+describe('duplicating a note under file system faults', () => {
+  it.each(['write', 'sync', 'close'])(
+    'closes before unlinking a partial duplicate after a failed %s and keeps the queue usable',
+    async (step) => {
+      const { root, service } = await vault();
+      faults.root = root;
+      faults.failing.add(step);
+      expect(await service.duplicateNote('A.md')).toMatchObject({
+        ok: false,
+        message: expect.stringContaining(`injected failure at ${step}`),
+      });
+      expect(faults.events).toEqual(['close', 'unlink']);
+      expect((await readdir(root)).sort()).toEqual(['A.md', 'B.md']);
+      expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
+      faults.failing.clear();
+      expect(await service.duplicateNote('A.md')).toMatchObject({
+        ok: true,
+        note: { id: 'A copy.md', content: ORIGINAL },
+      });
+    },
+  );
+
+  it('surfaces both write and close failures without hiding either error', async () => {
+    const { root, service } = await vault();
+    faults.root = root;
+    faults.failing.add('write');
+    faults.failing.add('close');
+
+    const result = await service.duplicateNote('A.md');
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.message).toContain('injected failure at write');
+      expect(result.message).toContain('injected failure at close');
+    }
+    expect(faults.events).toEqual(['close', 'unlink']);
+    expect((await readdir(root)).sort()).toEqual(['A.md', 'B.md']);
+    expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
+  });
+
+  it.each(['write', 'sync', 'close'])(
+    'reports cleanup failure after a failed %s while preserving NoteCreateResult and queue',
+    async (step) => {
+      const { root, service } = await vault();
+      faults.root = root;
+      faults.failing.add(step);
+      faults.failing.add('cleanup');
+
+      const result = await service.duplicateNote('A.md');
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.message).toContain(`injected failure at ${step}`);
+        expect(result.message).toContain('injected failure at cleanup');
+      }
+      expect(faults.events).toEqual(['close', 'unlink']);
+      expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
+
+      faults.failing.clear();
+      expect(await service.duplicateNote('A.md')).toMatchObject({
+        ok: true,
+        note: { id: 'A copy 2.md', content: ORIGINAL },
+      });
+    },
+  );
+
+  it('does not remove a replacement written by another process before cleanup', async () => {
+    const { root, service } = await vault();
+    faults.root = root;
+    faults.failing.add('write');
+    faults.replaceOnClose = true;
+
+    const result = await service.duplicateNote('A.md');
+
+    expect(result).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('injected failure at write'),
+    });
+    expect(faults.events).toEqual(['close']);
+    expect(await readFile(join(root, 'A copy.md'), 'utf8')).toBe('replaced by another process');
+    expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
   });
 });

@@ -1,5 +1,15 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import {
+  type FileHandle,
+  lstat,
+  mkdir,
+  open,
+  unlink,
+  readdir,
+  readFile,
+  realpath,
+  writeFile,
+} from 'node:fs/promises';
 import {
   ReplaceError,
   type ReplaceErrorReason,
@@ -38,6 +48,7 @@ import { changesBetween, type Stamps, stampNotes, stampPaths } from './vault-wat
 const BYTE_ORDER_MARK = '﻿';
 
 interface NoteFile {
+  bytes: Buffer;
   note: NoteContent;
   byteOrderMark: string;
   crlf: boolean;
@@ -306,10 +317,20 @@ export class NoteService {
     return this.exclusive(() => this.createNoteNow('', 'Untitled', true));
   }
 
+  duplicateNote(id: string): Promise<NoteCreateResult> {
+    return this.exclusive(async () => {
+      const original = await this.load(id);
+      if (typeof original === 'string') return { ok: false, message: original };
+      const stem = id.slice(id.lastIndexOf('/') + 1, -3);
+      return this.createNoteNow(folderOf(id), `${stem} copy`, true, original.bytes);
+    });
+  }
+
   private async createNoteNow(
     folder: string,
     name: string,
     numbered = false,
+    bytes?: Buffer,
   ): Promise<NoteCreateResult> {
     const existing = new Set(this.engine.getNotes().map((note) => note.id));
     for (let number = 1; ; number++) {
@@ -323,14 +344,86 @@ export class NoteService {
         if (numbered) continue;
         return { ok: false, message: `${id} already exists` };
       }
+      const path = join(this.root, id);
+      let file: FileHandle;
       try {
-        await writeFile(join(this.root, id), '', { flag: 'wx' });
+        // Keep O_EXCL (`wx`) rather than temp+rename (which overwrites) or temp+link (unsupported on
+        // FAT/exFAT/some cloud mounts and temporarily sets nlink > 1). External processes outside this
+        // queue may briefly observe an incomplete file until close().
+        file = await open(path, 'wx');
       } catch (error) {
         if (numbered && (error as NodeJS.ErrnoException).code === 'EEXIST') continue;
         return { ok: false, message: createFailure(id, error) };
       }
+      const writeError = await this.writeExclusiveFile(id, path, file, bytes);
+      if (writeError !== null) {
+        return { ok: false, message: writeError };
+      }
       return this.finishCreation(id);
     }
+  }
+
+  private async writeExclusiveFile(
+    id: string,
+    path: string,
+    file: FileHandle,
+    bytes?: Buffer,
+  ): Promise<string | null> {
+    let owned: { ino: number; dev: number } | null = null;
+    let statError: unknown = null;
+    let writeError: unknown = null;
+    let closeError: unknown = null;
+
+    try {
+      const stats = await file.stat();
+      owned = { ino: stats.ino, dev: stats.dev };
+    } catch (error) {
+      statError = error;
+    }
+
+    try {
+      if (bytes) {
+        await file.writeFile(bytes);
+        await file.sync();
+      }
+    } catch (error) {
+      writeError = error;
+    }
+
+    try {
+      await file.close();
+    } catch (error) {
+      closeError = error;
+    }
+
+    if (writeError === null && closeError === null) {
+      return null;
+    }
+
+    const notes: string[] = [];
+    if (writeError !== null && closeError !== null) {
+      notes.push(`close failed: ${reasonOf(closeError)}`);
+    }
+
+    // Remove the partial file only after closing the descriptor (Windows compatibility)
+    // and only if the path still points to the inode we created.
+    if (owned === null) {
+      notes.push(`Check ${id}: ${reasonOf(statError)}`);
+    } else {
+      try {
+        const current = await lstat(path);
+        if (owned.ino === current.ino && owned.dev === current.dev) {
+          await unlink(path);
+        }
+      } catch (cleanup) {
+        if ((cleanup as NodeJS.ErrnoException).code !== 'ENOENT') {
+          notes.push(`Check ${id}: ${reasonOf(cleanup)}`);
+        }
+      }
+    }
+
+    const failure = createFailure(id, writeError ?? closeError);
+    return notes.length === 0 ? failure : `${failure}. ${notes.join('; ')}`;
   }
 
   private async finishCreation(id: string): Promise<NoteCreateResult> {
@@ -588,6 +681,7 @@ export class NoteService {
         readOnly: !utf8 ? 'not-utf8' : endings === 'mixed' ? 'mixed-line-endings' : protectedBy,
         baseline: hash(bytes),
       },
+      bytes,
       byteOrderMark,
       crlf: endings === 'crlf',
     };

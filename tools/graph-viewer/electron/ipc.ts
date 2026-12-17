@@ -9,6 +9,7 @@ export const CLOSE_VAULT_CHANNEL = 'synora:close-vault';
 export const CONFIRM_UNSAVED_CHANNEL = 'synora:confirm-unsaved';
 export const MENU_ACTION_CHANNEL = 'synora:menu-action';
 export const LIST_FOLDERS_CHANNEL = 'synora:list-folders';
+export const DUPLICATE_NOTE_CHANNEL = 'synora:duplicate-note';
 export const CREATE_NOTE_CHANNEL = 'synora:create-note';
 export const CREATE_FOLDER_CHANNEL = 'synora:create-folder';
 export const RENAME_NOTE_CHANNEL = 'synora:rename-note';

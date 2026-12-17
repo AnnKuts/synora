@@ -2,7 +2,7 @@ import { StrictMode, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import { Welcome } from './components/Welcome.js';
-import './desktop-api.js';
+import type { NoteContent } from './note-source.js';
 import { loadInterfaceFonts } from './fonts.js';
 import './fonts.css';
 import type { GraphSnapshot } from './snapshot.js';
@@ -11,7 +11,7 @@ import './styles.css';
 const root = createRoot(document.getElementById('root') as HTMLElement);
 
 interface OpenVault {
-  note?: import('./note-source.js').NoteContent | undefined;
+  note?: NoteContent | undefined;
   snapshot: GraphSnapshot;
   generation: number;
 }

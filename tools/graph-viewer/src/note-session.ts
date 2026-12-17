@@ -163,13 +163,10 @@ export function noteSession(session: NoteSession, action: NoteAction): NoteSessi
       return {
         selectedId: action.note.id,
         history: selectedId === null ? history : [...history, selectedId],
-        panel: {
-          kind: 'editing',
-          note: action.note,
-          text: editableText(action.note),
-          saving: false,
-          error: null,
-        },
+        panel:
+          action.note.readOnly === null
+            ? editingOf(action.note)
+            : { kind: 'viewing', note: action.note },
         pending: null,
       };
     }

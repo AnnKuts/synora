@@ -1,5 +1,6 @@
 import {
   faArrowUpRightFromSquare,
+  faCopy,
   faCrosshairs,
   faFileCirclePlus,
   faFileLines,
@@ -44,6 +45,7 @@ import type {
   ExternalChange,
   Leftover,
   NoteContent as NoteData,
+  NoteCreateResult,
   NoteSource,
 } from './note-source.js';
 import { INITIAL_SESSION, isDirty, type Navigation, noteSession } from './note-session.js';
@@ -390,10 +392,21 @@ export function App({
                     }),
                 },
               ]),
+          ...(source.duplicateNote
+            ? [{ label: 'Duplicate', icon: faCopy, onSelect: () => void duplicate(id) }]
+            : []),
           ...deleteItem(id),
         ];
       }
     }
+  };
+  const showCreated = (result: Extract<NoteCreateResult, { ok: true }>) => {
+    setPendingEntry(null);
+    setSnapshot(result.snapshot);
+    setFolders(result.folders);
+    setSelectedFolder(null);
+    setLayout(editingLayout);
+    dispatch({ type: 'created', note: result.note });
   };
   const failEntry = (message: string) =>
     setPendingEntry((current) =>
@@ -421,14 +434,7 @@ export function App({
             failEntry(result.message);
             return;
           }
-          setPendingEntry(null);
-          setSnapshot(result.snapshot);
-          setFolders(result.folders);
-          setSelectedFolder(null);
-          setLayout((current) =>
-            current.graphMode === 'graph' ? { ...current, graphMode: 'split' } : current,
-          );
-          dispatch({ type: 'created', note: result.note });
+          showCreated(result);
         },
         (error: unknown) => failEntry(String(error)),
       );
@@ -553,6 +559,42 @@ export function App({
   const [vaultMenu, setVaultMenu] = useState<MenuAnchor | null>(null);
   const closeVaultMenu = useCallback(() => setVaultMenu(null), []);
   const vaultBusy = useRef(false);
+  const [duplicateRequest, setDuplicateRequest] = useState<string | null>(null);
+  const [duplicateError, setDuplicateError] = useState<string | null>(null);
+  useEffect(() => {
+    setDuplicateRequest(null);
+    setDuplicateError(null);
+  }, [selectedId]);
+  const duplicate = async (id: string, saveFirst = false) => {
+    if (
+      !source.duplicateNote ||
+      vaultBusy.current ||
+      pendingEntry?.busy ||
+      session.pending ||
+      (panel.kind === 'editing' && panel.saving)
+    )
+      return;
+    setDuplicateError(null);
+    if (dirty && !saveFirst) {
+      setDuplicateRequest(id);
+      return;
+    }
+    setDuplicateRequest(null);
+    vaultBusy.current = true;
+    try {
+      if (dirty && !(await saveNow())) {
+        setDuplicateError('Resolve the save error before duplicating.');
+        return;
+      }
+      const result = await source.duplicateNote(id);
+      if (result.ok) showCreated(result);
+      else setDuplicateError(result.message);
+    } catch (error) {
+      setDuplicateError(String(error));
+    } finally {
+      vaultBusy.current = false;
+    }
+  };
   const runVaultAction = async (action: VaultAction) => {
     if (switching === undefined || vaultBusy.current) {
       return;
@@ -670,12 +712,9 @@ export function App({
           },
         }
       : undefined;
-  const latestSave = useRef(save);
-  useEffect(() => {
-    latestSave.current = save;
-  });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
       if (
         canCreate &&
         (event.metaKey || event.ctrlKey) &&
@@ -687,9 +726,30 @@ export function App({
         if (!event.repeat && !pendingEntry && !vaultBusy.current) startEntry('note', '');
         return;
       }
+      const activeId = mode === 'graph' ? graphNodeId : selectedId;
+      if (
+        source.duplicateNote &&
+        activeId &&
+        !selectedFolder &&
+        !pendingEntry &&
+        !explorerMenu &&
+        !vaultMenu &&
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'd' &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest('input, textarea, [contenteditable]')
+        )
+      ) {
+        event.preventDefault();
+        if (!event.repeat) void duplicate(activeId);
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === SAVE_KEY) {
         event.preventDefault();
-        latestSave.current();
+        save();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -747,6 +807,31 @@ export function App({
         onBrandMenu={switching === undefined ? undefined : setVaultMenu}
         brandMenuOpen={vaultMenu !== null}
       />
+      {duplicateRequest !== null && (
+        <div className="note-confirm vault-notice" role="alert">
+          <p>
+            Save changes to {selectedId} before duplicating {duplicateRequest}?
+          </p>
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => void duplicate(duplicateRequest, true)}
+          >
+            Save and duplicate
+          </button>
+          <button type="button" className="button" onClick={() => setDuplicateRequest(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {duplicateError && (
+        <div className="note-confirm vault-notice" role="alert">
+          <p>{duplicateError}</p>
+          <button type="button" className="button" onClick={() => setDuplicateError(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
       {!leftoversHidden && (
         <LeftoverNotice
           leftovers={leftovers}

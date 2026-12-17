@@ -22,6 +22,7 @@ import {
   CLOSE_VAULT_CHANNEL,
   CONFIRM_UNSAVED_CHANNEL,
   CREATE_FOLDER_CHANNEL,
+  DUPLICATE_NOTE_CHANNEL,
   CREATE_NOTE_CHANNEL,
   CREATE_VAULT_CHANNEL,
   START_NOTE_CHANNEL,
@@ -299,6 +300,10 @@ async function start(): Promise<void> {
     developmentUrl,
   );
   ipcMain.handle(LIST_FOLDERS_CHANNEL, entries.folders);
+  ipcMain.handle(
+    DUPLICATE_NOTE_CHANNEL,
+    pathRequestHandler((id) => currentVault().duplicateNote(id), developmentUrl),
+  );
   ipcMain.handle(CREATE_NOTE_CHANNEL, entries.createNote);
   ipcMain.handle(CREATE_FOLDER_CHANNEL, entries.createFolder);
   const files = fileRequestHandlers(

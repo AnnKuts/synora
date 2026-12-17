@@ -43,6 +43,9 @@ interface ActiveSession {
 
 export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps) {
   const textarea = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    textarea.current?.focus();
+  }, []);
   const previous = useRef(value);
   const [active, setActive] = useState<ActiveSession | null>(null);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
@@ -204,7 +207,6 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
         />
       )}
       <textarea
-        autoFocus
         onSelect={trackSelection}
         onScroll={() => setBar(null)}
         className="note-editor"
