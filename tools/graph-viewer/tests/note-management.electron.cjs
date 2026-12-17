@@ -95,6 +95,32 @@ async function exercise() {
   await name('Root');
   await active('Root.md');
   await input('textarea', 'draft [[Root]]');
+  // Verify Save is in the bottom-right editor footer (not in the header) and stays accessible.
+  check(
+    !one('.note-header button[title^="Save"]') &&
+      !!one('.note-editor-footer button[title^="Save"]') &&
+      !one('.note-editor-footer button[title^="Save"]').disabled,
+    'Save button should be enabled in editor footer and absent from header',
+  );
+  // Explicit Save via footer button switches to View mode with rendered Markdown.
+  one('.note-editor-footer button[title^="Save"]').click();
+  await until(() => one('.markdown') && !one('.note-editor-footer'), 'view mode after button save');
+  check(one('.markdown').textContent.includes('draft'), 'updated markdown rendered after save');
+  // Re-enter Edit mode, modify, and save via Ctrl+S -> switches to View mode with updated Markdown.
+  await click('Edit');
+  await until(() => one('textarea'), 're-enter edit mode');
+  await input('textarea', 'draft **saved** [[Root]]');
+  check(!!one('.note-title-row .dirty-mark'), 'unsaved indicator visible');
+  key(one('textarea'), 's', true);
+  await until(() => one('.markdown') && !one('.note-editor-footer'), 'view mode after Ctrl+S');
+  check(one('.markdown strong')?.textContent === 'saved', 'Ctrl+S rendered updated markdown');
+  // Narrow Split panel: title must truncate on a single line, never wrap character-by-character.
+  const titleRect = one('.note-title').getBoundingClientRect();
+  check(titleRect.height <= 36, 'note title wrapped across multiple lines: ' + titleRect.height);
+  // Re-enter Edit mode for the duplicate-with-unsaved-draft test below.
+  await click('Edit');
+  await until(() => one('textarea'), 'edit mode for duplicate test');
+  await input('textarea', 'draft [[Root]]');
   for (const k of ['c', 'v', 'd']) check(!key(one('textarea'), k, true), 'text shortcut ' + k);
   await context('.tree-row.active');
   await click('Duplicate');
@@ -176,6 +202,8 @@ app.once('browser-window-created', (_, window) => {
       app.exit(0);
     } catch (error) {
       console.error(error);
+      window.destroy();
+      fs.rmSync(root, { recursive: true, force: true });
       app.exit(1);
     }
   });

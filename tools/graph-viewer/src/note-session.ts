@@ -39,7 +39,7 @@ export type NoteAction =
   | { type: 'removed'; ids: readonly string[] }
   | { type: 'change'; text: string }
   | { type: 'saveStarted' }
-  | { type: 'saved'; note: NoteContent }
+  | { type: 'saved'; note: NoteContent; view?: boolean }
   | { type: 'saveFailed'; message: string; baseline?: string | undefined }
   | { type: 'discard' }
   | { type: 'keepEditing' }
@@ -219,8 +219,14 @@ export function noteSession(session: NoteSession, action: NoteAction): NoteSessi
       if (panel.kind !== 'editing') {
         return session;
       }
-      const saved: NoteSession = { ...session, panel: editingOf(action.note) };
-      return session.pending === null ? saved : apply(saved, session.pending);
+      if (session.pending !== null) {
+        return apply({ ...session, panel: editingOf(action.note) }, session.pending);
+      }
+      return {
+        ...session,
+        panel:
+          action.view === true ? { kind: 'viewing', note: action.note } : editingOf(action.note),
+      };
     }
     case 'saveFailed':
       if (panel.kind !== 'editing') {

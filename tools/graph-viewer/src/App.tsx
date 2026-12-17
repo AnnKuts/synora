@@ -550,7 +550,7 @@ export function App({
       (result) => {
         if (result.ok) {
           setSnapshot(result.snapshot);
-          dispatch({ type: 'saved', note: result.note });
+          dispatch({ type: 'saved', note: result.note, view: true });
         } else {
           dispatch({ type: 'saveFailed', message: result.message, baseline: result.baseline });
           if (result.conflict !== undefined) {
