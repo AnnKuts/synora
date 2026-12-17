@@ -166,3 +166,65 @@ Score Stryker = (знищено + таймаут) / (знищено + тайма
 - Автоматизована перевірка Electron на одноразовому сховищі: Markdown, wiki-перехід, Split View, 2D → 3D → 2D, зв’язок за спільними тегами. Через API застосунку створено, змінено, збережено й перейменовано нотатку зі зміною регістру. Після зовнішнього редагування отримано подію зміни й відмову записати застарілу версію. Мережу вимкнено лише для рендерера через CDP. Нативні діалоги видалення та перемикання сховища в цьому прогоні не підтверджено (AppleScript без доступу Accessibility).
 - `npm audit --omit=dev` — 0. Повний аудит — 18 moderate, 1 high (`tar`), 1 critical (`cross-spawn`) у залежностях розробки.
 - Stryker і саботажі з §8 повторно не запускалися. Від `e89bec2` реалізація рушія й переглядача не змінилася. У збереженому журналі саботажів 61 запис CAUGHT і 1 ERROR (K4). Результат виправленої проби наведено за попереднім звітом.
+
+## 10. Перевірка керування нотатками у PR #10 (17.12.2026)
+
+Після релізу `v0.1.1-beta` у гілці `feat/note-management` ([PR #10](https://github.com/AnnKuts/synora/pull/10)) додано керування нотатками в десктопному переглядачі (дуплікація, Copy/Paste через внутрішній файловий clipboard, контекстне меню File Explorer, оновлений макет редактора й Save). Алгоритмічне ядро та результати §1–§9 збережено без змін; у `src/` змінено лише 1 рядок (`handle.close().catch(() => undefined)` у `src/engine/file-replace.ts`).
+
+### 10.1. Тести, покриття, fuzz та Electron E2E
+
+Локальний прогін на комітах `24b7f63`–`82dceac` (macOS arm64, APFS, Node.js 20.19.6, Vitest 4.1.12, Electron 45.4.1):
+
+- `npm run typecheck`, `npm run format:check`, `npm test`, `npm run build` пройшли. У 113 файлах **1 411 тестів** пройшли, 0 провалено, 1 пропущено (потрібен том із розрізненням регістру).
+- Покриття чотирьох модулів керування нотатками (`note-service.ts`, `explorer-clipboard.ts`, `App.tsx`, `Welcome.tsx`): 58,05 % рядків і 53,89 % гілок; зокрема `note-service.ts` — **95,22 %** рядків і **91,25 %** гілок, `explorer-clipboard.ts` — **100 % / 100 %**.
+- Fuzz-прогін (`SYNORA_FUZZ_FACTOR=2 SYNORA_FUZZ_SEED=20261217 npm run test:fuzz -- vault-sync note-rename.property`): 20 / 20 тестів пройшли (попередні прогони також пройшли з `SYNORA_FUZZ_FACTOR=3 SYNORA_FUZZ_SEED=17122026` та `SYNORA_FUZZ_FACTOR=2 SYNORA_FUZZ_SEED=12172026`).
+- Автоматизований Electron E2E (`npm run test:e2e:electron`, `tools/graph-viewer/tests/note-management.electron.cjs`): пройшов локально й інтегрований у macOS `verify` job (`.github/workflows/ci.yml`, `timeout-minutes: 5`).
+
+### 10.2. Точковий прогін StrykerJS (модулі керування нотатками)
+
+StrykerJS 9.6.1 з TypeScript checker (`perTest`, 9 наборів тестів переглядача на базі `vitest.stryker.config.ts`: `explorer-menus`, `file-creation`, `note-save-faults`, `vault-sync`, `welcome`, `note-service`, `conflict-actions`, `delete-entries`, `leftovers`; `--concurrency 4 --timeoutMS 20000 --timeoutFactor 3`). Конфігурація `stryker.config.json` для ядра не змінювалася.
+
+| Прогін                | Scope (`mutate`)                                         | Мутантів | Знищено | Вижили | Таймаут | Без покриття | Помилки checker | Score Stryker | Обережно (таймаут = вижив) |
+| --------------------- | -------------------------------------------------------- | -------: | ------: | -----: | ------: | -----------: | --------------: | ------------: | -------------------------: |
+| Baseline (`252b9de`)  | `explorer-clipboard.ts`, `note-service.ts:324-491`       |      269 |     142 |     34 |       2 |            0 |              91 |       80,90 % |                    79,78 % |
+| Фінальний (`eb6395e`) | `explorer-clipboard.ts`, `note-service.ts:79-99,346-532` |      325 |     200 |      7 |       4 |            0 |             114 |       96,68 % |                    94,79 % |
+
+За файлами у фінальному прогоні: `explorer-clipboard.ts` — **100,00 %** (38 знищено, 0 вижили, 0 таймаутів, 37 помилок checker); `note-service.ts` — **95,95 %** (162 знищено, 4 таймаути, 7 вижили, 77 помилок checker; зростання з 75,71 % у baseline). Усі 34 вцілілі мутанти базового прогону знищено.
+
+**7 вцілілих мутантів фінального прогону** (усі в новому коді пост-публікаційного cleanup):
+
+| #   | Позиція (`note-service.ts`) | Мутатор                 | Заміна                                                      | Пояснення та класифікація                                                                                                                                                        |
+| --- | --------------------------- | ----------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `412:11`                    | `ConditionalExpression` | `publishError !== undefined` → `false`                      | Вимикає перевірку `ctimeNs` у `removeStagedFile()` лише в гілці невдалого `link()`. Інші 6 полів (`isFile`, `ino`, `dev`, `size`, `birthtimeNs`, `mtimeNs`) лишаються активними. |
+| 2   | `415:15`                    | `ConditionalExpression` | `if (publishError === undefined)` → `if (true)`             | Викликає best-effort `syncDirectory(dirname(path))` також після невдалого `link()` + невдалого `unlink()` (суто побічна дія / defensible).                                       |
+| 3   | `415:15`                    | `ConditionalExpression` | `if (publishError === undefined)` → `if (false)`            | Пропускає best-effort `syncDirectory()` у гілці, де `link()` вдався, але `unlink(staged)` провалився (прогалина durability-перевірки `trace`).                                   |
+| 4   | `415:15`                    | `EqualityOperator`      | `publishError === undefined` → `publishError !== undefined` | Інвертує умову best-effort `syncDirectory()` у гілці помилки `removeStagedFile()` (та сама причина, що #2–#3).                                                                   |
+| 5   | `415:43`                    | `BlockStatement`        | `{ await syncDirectory(dirname(path)); }` → `{}`            | Прибирає тіло `if` (еквівалентно #3).                                                                                                                                            |
+| 6   | `444:14`                    | `ConditionalExpression` | `(error).code === 'ENOENT'` → `false`                       | У `removeStagedFile()` зникає ігнорування `ENOENT`, якщо staged-файл уже видалив інший процес між `link()` і `lstat(staged)`.                                                    |
+| 7   | `444:56`                    | `StringLiteral`         | `'ENOENT'` → `""`                                           | Та сама гілка `ENOENT` у `removeStagedFile()`, що #6.                                                                                                                            |
+
+**4 timeout-мутанти фінального прогону** (нескінченні цикли в `for (let number = 1; ; number++)`):
+
+| #   | Позиція (`note-service.ts`) | Мутатор                 | Заміна                                                      | Причина таймауту                                                                                                           |
+| --- | --------------------------- | ----------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `365:38`                    | `BlockStatement`        | тіло `for (let number = 1; ; number++)` → `{}`              | Порожній нескінченний цикл без виходу.                                                                                     |
+| 2   | `366:25`                    | `ConditionalExpression` | `number === 1 ? name : ...` → `true ? name : ...`           | При колізії імені цикл щоразу пробує той самий `name` без суфікса.                                                         |
+| 3   | `383:20`                    | `ConditionalExpression` | `bytes === undefined ? path : temporaryPath(path)` → `true` | Копія пишеться напряму в `path`, після чого `link(path, path)` щоразу кидає `EEXIST` і перезапускає цикл.                  |
+| 4   | `391:13`                    | `ConditionalExpression` | `numbered && code === 'EEXIST'` → `true`                    | Будь-яка помилка `open(staged, 'wx')` (зокрема інжектований `ENOSPC`) трактується як `EEXIST` і повторює цикл нескінченно. |
+
+**Відтворення точкового Stryker-прогону** (з тимчасовими конфігами, які після прогону видаляються):
+
+```bash
+# .stryker-audit-tsconfig.json: extends "./tools/graph-viewer/tsconfig.json" з include:
+#   note-service.ts, src, tests, electron/protocol.ts
+# .stryker-audit-vitest.ts: mergeConfig(vitest.stryker.config.ts) з 9 тестовими файлами переглядача
+# .stryker-audit.json: mutate ["tools/graph-viewer/src/explorer-clipboard.ts",
+#   "tools/graph-viewer/note-service.ts:79-99", "tools/graph-viewer/note-service.ts:346-532"],
+#   coverageAnalysis: "perTest", checkers: ["typescript"], concurrency: 4, timeoutMS: 20000, timeoutFactor: 3
+npx stryker run .stryker-audit.json
+```
+
+### 10.3. Саботажні перевірки та обмеження файлових систем
+
+- **Ручні саботажі:** в ізольованих копіях перевірено 21 попередній саботаж керування нотатками (перезапис, обхід черги, пропуск `update`, застарілі зв'язки, пропуск суфікса, зміна оригіналу, BOM/CRLF, видалення чужого файла, залишений тимчасовий файл, прихований збій sync, відновлення черги, службова папка, перехоплення клавіш у тексті, втрата розширення, папка призначення, передчасна публікація, пропуск sync директорії, `defaultPrevented`, копіювання виділеного тексту, clipboard між vault — 21/21) та 9 нових саботажів (відмова `handle.close()` у `syncDirectory`, пропуск `unlink` при `incomplete write`, пропуск `sameFileIdentity` перед пост-публікаційним `unlink`, вилучення `EOPNOTSUPP` із `HARD_LINK_UNSUPPORTED`, пропуск перевірки `mtimeNs` та `isFile()`, пропуск `EEXIST`-повтору в `link()`, обхід черги `exclusive`, перехоплення `Cmd+C` при виділеному тексті — **9/9**).
+- **Межі гарантій ФС:** реально перевірено на macOS (APFS, arm64). Поведінка на томах без підтримки hard links (FAT32/exFAT, частина FUSE/мережевих/хмарних монтувань) перевірена через fault injection (`EPERM`, `ENOTSUP`, `EOPNOTSUPP`, `EXDEV`, `EMLINK`, `EACCES`): операція безпечно відмовляє з поясненням без перезапису та без видимих частково записаних `.md`-файлів. Перевірка `lstat()` перед `link()`/`unlink()` звужує вікно підміни, але не усуває теоретичний TOCTOU через відсутність дескрипторних `linkat`/`unlinkat` у Node.js. Windows (NTFS) і хмарні томи нативно не тестувалися.

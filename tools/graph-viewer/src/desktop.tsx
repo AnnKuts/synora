@@ -2,7 +2,7 @@ import { StrictMode, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import { Welcome } from './components/Welcome.js';
-import './desktop-api.js';
+import type { NoteContent } from './note-source.js';
 import { loadInterfaceFonts } from './fonts.js';
 import './fonts.css';
 import type { GraphSnapshot } from './snapshot.js';
@@ -11,6 +11,7 @@ import './styles.css';
 const root = createRoot(document.getElementById('root') as HTMLElement);
 
 interface OpenVault {
+  note?: NoteContent | undefined;
   snapshot: GraphSnapshot;
   generation: number;
 }
@@ -20,9 +21,9 @@ function Desktop({ initial }: { initial: GraphSnapshot | null }) {
   const [vault, setVault] = useState<OpenVault | null>(
     initial === null ? null : { snapshot: initial, generation: 0 },
   );
-  const show = (snapshot: GraphSnapshot | null) => {
+  const show = (snapshot: GraphSnapshot | null, note?: OpenVault['note']) => {
     generation.current += 1;
-    setVault(snapshot === null ? null : { snapshot, generation: generation.current });
+    setVault(snapshot === null ? null : { snapshot, note, generation: generation.current });
   };
   if (vault === null) {
     return (
@@ -37,6 +38,7 @@ function Desktop({ initial }: { initial: GraphSnapshot | null }) {
   return (
     <App
       key={vault.generation}
+      initialNote={vault.note}
       snapshot={vault.snapshot}
       source={window.synora}
       vault={{ controls: window.synora, onChange: show }}

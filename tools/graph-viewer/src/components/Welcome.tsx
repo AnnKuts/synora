@@ -3,12 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import logo from '../../../../assets/brand/logo.svg';
 import type { VaultAction, VaultOpenResult } from '../desktop-api.js';
 import type { GraphSnapshot } from '../snapshot.js';
+import type { NoteContent } from '../note-source.js';
 import { Icon } from './Icon.js';
 
 interface WelcomeProps {
   onOpenVault: () => Promise<VaultOpenResult>;
   onCreateVault: () => Promise<VaultOpenResult>;
-  onOpened: (snapshot: GraphSnapshot) => void;
+  onOpened: (snapshot: GraphSnapshot, note?: NoteContent) => void;
   onMenuAction?: (listener: (action: VaultAction) => void) => () => void;
 }
 
@@ -24,23 +25,30 @@ export function Welcome({ onOpenVault, onCreateVault, onOpened, onMenuAction }: 
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
+  const running = useRef(false);
   const run = (action: () => Promise<VaultOpenResult>) => {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     setMessage(null);
-    action().then(
-      (result) => {
-        setBusy(false);
-        if (result.ok) {
-          onOpened(result.snapshot);
-        } else if (!result.cancelled) {
-          setMessage(result.message);
-        }
-      },
-      (error: unknown) => {
-        setBusy(false);
-        setMessage(String(error));
-      },
-    );
+    action()
+      .then(
+        (result) => {
+          setBusy(false);
+          if (result.ok) {
+            onOpened(result.snapshot, result.note);
+          } else if (!result.cancelled) {
+            setMessage(result.message);
+          }
+        },
+        (error: unknown) => {
+          setBusy(false);
+          setMessage(String(error));
+        },
+      )
+      .finally(() => {
+        running.current = false;
+      });
   };
   const latestRun = useRef(run);
   latestRun.current = run;

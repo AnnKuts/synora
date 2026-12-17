@@ -1,5 +1,5 @@
-import { mkdir, readdir, stat } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { lstat, mkdir, readdir, stat } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 
 export async function prepareNewVault(directory: string): Promise<string | null> {
   const name = basename(directory);
@@ -18,4 +18,13 @@ export async function prepareNewVault(directory: string): Promise<string | null>
   return (await readdir(directory)).length === 0
     ? null
     : `${name} already exists and is not empty; open it instead`;
+}
+
+export async function defaultVaultDirectory(documents: string): Promise<string> {
+  const directory = join(documents, 'Synora');
+  await mkdir(directory, { recursive: true });
+  if (!(await lstat(directory)).isDirectory()) {
+    throw new Error(`Cannot use ${directory} as a notes folder`);
+  }
+  return directory;
 }

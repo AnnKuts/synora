@@ -2,6 +2,7 @@ import type {
   EntryDeleteResult,
   ExternalChange,
   FolderCreateResult,
+  NoteContent,
   NoteCreateResult,
   NoteReadResult,
   NoteRenameResult,
@@ -12,7 +13,7 @@ import type {
 import type { GraphSnapshot } from './snapshot.js';
 
 export type VaultOpenResult =
-  | { ok: true; snapshot: GraphSnapshot }
+  | { ok: true; snapshot: GraphSnapshot; note?: NoteContent }
   | { ok: false; cancelled: true }
   | { ok: false; cancelled: false; message: string };
 
@@ -32,10 +33,12 @@ export interface VaultControls {
 }
 
 export interface SynoraDesktopApi extends VaultControls {
+  startNote(): Promise<VaultOpenResult>;
   getGraph(): Promise<GraphSnapshot | null>;
   readNote(id: string): Promise<NoteReadResult>;
   saveNote(id: string, text: string, baseline: string): Promise<NoteSaveResult>;
   listFolders(): Promise<string[]>;
+  duplicateNote(id: string, folder?: string): Promise<NoteCreateResult>;
   createNote(folder: string, name: string): Promise<NoteCreateResult>;
   createFolder(parent: string, name: string): Promise<FolderCreateResult>;
   renameNote(id: string, name: string): Promise<NoteRenameResult>;

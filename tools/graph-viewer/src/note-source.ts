@@ -65,6 +65,7 @@ export interface NoteSource {
   readNote(id: string): Promise<NoteReadResult>;
   saveNote?: (id: string, text: string, baseline: string) => Promise<NoteSaveResult>;
   listFolders?: () => Promise<string[]>;
+  duplicateNote?: (id: string, folder?: string) => Promise<NoteCreateResult>;
   createNote?: (folder: string, name: string) => Promise<NoteCreateResult>;
   createFolder?: (parent: string, name: string) => Promise<FolderCreateResult>;
   renameNote?: (id: string, name: string) => Promise<NoteRenameResult>;

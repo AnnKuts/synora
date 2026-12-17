@@ -1334,6 +1334,22 @@ describe('NoteContent in the workspace (P-2, P-3, P-5, E-1, E-3, E-5, U-4)', () 
     expect(dirty).toContain('<span>Cannot write A.md</span>');
     expect(saving).toContain('<span>Saving</span>');
     expect(saving).toContain('readOnly=""');
+
+    // Save lives in the compact editor footer, never in the note header, and disappears in View mode.
+    const headerOf = (html: string) =>
+      html.slice(html.indexOf('<header class="note-header"'), html.indexOf('</header>'));
+    const footerOf = (html: string) =>
+      html.slice(html.indexOf('<footer class="note-editor-footer"'));
+
+    expect(headerOf(clean)).not.toContain('Save (Ctrl+S / Cmd+S)');
+    expect(footerOf(clean)).toContain('disabled="" title="Save (Ctrl+S / Cmd+S)"');
+    expect(footerOf(dirty)).toContain('title="Save (Ctrl+S / Cmd+S)"');
+    expect(footerOf(dirty)).not.toContain('disabled="" title="Save (Ctrl+S / Cmd+S)"');
+    expect(footerOf(saving)).toContain('disabled="" title="Save (Ctrl+S / Cmd+S)"');
+
+    const viewing = render({ kind: 'viewing', note });
+    expect(viewing).not.toContain('note-editor-footer');
+    expect(viewing).not.toContain('Save (Ctrl+S / Cmd+S)');
   });
 });
 

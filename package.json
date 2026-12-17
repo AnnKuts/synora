@@ -37,6 +37,7 @@
     "build": "tsc -p tsconfig.build.json && npm run build:desktop",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tools/graph-viewer/tsconfig.json && tsc --noEmit -p tools/graph-viewer/electron/tsconfig.json",
     "test": "vitest run",
+    "test:e2e:electron": "electron tools/graph-viewer/tests/note-management.electron.cjs",
     "test:fuzz": "node tests/support/run-fuzz.mjs",
     "format": "prettier --ignore-path .prettierignore --write .",
     "format:check": "prettier --ignore-path .prettierignore --check .",

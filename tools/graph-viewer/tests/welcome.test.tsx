@@ -1,11 +1,14 @@
-import { mkdtemp, readdir, rm, stat, writeFile, mkdir } from 'node:fs/promises';
+import { App } from '../src/App.js';
+import { DEFAULT_LAYOUT } from '../src/layout.js';
+import { openVault } from '../note-service.js';
+import { symlink, mkdtemp, readdir, rm, stat, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { graphRequestHandler, RENDERER_ENTRY, vaultRequestHandler } from '../electron/protocol.js';
 import { menuOpener, Welcome } from '../src/components/Welcome.js';
-import { prepareNewVault } from '../vault-directory.js';
+import { defaultVaultDirectory, prepareNewVault } from '../vault-directory.js';
 
 const roots: string[] = [];
 
@@ -106,5 +109,66 @@ describe('File menu on the welcome screen', () => {
     expect(menuOpener('open', open, create)).toBe(open);
     expect(menuOpener('create', open, create)).toBe(create);
     expect(menuOpener('close', open, create)).toBeNull();
+  });
+});
+
+describe('starting a local note', () => {
+  it('keeps the welcome screen to Open existing vault and Create new vault without New note', () => {
+    const cancel = async () => ({ ok: false as const, cancelled: true as const });
+    const html = renderToStaticMarkup(
+      <Welcome onCreateVault={cancel} onOpenVault={cancel} onOpened={() => undefined} />,
+    );
+    expect(html.match(/<button/g)).toHaveLength(2);
+    expect(html).not.toContain('New note');
+    expect(html).toMatch(/button primary.*Open existing vault.*Create new vault/);
+  });
+
+  it('reuses the same Documents folder after reopening, even after working elsewhere', async () => {
+    const documents = await scratch();
+    const directory = await defaultVaultDirectory(documents);
+    expect(directory).toBe(join(documents, 'Synora'));
+    const first = await openVault(directory);
+    const result = await first.createUntitled();
+    if (!result.ok) throw new Error(result.message);
+    expect(result.note.id).toBe('Untitled.md');
+    expect(await first.revealPath('')).toBe(directory);
+    const saved = await first.save(result.note.id, 'Hello', result.note.baseline);
+    expect(saved.ok).toBe(true);
+    const other = await openVault(await scratch());
+    expect((await other.createUntitled()).ok).toBe(true);
+    const next = await openVault(await defaultVaultDirectory(documents));
+    const another = await next.createUntitled();
+    if (!another.ok) throw new Error(another.message);
+    expect(another.note.id).toBe('Untitled 2.md');
+    expect(await next.read('Untitled.md')).toMatchObject({ note: { content: 'Hello' } });
+    expect(another.folders).toEqual([]);
+    expect(other.snapshot().notes.map((n) => n.id)).toEqual(['Untitled.md']);
+    const html = renderToStaticMarkup(
+      <App
+        snapshot={another.snapshot}
+        initialNote={another.note}
+        initialLayout={{
+          ...DEFAULT_LAYOUT,
+          graphMode: 'graph',
+          explorerOpen: false,
+          sidebarTab: 'tags',
+        }}
+        source={{
+          readNote: (id) => next.read(id),
+          createNote: (folder, name) => next.createNote(folder, name),
+          createFolder: (folder, name) => next.createFolder(folder, name),
+        }}
+      />,
+    );
+    expect(html).not.toContain('New note in vault root');
+    expect(html).toContain('aria-label="Collapse the sidebar"');
+    expect(html).toContain('aria-selected="true" title="Untitled 2.md"');
+    expect(html).toContain('<textarea');
+  });
+
+  it('rejects redirection of the default folder through a symlink', async () => {
+    const documents = await scratch();
+    await symlink(await scratch(), join(documents, 'Synora'), 'dir');
+    await expect(defaultVaultDirectory(documents)).rejects.toThrow();
   });
 });
