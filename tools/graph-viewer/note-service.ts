@@ -1,3 +1,4 @@
+import type { BigIntStats } from 'node:fs';
 import { createHash } from 'node:crypto';
 import {
   type FileHandle,
@@ -372,17 +373,10 @@ export class NoteService {
     file: FileHandle,
     bytes?: Buffer,
   ): Promise<string | null> {
-    let owned: { ino: number; dev: number } | null = null;
+    let owned: BigIntStats | null = null;
     let statError: unknown = null;
     let writeError: unknown = null;
     let closeError: unknown = null;
-
-    try {
-      const stats = await file.stat();
-      owned = { ino: stats.ino, dev: stats.dev };
-    } catch (error) {
-      statError = error;
-    }
 
     try {
       if (bytes) {
@@ -391,6 +385,14 @@ export class NoteService {
       }
     } catch (error) {
       writeError = error;
+    }
+
+    // Capture the actual partial write before closing. A filesystem may reuse
+    // the inode immediately after close, and an in-place edit keeps it unchanged.
+    try {
+      owned = await file.stat({ bigint: true });
+    } catch (error) {
+      statError = error;
     }
 
     try {
@@ -408,15 +410,24 @@ export class NoteService {
       notes.push(`close failed: ${reasonOf(closeError)}`);
     }
 
-    // Remove the partial file only after closing the descriptor (Windows compatibility)
-    // and only if the path still points to the inode we created.
+    // Close first for Windows compatibility. Leave any changed file in place.
     if (owned === null) {
       notes.push(`Check ${id}: ${reasonOf(statError)}`);
     } else {
       try {
-        const current = await lstat(path);
-        if (owned.ino === current.ino && owned.dev === current.dev) {
+        const current = await lstat(path, { bigint: true });
+        if (
+          current.isFile() &&
+          owned.ino === current.ino &&
+          owned.dev === current.dev &&
+          owned.size === current.size &&
+          owned.birthtimeNs === current.birthtimeNs &&
+          owned.mtimeNs === current.mtimeNs &&
+          owned.ctimeNs === current.ctimeNs
+        ) {
           await unlink(path);
+        } else {
+          notes.push(`Check ${id}: file changed before cleanup and was left in place`);
         }
       } catch (cleanup) {
         if ((cleanup as NodeJS.ErrnoException).code !== 'ENOENT') {

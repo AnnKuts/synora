@@ -14,6 +14,7 @@ const faults = vi.hoisted(() => ({
   failing: new Set<string>(),
   events: [] as string[],
   replaceOnClose: false,
+  rewriteOnClose: false,
 }));
 
 function injected(step: string): NodeJS.ErrnoException {
@@ -59,6 +60,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
             return async () => {
               faults.events.push('close');
               await target.close();
+              if (faults.rewriteOnClose) {
+                faults.rewriteOnClose = false;
+                await actual.writeFile(path, 'edited in place by another process');
+              }
               if (faults.replaceOnClose) {
                 faults.replaceOnClose = false;
                 await actual.unlink(path);
@@ -130,6 +135,7 @@ afterEach(async () => {
   faults.root = '';
   faults.failing.clear();
   faults.events.length = 0;
+  faults.rewriteOnClose = false;
   faults.replaceOnClose = false;
   for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
@@ -320,6 +326,25 @@ describe('duplicating a note under file system faults', () => {
         ok: true,
         note: { id: 'A copy 2.md', content: ORIGINAL },
       });
+    },
+  );
+
+  it.each(['write', 'sync', 'close'])(
+    'preserves an external edit on the same inode after a failed %s',
+    async (step) => {
+      const { root, service } = await vault();
+      faults.root = root;
+      faults.failing.add(step);
+      faults.rewriteOnClose = true;
+      expect(await service.duplicateNote('A.md')).toMatchObject({
+        ok: false,
+        message: expect.stringContaining(`injected failure at ${step}`),
+      });
+      expect(faults.events).toEqual(['close']);
+      expect(await readFile(join(root, 'A copy.md'), 'utf8')).toBe(
+        'edited in place by another process',
+      );
+      expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
     },
   );
 
