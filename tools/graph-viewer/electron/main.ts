@@ -24,7 +24,8 @@ import {
   CREATE_FOLDER_CHANNEL,
   CREATE_NOTE_CHANNEL,
   CREATE_VAULT_CHANNEL,
-  START_NOTE_CHANNEL, GET_GRAPH_CHANNEL,
+  START_NOTE_CHANNEL,
+  GET_GRAPH_CHANNEL,
   LIST_FOLDERS_CHANNEL,
   MENU_ACTION_CHANNEL,
   OPEN_VAULT_CHANNEL,
@@ -335,20 +336,23 @@ async function start(): Promise<void> {
       sandbox: true,
     },
   });
-  ipcMain.handle(START_NOTE_CHANNEL, vaultRequestHandler(async (): Promise<VaultOpenResult> => {
-    if (vault !== null) throw new Error('A vault is already open');
-    try {
-      const opened = await openVault(await defaultVaultDirectory(app.getPath('documents')));
-      const result = await opened.createUntitled();
-      if (!result.ok) return {ok:false, cancelled:false, message:result.message};
-      vault = opened;
-      window.setTitle(windowTitle());
-      watchVault(window);
-      return {ok:true, snapshot:result.snapshot, note:result.note};
-    } catch(error) {
-      return {ok:false, cancelled:false, message:String(error)};
-    }
-  }, developmentUrl));
+  ipcMain.handle(
+    START_NOTE_CHANNEL,
+    vaultRequestHandler(async (): Promise<VaultOpenResult> => {
+      if (vault !== null) throw new Error('A vault is already open');
+      try {
+        const opened = await openVault(await defaultVaultDirectory(app.getPath('documents')));
+        const result = await opened.createUntitled();
+        if (!result.ok) return { ok: false, cancelled: false, message: result.message };
+        vault = opened;
+        window.setTitle(windowTitle());
+        watchVault(window);
+        return { ok: true, snapshot: result.snapshot, note: result.note };
+      } catch (error) {
+        return { ok: false, cancelled: false, message: String(error) };
+      }
+    }, developmentUrl),
+  );
   ipcMain.handle(
     OPEN_VAULT_CHANNEL,
     vaultRequestHandler(

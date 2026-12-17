@@ -204,6 +204,7 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
         />
       )}
       <textarea
+        autoFocus
         onSelect={trackSelection}
         onScroll={() => setBar(null)}
         className="note-editor"

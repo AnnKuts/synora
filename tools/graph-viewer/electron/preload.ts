@@ -7,6 +7,7 @@ import {
   CREATE_FOLDER_CHANNEL,
   CREATE_NOTE_CHANNEL,
   CREATE_VAULT_CHANNEL,
+  START_NOTE_CHANNEL,
   GET_GRAPH_CHANNEL,
   LIST_FOLDERS_CHANNEL,
   MENU_ACTION_CHANNEL,
@@ -24,6 +25,7 @@ import {
 const MENU_ACTIONS = new Set<unknown>(['open', 'create', 'close']);
 
 const api: SynoraDesktopApi = {
+  startNote: () => ipcRenderer.invoke(START_NOTE_CHANNEL),
   getGraph: () => ipcRenderer.invoke(GET_GRAPH_CHANNEL),
   readNote: (id) => ipcRenderer.invoke(READ_NOTE_CHANNEL, id),
   saveNote: (id, text, baseline) => ipcRenderer.invoke(SAVE_NOTE_CHANNEL, id, text, baseline),

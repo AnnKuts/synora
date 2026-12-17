@@ -40,7 +40,12 @@ import {
   withGraphWidth,
 } from './layout.js';
 import { type EntryKind, folderOf, newEntryPath } from './new-entry.js';
-import type { ExternalChange, Leftover, NoteSource } from './note-source.js';
+import type {
+  ExternalChange,
+  Leftover,
+  NoteContent as NoteData,
+  NoteSource,
+} from './note-source.js';
 import { INITIAL_SESSION, isDirty, type Navigation, noteSession } from './note-session.js';
 import { emptyGraph3DMemory, type Graph3DMemory, type View, webglAvailable } from './graph-3d.js';
 import { browserStorage, load2D, load3D, store2D, store3D } from './layout-store.js';
@@ -60,20 +65,36 @@ export interface VaultSwitching {
   onChange: (snapshot: GraphSnapshot | null) => void;
 }
 
+function editingLayout(current: Layout): Layout {
+  return {
+    ...current,
+    explorerOpen: true,
+    sidebarTab: 'files',
+    graphMode: current.graphMode === 'graph' ? 'split' : current.graphMode,
+  };
+}
+
 export function App({
   snapshot: initial,
   source,
   initialLayout,
+  initialNote,
   vault: switching,
 }: {
   snapshot: GraphSnapshot;
   source: NoteSource;
   initialLayout?: Layout;
+  initialNote?: NoteData | undefined;
   vault?: VaultSwitching;
 }) {
   const [snapshot, setSnapshot] = useState(initial);
-  const [session, dispatch] = useReducer(noteSession, INITIAL_SESSION);
-  const [layout, setLayout] = useState<Layout>(() => initialLayout ?? loadLayout());
+  const [session, dispatch] = useReducer(noteSession, INITIAL_SESSION, (state) =>
+    initialNote ? noteSession(state, { type: 'created', note: initialNote }) : state,
+  );
+  const [layout, setLayout] = useState<Layout>(() => {
+    const current = initialLayout ?? loadLayout();
+    return initialNote ? editingLayout(current) : current;
+  });
   const [windowWidth, setWindowWidth] = useState(() =>
     typeof window === 'undefined' ? Number.POSITIVE_INFINITY : window.innerWidth,
   );
@@ -252,6 +273,7 @@ export function App({
   };
   const startEntry = (kind: EntryKind, at?: string) => {
     const folder = at ?? selectedFolder ?? (selectedId === null ? '' : folderOf(selectedId));
+    setLayout((current) => ({ ...current, explorerOpen: true, sidebarTab: 'files' }));
     setPendingEntry({ kind, folder, error: null, busy: false });
   };
   const renameEntry = (id: string, name: string) => {
@@ -585,6 +607,7 @@ export function App({
     [vaultControls],
   );
   const vaultItems: MenuItem[] = [
+    ...revealItem(''),
     {
       label: 'Open another vault',
       icon: faFolderOpen,
@@ -653,6 +676,17 @@ export function App({
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        canCreate &&
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'n'
+      ) {
+        event.preventDefault();
+        if (!event.repeat && !pendingEntry && !vaultBusy.current) startEntry('note', '');
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === SAVE_KEY) {
         event.preventDefault();
         latestSave.current();
@@ -660,7 +694,7 @@ export function App({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  });
 
   const widths = fittedWidths(layout, windowWidth);
   const selectedNote = selectedId === null ? null : (notesById.get(selectedId) ?? null);
@@ -755,6 +789,7 @@ export function App({
           <>
             <Sidebar
               vaultName={snapshot.vaultName}
+              onNewNote={canCreate ? () => startEntry('note', '') : undefined}
               onVaultMenu={switching === undefined ? undefined : setVaultMenu}
               tab={layout.sidebarTab}
               onCollapse={() => setLayout((current) => ({ ...current, explorerOpen: false }))}

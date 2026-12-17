@@ -302,20 +302,38 @@ export class NoteService {
     return this.exclusive(() => this.createNoteNow(folder, name));
   }
 
-  private async createNoteNow(folder: string, name: string): Promise<NoteCreateResult> {
-    const target = await this.target('note', folder, name);
-    if (!target.ok) {
-      return target;
+  createUntitled(): Promise<NoteCreateResult> {
+    return this.exclusive(() => this.createNoteNow('', 'Untitled', true));
+  }
+
+  private async createNoteNow(
+    folder: string,
+    name: string,
+    numbered = false,
+  ): Promise<NoteCreateResult> {
+    const existing = new Set(this.engine.getNotes().map((note) => note.id));
+    for (let number = 1; ; number++) {
+      const candidate = number === 1 ? name : `${name} ${number}`;
+      const target = await this.target('note', folder, candidate);
+      if (!target.ok) {
+        return target;
+      }
+      const id = target.path;
+      if (existing.has(id)) {
+        if (numbered) continue;
+        return { ok: false, message: `${id} already exists` };
+      }
+      try {
+        await writeFile(join(this.root, id), '', { flag: 'wx' });
+      } catch (error) {
+        if (numbered && (error as NodeJS.ErrnoException).code === 'EEXIST') continue;
+        return { ok: false, message: createFailure(id, error) };
+      }
+      return this.finishCreation(id);
     }
-    const id = target.path;
-    if (this.engine.getNotes().some((note) => note.id === id)) {
-      return { ok: false, message: `${id} already exists` };
-    }
-    try {
-      await writeFile(join(this.root, id), '', { flag: 'wx' });
-    } catch (error) {
-      return { ok: false, message: createFailure(id, error) };
-    }
+  }
+
+  private async finishCreation(id: string): Promise<NoteCreateResult> {
     try {
       await this.updateTracked({ added: [id], modified: [], deleted: [] });
     } catch (error) {

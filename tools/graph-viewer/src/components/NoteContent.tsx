@@ -301,6 +301,7 @@ export function NoteContent({
             )}
             {panel.error !== null && <Message kind="error">{panel.error}</Message>}
             <NoteEditor
+              key={panel.note.id}
               value={panel.text}
               readOnly={panel.saving}
               label={`Markdown of ${panel.note.path}`}
