@@ -775,10 +775,19 @@ export function App({
         defaultPrevented: event.defaultPrevented,
         isComposing: event.isComposing,
         inTextField:
-          event.target instanceof Element &&
-          event.target.closest('input, textarea, [contenteditable]') !== null,
+          (event.target instanceof HTMLElement && event.target.isContentEditable) ||
+          (event.target instanceof Element &&
+            event.target.closest('input, textarea, select, [contenteditable="true"]') !== null),
         hasTextSelection: (window.getSelection()?.toString() ?? '').length > 0,
-        blocked: pendingEntry !== null || explorerMenu !== null || vaultMenu !== null,
+        blocked:
+          pendingEntry !== null ||
+          explorerMenu !== null ||
+          vaultMenu !== null ||
+          duplicateRequest !== null ||
+          session.pending !== null ||
+          (panel.kind === 'editing' && panel.conflict !== undefined) ||
+          (event.target instanceof Element &&
+            event.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null),
         canDuplicate: source.duplicateNote !== undefined,
         activeNoteId: activeId,
         selectedFolder,

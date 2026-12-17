@@ -105,7 +105,7 @@ export async function syncDirectory(path: string): Promise<void> {
   } catch {
     return;
   } finally {
-    await handle.close();
+    await handle.close().catch(() => undefined);
   }
 }
 

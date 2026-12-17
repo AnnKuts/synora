@@ -76,6 +76,28 @@ function reasonOf(error: unknown): string {
   return error instanceof ScanError ? error.reason : (error as Error).message;
 }
 
+const HARD_LINK_UNSUPPORTED = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EMLINK']);
+
+function publishFailure(path: string, error: unknown): string {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code !== undefined && HARD_LINK_UNSUPPORTED.has(code)) {
+    return `Cannot create ${path}: this filesystem does not support hard links required for safe duplication (${code})`;
+  }
+  return createFailure(path, error);
+}
+
+function sameFileIdentity(owned: BigIntStats, current: BigIntStats, checkCtime: boolean): boolean {
+  return (
+    current.isFile() &&
+    owned.ino === current.ino &&
+    owned.dev === current.dev &&
+    owned.size === current.size &&
+    owned.birthtimeNs === current.birthtimeNs &&
+    owned.mtimeNs === current.mtimeNs &&
+    (!checkCtime || owned.ctimeNs === current.ctimeNs)
+  );
+}
+
 function createFailure(path: string, error: unknown): string {
   const code = (error as NodeJS.ErrnoException).code;
   if (code === 'EEXIST') {
@@ -376,27 +398,50 @@ export class NoteService {
           return { ok: false, message: createFailure(id, error) };
         }
       } else {
-        const failure = await this.writeExclusiveFile(id, staged, file, bytes);
-        if (failure !== null) return { ok: false, message: failure };
+        const stagedResult = await this.writeExclusiveFile(id, staged, file, bytes);
+        if (!stagedResult.ok) return { ok: false, message: stagedResult.message };
         let publishError: unknown;
         try {
           await link(staged, path);
         } catch (error) {
           publishError = error;
         }
-        try {
-          await unlink(staged);
-        } catch (error) {
-          const status = publishError ? createFailure(id, publishError) : `Created ${id}`;
-          return { ok: false, message: `${status}. Check ${basename(staged)}: ${reasonOf(error)}` };
+        const cleanupError = await this.removeStagedFile(
+          staged,
+          stagedResult.owned,
+          publishError !== undefined,
+        );
+        if (cleanupError !== null) {
+          if (publishError === undefined) {
+            await syncDirectory(dirname(path));
+          }
+          const status = publishError ? publishFailure(id, publishError) : `Created ${id}`;
+          return { ok: false, message: `${status}. Check ${basename(staged)}: ${cleanupError}` };
         }
         if (publishError) {
           if ((publishError as NodeJS.ErrnoException).code === 'EEXIST') continue;
-          return { ok: false, message: createFailure(id, publishError) };
+          return { ok: false, message: publishFailure(id, publishError) };
         }
       }
       await syncDirectory(dirname(path));
       return this.finishCreation(id);
+    }
+  }
+
+  private async removeStagedFile(
+    staged: string,
+    owned: BigIntStats,
+    checkCtime: boolean,
+  ): Promise<string | null> {
+    try {
+      const current = await lstat(staged, { bigint: true });
+      if (!sameFileIdentity(owned, current, checkCtime)) {
+        return 'file changed before cleanup and was left in place';
+      }
+      await unlink(staged);
+      return null;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : reasonOf(error);
     }
   }
 
@@ -405,7 +450,7 @@ export class NoteService {
     path: string,
     file: FileHandle,
     bytes: Buffer,
-  ): Promise<string | null> {
+  ): Promise<{ ok: true; owned: BigIntStats } | { ok: false; message: string }> {
     let owned: BigIntStats | null = null;
     let statError: unknown = null;
     let writeError: unknown = null;
@@ -444,34 +489,30 @@ export class NoteService {
     } else {
       try {
         const current = await lstat(path, { bigint: true });
-        if (
-          current.isFile() &&
-          owned.ino === current.ino &&
-          owned.dev === current.dev &&
-          owned.size === current.size &&
-          owned.birthtimeNs === current.birthtimeNs &&
-          owned.mtimeNs === current.mtimeNs &&
-          owned.ctimeNs === current.ctimeNs
-        ) {
+        if (sameFileIdentity(owned, current, true)) {
           if (failure === null) {
-            return current.size === BigInt(bytes.length)
-              ? null
-              : `Cannot publish ${id}: incomplete write`;
+            if (current.size === BigInt(bytes.length)) {
+              return { ok: true, owned };
+            }
+            await unlink(path).catch(() => undefined);
+            return { ok: false, message: `Cannot publish ${id}: incomplete write` };
           }
           await unlink(path);
         } else {
-          if (failure === null) return `Cannot publish ${id}: staged file changed`;
+          if (failure === null) {
+            return { ok: false, message: `Cannot publish ${id}: staged file changed` };
+          }
           notes.push(`Check ${id}: file changed before cleanup and was left in place`);
         }
       } catch (cleanup) {
-        if (failure === null) return createFailure(id, cleanup);
+        if (failure === null) return { ok: false, message: createFailure(id, cleanup) };
         if ((cleanup as NodeJS.ErrnoException).code !== 'ENOENT') {
           notes.push(`Check ${id}: ${reasonOf(cleanup)}`);
         }
       }
     }
 
-    return [createFailure(id, failure), ...notes].join('. ');
+    return { ok: false, message: [createFailure(id, failure), ...notes].join('. ') };
   }
 
   private async finishCreation(id: string): Promise<NoteCreateResult> {
