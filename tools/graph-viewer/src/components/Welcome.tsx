@@ -1,4 +1,4 @@
-import { faFileCirclePlus, faFolderOpen, faFolderPlus } from '@fortawesome/free-solid-svg-icons';
+import { faFolderOpen, faFolderPlus } from '@fortawesome/free-solid-svg-icons';
 import { useEffect, useRef, useState } from 'react';
 import logo from '../../../../assets/brand/logo.svg';
 import type { VaultAction, VaultOpenResult } from '../desktop-api.js';
@@ -7,7 +7,6 @@ import type { NoteContent } from '../note-source.js';
 import { Icon } from './Icon.js';
 
 interface WelcomeProps {
-  onNewNote?: () => Promise<VaultOpenResult>;
   onOpenVault: () => Promise<VaultOpenResult>;
   onCreateVault: () => Promise<VaultOpenResult>;
   onOpened: (snapshot: GraphSnapshot, note?: NoteContent) => void;
@@ -22,13 +21,7 @@ export function menuOpener(
   return action === 'open' ? openVault : action === 'create' ? createVault : null;
 }
 
-export function Welcome({
-  onNewNote,
-  onOpenVault,
-  onCreateVault,
-  onOpened,
-  onMenuAction,
-}: WelcomeProps) {
+export function Welcome({ onOpenVault, onCreateVault, onOpened, onMenuAction }: WelcomeProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -60,23 +53,6 @@ export function Welcome({
   const latestRun = useRef(run);
   latestRun.current = run;
 
-  useEffect(() => {
-    const keydown = (event: KeyboardEvent) => {
-      if (
-        onNewNote &&
-        (event.metaKey || event.ctrlKey) &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === 'n'
-      ) {
-        event.preventDefault();
-        if (!event.repeat) latestRun.current(onNewNote);
-      }
-    };
-    window.addEventListener('keydown', keydown);
-    return () => window.removeEventListener('keydown', keydown);
-  }, [onNewNote]);
-
   useEffect(
     () =>
       onMenuAction?.((action) => {
@@ -100,20 +76,9 @@ export function Welcome({
         <p className="welcome-tagline">Your knowledge, connected.</p>
       </div>
       <div className="welcome-actions">
-        {onNewNote && (
-          <button
-            type="button"
-            className="button primary"
-            disabled={busy}
-            onClick={() => run(onNewNote)}
-          >
-            <Icon icon={faFileCirclePlus} />
-            <span>New note</span>
-          </button>
-        )}
         <button
           type="button"
-          className={onNewNote ? 'button' : 'button primary'}
+          className="button primary"
           disabled={busy}
           onClick={() => run(onOpenVault)}
         >
