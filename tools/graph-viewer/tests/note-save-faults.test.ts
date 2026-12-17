@@ -19,6 +19,11 @@ const faults = vi.hoisted(() => ({
   trace: [] as string[],
   beforeWrite: null as null | (() => Promise<void>),
   beforeUnlink: null as null | (() => Promise<void>),
+  afterLink: null as null | ((staged: string) => Promise<void>),
+  lstatOverride: null as
+    null | ((stats: import('node:fs').BigIntStats) => import('node:fs').BigIntStats),
+  linkErrorCode: null as null | string,
+  unlinkOnClose: false,
   replaceOnClose: false,
   rewriteOnClose: false,
 }));
@@ -47,14 +52,30 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     lstat: async (...args: Parameters<typeof actual.lstat>) => {
       if (String(args[0]) === faults.opened && faults.failing.delete('lstat'))
         throw injected('lstat');
-      return actual.lstat(...args);
+      const stats = await actual.lstat(...args);
+      if (String(args[0]) === faults.opened && faults.lstatOverride !== null) {
+        const mutate = faults.lstatOverride;
+        faults.lstatOverride = null;
+        return mutate(stats as import('node:fs').BigIntStats);
+      }
+      return stats;
     },
     link: async (...args: Parameters<typeof actual.link>) => {
       if (inVault(args[1])) {
         faults.trace.push('publish');
+        if (faults.linkErrorCode !== null) {
+          const code = faults.linkErrorCode;
+          faults.linkErrorCode = null;
+          throw Object.assign(new Error(`${code}: injected link failure`), { code });
+        }
         if (faults.failing.delete('link')) throw injected('link');
       }
-      return actual.link(...args);
+      await actual.link(...args);
+      if (inVault(args[1]) && faults.afterLink !== null) {
+        const hook = faults.afterLink;
+        faults.afterLink = null;
+        await hook(String(args[0]));
+      }
     },
     writeFile: async (...args: Parameters<typeof actual.writeFile>) => {
       if (faults.failing.has('write') && inVault(args[0])) {
@@ -63,16 +84,31 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       return actual.writeFile(...args);
     },
     open: async (...args: Parameters<typeof actual.open>) => {
+      if (
+        String(args[0]) === faults.root &&
+        args[1] === 'r' &&
+        faults.failing.delete('directory-open')
+      ) {
+        faults.trace.push('directory-open-fail');
+        throw Object.assign(new Error('EACCES: cannot open directory'), { code: 'EACCES' });
+      }
       if (inVault(args[0]) && args[1] === 'wx' && faults.failing.delete('open'))
         throw injected('open');
       const handle = await actual.open(...args);
       if (String(args[0]) === faults.root && args[1] === 'r') {
         const sync = handle.sync.bind(handle);
+        const close = handle.close.bind(handle);
         handle.sync = async () => {
           faults.trace.push('directory-sync');
           if (faults.failing.delete('directory-sync'))
             throw Object.assign(new Error('unsupported'), { code: 'EINVAL' });
           await sync();
+        };
+        handle.close = async () => {
+          faults.trace.push('directory-close');
+          await close();
+          if (faults.failing.delete('directory-close'))
+            throw Object.assign(new Error('EIO: directory close failed'), { code: 'EIO' });
         };
       }
       if (!inVault(args[0]) || args[1] === 'r') {
@@ -111,6 +147,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
               faults.trace.push('close');
               faults.events.push('close');
               await target.close();
+              if (faults.unlinkOnClose) {
+                faults.unlinkOnClose = false;
+                await actual.unlink(path);
+              }
               if (faults.rewriteOnClose) {
                 faults.rewriteOnClose = false;
                 await actual.writeFile(path, 'edited in place by another process');
@@ -192,6 +232,10 @@ afterEach(async () => {
   faults.opened = '';
   faults.beforeWrite = null;
   faults.beforeUnlink = null;
+  faults.afterLink = null;
+  faults.lstatOverride = null;
+  faults.linkErrorCode = null;
+  faults.unlinkOnClose = false;
   faults.rewriteOnClose = false;
   faults.replaceOnClose = false;
   for (const root of roots.splice(0)) {
@@ -327,9 +371,9 @@ describe('duplicating a note under file system faults', () => {
       const { root, service } = await vault();
       faults.root = root;
       faults.failing.add(step);
-      expect(await service.duplicateNote('A.md')).toMatchObject({
+      expect(await service.duplicateNote('A.md')).toEqual({
         ok: false,
-        message: expect.stringContaining(`injected failure at ${step}`),
+        message: `Cannot create A copy.md: ENOSPC: injected failure at ${step}`,
       });
       expect(faults.events).toEqual(['close', 'unlink']);
       expect((await readdir(root)).sort()).toEqual(['A.md', 'B.md']);
@@ -350,11 +394,11 @@ describe('duplicating a note under file system faults', () => {
 
     const result = await service.duplicateNote('A.md');
 
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.message).toContain('injected failure at write');
-      expect(result.message).toContain('injected failure at close');
-    }
+    expect(result).toEqual({
+      ok: false,
+      message:
+        'Cannot create A copy.md: ENOSPC: injected failure at write. close failed: ENOSPC: injected failure at close',
+    });
     expect(faults.events).toEqual(['close', 'unlink']);
     expect((await readdir(root)).sort()).toEqual(['A.md', 'B.md']);
     expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
@@ -418,7 +462,7 @@ describe('duplicating a note under file system faults', () => {
       ok: false,
       message: expect.stringContaining('incomplete write'),
     });
-    expect(await readdir(root)).not.toContain('A copy.md');
+    expect((await readdir(root)).sort()).toEqual(['A.md', 'B.md']);
     expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
     expect(service.snapshot()).toEqual(before);
     expect(await service.syncExternal()).toBeNull();
@@ -480,9 +524,231 @@ describe('publication of a duplicate', () => {
     faults.root = root;
     faults.failing.add('directory-sync');
     expect((await service.duplicateNote('A.md')).ok).toBe(true);
-    expect(faults.trace).toEqual(['file-sync', 'close', 'publish', 'unlink', 'directory-sync']);
+    expect(faults.trace).toEqual([
+      'file-sync',
+      'close',
+      'publish',
+      'unlink',
+      'directory-sync',
+      'directory-close',
+    ]);
     expect(await readFile(join(root, 'A copy.md'), 'utf8')).toBe(ORIGINAL);
     expect(await service.syncExternal()).toBeNull();
+  });
+
+  it.each([
+    ['directory-open'],
+    ['directory-sync'],
+    ['directory-close'],
+    ['directory-sync', 'directory-close'],
+  ])(
+    'keeps a published duplicate and graph consistent when %s fails in syncDirectory',
+    async (...steps) => {
+      const { root, service } = await vault();
+      faults.root = root;
+      for (const step of steps) faults.failing.add(step);
+
+      const result = await service.duplicateNote('A.md');
+
+      expect(result).toMatchObject({
+        ok: true,
+        note: { id: 'A copy.md', content: ORIGINAL },
+      });
+      expect(await readFile(join(root, 'A copy.md'), 'utf8')).toBe(ORIGINAL);
+      expect((await readdir(root)).sort()).toEqual(['A copy.md', 'A.md', 'B.md']);
+      expect(comparable(service.snapshot()).notes).toEqual(
+        comparable((await openVault(root)).snapshot()).notes,
+      );
+      expect(await service.syncExternal()).toBeNull();
+      expect(await service.duplicateNote('A.md')).toMatchObject({
+        ok: true,
+        note: { id: 'A copy 2.md', content: ORIGINAL },
+      });
+    },
+  );
+
+  it('keeps save() successful when syncDirectory close fails after rename', async () => {
+    const { root, service, baseline } = await vault();
+    faults.root = root;
+    faults.failing.add('directory-close');
+
+    const result = await service.save('A.md', 'updated [[B]]', baseline);
+
+    expect(result).toMatchObject({ ok: true, note: { id: 'A.md', content: 'updated [[B]]' } });
+    expect(await readFile(join(root, 'A.md'), 'utf8')).toBe('updated [[B]]');
+    expect(await service.syncExternal()).toBeNull();
+  });
+
+  it.each(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'])(
+    'reports filesystem hard-link limitation clearly when link() fails with %s',
+    async (code) => {
+      const { root, service } = await vault();
+      const before = service.snapshot();
+      faults.root = root;
+      faults.linkErrorCode = code;
+
+      const result = await service.duplicateNote('A.md');
+
+      expect(result).toEqual({
+        ok: false,
+        message: `Cannot create A copy.md: this filesystem does not support hard links required for safe duplication (${code})`,
+      });
+      expect((await readdir(root)).sort()).toEqual(['A.md', 'B.md']);
+      expect(await readFile(join(root, 'A.md'), 'utf8')).toBe(ORIGINAL);
+      expect(service.snapshot()).toEqual(before);
+      expect(await service.duplicateNote('A.md')).toMatchObject({
+        ok: true,
+        note: { id: 'A copy.md', content: ORIGINAL },
+      });
+    },
+  );
+
+  it('reports EACCES from link() as a standard creation failure without misclassifying it', async () => {
+    const { root, service } = await vault();
+    faults.root = root;
+    faults.linkErrorCode = 'EACCES';
+
+    const result = await service.duplicateNote('A.md');
+
+    expect(result).toEqual({
+      ok: false,
+      message: 'Cannot create A copy.md: EACCES: injected link failure',
+    });
+    expect((await readdir(root)).sort()).toEqual(['A.md', 'B.md']);
+  });
+
+  it.each([
+    [
+      'non-regular file (symlink)',
+      (s: import('node:fs').BigIntStats) => ({ ...s, isFile: () => false }),
+    ],
+    ['ino', (s: import('node:fs').BigIntStats) => ({ ...s, isFile: () => true, ino: s.ino + 1n })],
+    ['dev', (s: import('node:fs').BigIntStats) => ({ ...s, isFile: () => true, dev: s.dev + 1n })],
+    [
+      'size',
+      (s: import('node:fs').BigIntStats) => ({ ...s, isFile: () => true, size: s.size + 1n }),
+    ],
+    [
+      'birthtimeNs',
+      (s: import('node:fs').BigIntStats) => ({
+        ...s,
+        isFile: () => true,
+        birthtimeNs: s.birthtimeNs + 1n,
+      }),
+    ],
+    [
+      'mtimeNs',
+      (s: import('node:fs').BigIntStats) => ({ ...s, isFile: () => true, mtimeNs: s.mtimeNs + 1n }),
+    ],
+    [
+      'ctimeNs',
+      (s: import('node:fs').BigIntStats) => ({ ...s, isFile: () => true, ctimeNs: s.ctimeNs + 1n }),
+    ],
+  ])('refuses publication when only %s differs on the staged file', async (_field, mutate) => {
+    const { root, service } = await vault();
+    faults.root = root;
+    faults.lstatOverride = mutate;
+
+    const result = await service.duplicateNote('A.md');
+
+    expect(result).toEqual({
+      ok: false,
+      message: 'Cannot publish A copy.md: staged file changed',
+    });
+    expect(await readdir(root)).not.toContain('A copy.md');
+    expect(await readFile(faults.opened, 'utf8')).toBe(ORIGINAL);
+  });
+
+  it('does not delete a foreign replacement installed at the staged path after link() succeeds', async () => {
+    const { root, service } = await vault();
+    faults.root = root;
+    faults.afterLink = async (staged) => {
+      await rm(staged);
+      await writeFile(staged, 'foreign file at staged path');
+    };
+
+    const result = await service.duplicateNote('A.md');
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.message).toContain('Created A copy.md');
+      expect(result.message).toContain('file changed before cleanup and was left in place');
+    }
+    expect(await readFile(join(root, 'A copy.md'), 'utf8')).toBe(ORIGINAL);
+    expect(await readFile(faults.opened, 'utf8')).toBe('foreign file at staged path');
+  });
+
+  it('does not add a cleanup warning when the failed staged file is already gone (ENOENT)', async () => {
+    const { root, service } = await vault();
+    faults.root = root;
+    faults.failing.add('write');
+    faults.unlinkOnClose = true;
+
+    const result = await service.duplicateNote('A.md');
+
+    expect(result).toEqual({
+      ok: false,
+      message: 'Cannot create A copy.md: ENOSPC: injected failure at write',
+    });
+    expect((await readdir(root)).sort()).toEqual(['A.md', 'B.md']);
+  });
+
+  it('reports stat failure details and leaves staged file untouched when stat fails', async () => {
+    const { root, service } = await vault();
+    faults.root = root;
+    faults.failing.add('stat');
+
+    const result = await service.duplicateNote('A.md');
+
+    expect(result).toEqual({
+      ok: false,
+      message:
+        'Cannot create A copy.md: ENOSPC: injected failure at stat. Check A copy.md: ENOSPC: injected failure at stat',
+    });
+  });
+
+  it('uses the normal staged name at 255 bytes and falls back to copy.md at 256 bytes', async () => {
+    const { root, service } = await vault();
+    // Staged name format: `.${base}.${12-hex}.synora-tmp` => overhead = 1 + 1 + 12 + 11 = 25 bytes.
+    // Target `${stem} copy.md` has length stem.length + 8.
+    // So total staged length = stem.length + 8 + 25 = stem.length + 33.
+    const exactStem = 'a'.repeat(222); // 222 + 33 = 255 bytes
+    const overStem = 'b'.repeat(223); // 223 + 33 = 256 bytes
+    await writeFile(join(root, `${exactStem}.md`), 'exact');
+    await writeFile(join(root, `${overStem}.md`), 'over');
+    await service.syncExternal();
+
+    faults.root = root;
+    expect((await service.duplicateNote(`${exactStem}.md`)).ok).toBe(true);
+    expect(faults.opened).toContain(`.${exactStem} copy.md.`);
+
+    expect((await service.duplicateNote(`${overStem}.md`)).ok).toBe(true);
+    expect(faults.opened).toContain('/.copy.md.');
+
+    // createNote with >255-byte name must NOT silently substitute .copy.md
+    faults.opened = '';
+    const tooLong = await service.createNote('', 'c'.repeat(253));
+    expect(tooLong.ok).toBe(false);
+    expect(faults.opened).toBe('');
+  });
+
+  it('handles .md suffix in createNote, indexed-but-deleted collisions, and untracked createUntitled collisions', async () => {
+    const { root, service } = await vault();
+
+    const withExt = await service.createNote('', 'Draft.md');
+    expect(withExt).toMatchObject({ ok: true, note: { id: 'Draft.md' } });
+
+    await rm(join(root, 'A.md'));
+    expect(await service.createNote('', 'A')).toEqual({
+      ok: false,
+      message: 'A.md already exists',
+    });
+
+    await writeFile(join(root, 'Untitled.md'), 'external');
+    expect(await service.createUntitled()).toMatchObject({
+      ok: true,
+      note: { id: 'Untitled 2.md' },
+    });
   });
 });
 
