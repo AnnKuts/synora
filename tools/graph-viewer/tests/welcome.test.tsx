@@ -113,6 +113,20 @@ describe('File menu on the welcome screen', () => {
 });
 
 describe('starting a local note', () => {
+  it('offers one primary New note action when the desktop supports local notes', () => {
+    const cancel = async () => ({ ok: false as const, cancelled: true as const });
+    const html = renderToStaticMarkup(
+      <Welcome
+        onNewNote={cancel}
+        onCreateVault={cancel}
+        onOpenVault={cancel}
+        onOpened={() => undefined}
+      />,
+    );
+    expect(html.match(/<button/g)).toHaveLength(3);
+    expect(html.match(/New note/g)).toHaveLength(1);
+    expect(html).toMatch(/button primary.*New note.*Open existing vault.*Create new vault/);
+  });
   it('keeps the welcome screen to Open existing vault and Create new vault without New note', () => {
     const cancel = async () => ({ ok: false as const, cancelled: true as const });
     const html = renderToStaticMarkup(

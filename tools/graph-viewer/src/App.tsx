@@ -357,22 +357,22 @@ export function App({
     source.deleteEntry === undefined
       ? []
       : [{ label: 'Delete', icon: faTrashCan, onSelect: () => void deleteEntry(path) }];
+  const creationItems = (folder: string): MenuItem[] =>
+    canCreate
+      ? [
+          {
+            label: 'New note',
+            icon: faFileCirclePlus,
+            onSelect: () => startEntry('note', folder),
+          },
+          {
+            label: 'New folder',
+            icon: faFolderPlus,
+            onSelect: () => startEntry('folder', folder),
+          },
+        ]
+      : [];
   const explorerItems = (target: ExplorerTarget): MenuItem[] => {
-    const create = (folder: string): MenuItem[] =>
-      canCreate
-        ? [
-            {
-              label: 'New note',
-              icon: faFileCirclePlus,
-              onSelect: () => startEntry('note', folder),
-            },
-            {
-              label: 'New folder',
-              icon: faFolderPlus,
-              onSelect: () => startEntry('folder', folder),
-            },
-          ]
-        : [];
     const pasteItem = (folder: string): MenuItem[] =>
       source.duplicateNote === undefined
         ? []
@@ -390,10 +390,10 @@ export function App({
           ];
     switch (target.kind) {
       case 'root':
-        return [...create(''), ...pasteItem('')];
+        return [...creationItems(''), ...pasteItem('')];
       case 'folder':
         return [
-          ...create(target.path),
+          ...creationItems(target.path),
           ...pasteItem(target.path),
           ...revealItem(target.path),
           ...deleteItem(target.path),
@@ -421,8 +421,8 @@ export function App({
               ]),
           ...(source.duplicateNote
             ? [
-                { label: 'Copy', icon: faCopy, onSelect: () => setCopiedNoteId(id) },
                 { label: 'Duplicate', icon: faCopy, onSelect: () => void duplicate(id) },
+                { label: 'Copy', icon: faCopy, onSelect: () => setCopiedNoteId(id) },
                 ...pasteItem(folderOf(id)),
               ]
             : []),
@@ -690,6 +690,7 @@ export function App({
     [vaultControls],
   );
   const vaultItems: MenuItem[] = [
+    ...creationItems(''),
     ...revealItem(''),
     {
       label: 'Open another vault',
