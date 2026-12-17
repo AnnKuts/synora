@@ -1,0 +1,446 @@
+# Product requirements
+
+This document defines the user stories, functional requirements, acceptance
+criteria, extensions, and non-functional requirements for Synora across its
+Core, Desktop, and CLI subsystems. Existing identifiers (`US`, `FR`, `AC`,
+`EXT`, `NFR`) are preserved continuously without renumbering.
+
+## User stories
+
+| ID    | Subsystem | Name                             | Description                                                                                                                                                              |
+| ----- | --------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| US-01 | Core      | Directory scanning               | As a user, I want to point Synora at a directory and collect all `.md` files in it so the engine processes only Markdown notes.                                          |
+| US-02 | Core      | Metadata and link extraction     | As a user, I want `title`, `aliases`, `tags` from YAML frontmatter and `[[wiki-links]]` from note text extracted automatically so I do not maintain links manually.      |
+| US-03 | Core      | Knowledge graph construction     | As a user, I want a directed graph where notes are vertices and resolved links are edges so I can inspect the structure of my vault.                                     |
+| US-04 | Core      | Link resolution                  | As a user, I want wiki-links resolved by path, filename, `title`, and `aliases` so graph edges match my notes.                                                           |
+| US-05 | Core      | Problem link reporting           | As a user, I want a list of `unresolved` and `ambiguous` links with their source notes so I can fix broken references.                                                   |
+| US-06 | Core      | Incoming and outgoing links      | As a user, I want to query which notes link to a note and which notes it links to so I understand its local context.                                                     |
+| US-07 | Core      | Shortest path                    | As a user, I want to find the shortest directed chain of links between two notes so I can discover indirect connections.                                                 |
+| US-08 | Core      | Isolated notes                   | As a user, I want to list notes with neither incoming nor outgoing edges so I can find unlinked notes.                                                                   |
+| US-09 | Core      | Connected groups                 | As a user, I want to list weakly connected components so I can see separate clusters in the vault.                                                                       |
+| US-10 | Core      | Cycle detection                  | As a user, I want to detect directed link cycles so I can inspect circular references.                                                                                   |
+| US-11 | Core      | Incremental updates              | As a user, I want to update the graph after adding, editing, or deleting notes without rebuilding the whole vault.                                                       |
+| US-12 | Core      | Unicode support                  | As a user, I want canonically equivalent Unicode characters in note names and links to match reliably.                                                                   |
+| US-13 | Desktop   | Vault lifecycle                  | As a desktop user, I want to open an existing folder, create a new empty vault, and switch or close vaults safely without losing unsaved edits.                          |
+| US-14 | Desktop   | Note and folder management       | As a desktop user, I want to create notes and folders, duplicate or copy/paste notes across folders, rename notes without breaking links, and delete items to Trash.     |
+| US-15 | Desktop   | Note reading and editing         | As a desktop user, I want to read formatted Markdown notes, edit raw text with shortcuts and snippets, and save changes reliably.                                        |
+| US-16 | Desktop   | Visual graph exploration         | As a desktop user, I want to switch workspace modes, explore the graph in 2D or 3D, filter by tags, inspect node/edge details, and keep my node layout per vault.        |
+| US-17 | Desktop   | External sync and recovery       | As a desktop user, I want external file changes reflected automatically, edit conflicts handled without silent overwrites, and interrupted saves or renames recoverable. |
+| US-18 | CLI       | Command-line analysis and launch | As a CLI user, I want to inspect vault structure and link problems from the terminal and launch the desktop app on a chosen directory.                                   |
+
+## Functional requirements
+
+| ID    | Subsystem | Requirement                                                                 | Related user story | Acceptance criteria |
+| ----- | --------- | --------------------------------------------------------------------------- | ------------------ | ------------------- |
+| FR-01 | Core      | Directory scanning                                                          | US-01              | AC-01.1 – AC-01.4   |
+| FR-02 | Core      | Metadata and link extraction                                                | US-02              | AC-02.1 – AC-02.6   |
+| FR-03 | Core      | Knowledge graph construction                                                | US-03              | AC-03.1 – AC-03.8   |
+| FR-04 | Core      | Link resolution                                                             | US-04              | AC-04.1 – AC-04.5   |
+| FR-05 | Core      | Problem link reporting                                                      | US-05              | AC-05.1 – AC-05.6   |
+| FR-06 | Core      | Incoming and outgoing links                                                 | US-06              | AC-06.1 – AC-06.4   |
+| FR-07 | Core      | Shortest path                                                               | US-07              | AC-07.1 – AC-07.5   |
+| FR-08 | Core      | Isolated notes                                                              | US-08              | AC-08.1 – AC-08.3   |
+| FR-09 | Core      | Connected groups                                                            | US-09              | AC-09.1 – AC-09.4   |
+| FR-10 | Core      | Cycle detection                                                             | US-10              | AC-10.1 – AC-10.4   |
+| FR-11 | Core      | Incremental updates                                                         | US-11              | AC-11.1 – AC-11.8   |
+| FR-12 | Core      | Unicode normalization                                                       | US-12              | AC-12.1 – AC-12.6   |
+| FR-13 | Desktop   | Vault opening, creation, switching, and service-folder exclusion            | US-13              | AC-13.1 – AC-13.4   |
+| FR-14 | Desktop   | Note and folder creation and Explorer navigation                            | US-14              | AC-14.1 – AC-14.5   |
+| FR-15 | Desktop   | Note duplication and internal clipboard Copy/Paste                          | US-14              | AC-15.1 – AC-15.5   |
+| FR-16 | Desktop   | Deletion to Trash and in-app note renaming                                  | US-14              | AC-16.1 – AC-16.4   |
+| FR-17 | Desktop   | Note preview, editing, formatting shortcuts, snippets, and Save flow        | US-15              | AC-17.1 – AC-17.6   |
+| FR-18 | Desktop   | Workspace modes, 2D/3D graph views, tag filtering, and persisted layouts    | US-16              | AC-18.1 – AC-18.5   |
+| FR-19 | Desktop   | External change synchronization, conflict resolution, and leftover recovery | US-17              | AC-19.1 – AC-19.5   |
+| FR-20 | CLI       | CLI graph commands, desktop launcher, and exit codes                        | US-18              | AC-20.1 – AC-20.4   |
+
+## Core acceptance criteria (`US-01` – `US-12`)
+
+### US-01. Directory scanning
+
+- **AC-01.1**: Given a directory, Synora finds all `.md` files recursively,
+  including nested directories. By default (library and CLI), hidden directories
+  are included; callers can opt in to skipping specific folder names via
+  `excludedDirectories`.
+- **AC-01.2**: For each Markdown file, the scanner returns the filename with
+  extension, relative path, and UTF-8 content.
+- **AC-01.3**: Files with other extensions are ignored.
+- **AC-01.4**: An empty directory returns an empty list. A missing or unreadable
+  directory rejects with `ScanError`.
+
+### US-02. Metadata and link extraction
+
+- **AC-02.1**: Valid YAML frontmatter populates `title`, `aliases`, and `tags`
+  according to the [syntax reference](../reference/syntax.md#frontmatter-and-metadata).
+- **AC-02.2**: Wiki-links are extracted according to the
+  [wiki-link rules](../reference/syntax.md#wiki-links-and-link-resolution).
+- **AC-02.3**: Notes without frontmatter or without optional fields parse
+  without errors.
+- **AC-02.4**: Syntactically invalid YAML frontmatter records a diagnostic and
+  does not fail the build. The note remains in the graph, its filename (without
+  `.md`) is used as `title`, invalid metadata is ignored, and body wiki-links
+  are still extracted.
+- **AC-02.5**: The custom Markdown parser recognizes fenced and indented code
+  blocks, headings, lists, inline code, and standard Markdown links (plus the
+  constructs added in EXT-01 and EXT-02).
+- **AC-02.6**: Wiki-links are extracted from paragraphs, headings, and list
+  items, and ignored inside code blocks and inline code.
+
+### US-03. Knowledge graph construction
+
+- **AC-03.1**: Each scanned Markdown file becomes a distinct vertex in a
+  directed graph.
+- **AC-03.2**: A uniquely resolved wiki-link from note A to note B creates a
+  directed edge `A -> B`.
+- **AC-03.3**: `unresolved` and `ambiguous` links do not create edges.
+- **AC-03.4**: Notes with no links remain vertices in the graph.
+- **AC-03.5**: Two distinct files remain distinct vertices even if they share
+  the same filename or `title`.
+- **AC-03.6**: Multiple resolved links from A to B produce a single directed
+  edge and do not inflate `inDegree` or `outDegree`.
+- **AC-03.7**: A resolved self-link creates a self-loop edge `A -> A`.
+- **AC-03.8**: Callers can query all vertices and all directed edges after a
+  build.
+
+### US-04. Link resolution
+
+- **AC-04.1**: Targets are resolved by path (if the target contains `/`), or by
+  priority order: filename without `.md`, frontmatter `title`, then `aliases`.
+- **AC-04.2**: Exactly one candidate produces status `resolved` with that
+  target.
+- **AC-04.3**: Zero candidates produce status `unresolved`.
+- **AC-04.4**: Multiple candidates at the winning tier produce status
+  `ambiguous`; the engine never picks one arbitrarily.
+- **AC-04.5**: Paths, filenames, `title`, `aliases`, and link targets are
+  normalized to NFC before comparison.
+
+### US-05. Problem link reporting
+
+- **AC-05.1**: `getProblemLinks()` returns all `unresolved` and `ambiguous`
+  links.
+- **AC-05.2**: Each entry includes raw link text, status, and the source note's
+  relative path (`NoteId`).
+- **AC-05.3**: Each `ambiguous` entry includes all matching candidate `NoteId`s.
+- **AC-05.4**: `resolved` links are excluded from `getProblemLinks()`.
+- **AC-05.5**: If there are no problem links, an empty list is returned.
+- **AC-05.6**: Every occurrence is reported separately, even when repeated in
+  the same note.
+
+### US-06. Incoming and outgoing links
+
+- **AC-06.1**: `getOutgoing(noteId)` returns notes linked to by `noteId`.
+- **AC-06.2**: `getIncoming(noteId)` returns notes that link to `noteId`.
+- **AC-06.3**: `inDegree` equals the count of incoming edges and `outDegree`
+  equals the count of outgoing edges.
+- **AC-06.4**: Notes without incoming or outgoing edges return empty lists and
+  degree `0`.
+
+### US-07. Shortest path
+
+- **AC-07.1**: When a directed path exists from `from` to `to`,
+  `findShortestPath(from, to)` returns the sequence of `NoteId`s from `from` to
+  `to`.
+- **AC-07.2**: When multiple shortest paths exist, one of minimum edge count is
+  returned.
+- **AC-07.3**: Every adjacent pair in the returned array is a directed edge in
+  the graph.
+- **AC-07.4**: When `from === to`, `[from]` (length 0 edges) is returned.
+- **AC-07.5**: When no directed path exists, `null` is returned.
+
+### US-08. Isolated notes
+
+- **AC-08.1**: A note is isolated if and only if both `inDegree` and `outDegree`
+  are `0`.
+- **AC-08.2**: `getIsolatedNotes()` returns all isolated notes.
+- **AC-08.3**: If every note has at least one incident edge, an empty list is
+  returned.
+
+### US-09. Connected groups
+
+- **AC-09.1**: `getWeaklyConnectedComponents()` groups notes ignoring edge
+  direction.
+- **AC-09.2**: Every vertex belongs to exactly one component.
+- **AC-09.3**: An isolated note forms a single-vertex component.
+- **AC-09.4**: Each component lists its member `NoteId`s.
+
+### US-10. Cycle detection
+
+- **AC-10.1**: `findCycle()` detects directed cycles.
+- **AC-10.2**: If a cycle exists, it returns a closed chain `[a, ..., a]` where
+  each step is a directed edge.
+- **AC-10.3**: A self-loop is a cycle of length 1 (`[a, a]`).
+- **AC-10.4**: If the graph is acyclic, `null` is returned.
+
+### US-11. Incremental updates
+
+- **AC-11.1**: Adding a file inserts its vertex and updates affected links.
+- **AC-11.2**: Modifying a file updates its metadata, outgoing links, and edges.
+- **AC-11.3**: Deleting a file removes its vertex and incident edges and
+  re-evaluates links from other notes that depended on it.
+- **AC-11.4**: Changing `title`, `aliases`, or note existence re-resolves
+  dependent links, including previously `unresolved` or `ambiguous` links.
+- **AC-11.5**: Within one `update()` call, each added or modified file is parsed
+  at most once; unchanged files are not re-parsed.
+- **AC-11.6**: After `update()`, vertices, edges, metadata, and link statuses
+  match a full `build()` of the same directory state.
+- **AC-11.7**: Path changes in `update()` are represented as a deletion of the
+  old path and addition of the new path (dedicated link-rewriting rename is
+  covered by EXT-03).
+- **AC-11.8**: Dependent links are located through reverse indexes so local
+  edits avoid full graph traversal.
+
+### US-12. Unicode support
+
+- **AC-12.1**: The engine implements NFC and NFD normalization per Unicode
+  Standard Annex #15 (Unicode 18.0.0).
+- **AC-12.2**: Canonically equivalent strings normalize to identical code point
+  sequences.
+- **AC-12.3**: Filenames, relative paths, `title`, `aliases`, and link targets
+  are normalized to NFC before matching.
+- **AC-12.4**: Normalization preserves letter case.
+- **AC-12.5**: Distinct notes that collide after NFC normalization at the same
+  resolution tier produce an `ambiguous` link and remain separate vertices.
+- **AC-12.6**: Original file bytes, filenames, and metadata values are not
+  mutated by normalization.
+
+## Core extensions (`EXT-01` – `EXT-06`)
+
+All six extensions are implemented and tested.
+
+### EXT-01. Block quotes, Obsidian callouts, thematic breaks, and setext headings
+
+- **EXT-01.1**: The Markdown parser recognizes block quotes (`>`) per CommonMark
+  0.31.2 §5.1, including nesting, lazy paragraph continuation, and nested code
+  or list blocks.
+- **EXT-01.2**: A block quote whose first line starts with `[!type]` (with
+  optional `+` or `-` fold marker) produces a `callout` node while keeping the
+  marker text in the first paragraph.
+- **EXT-01.3**: Thematic breaks (`***`, `---`, `___`) and setext headings
+  (`===`, `---`) follow CommonMark 0.31.2 §§4.1 and 4.3.
+- **EXT-01.4**: Wiki-links are extracted from block quote, callout, and setext
+  heading text, and ignored inside code blocks inside quotes or indented lines
+  after thematic breaks and setext headings.
+
+### EXT-02. HTML blocks and inline HTML
+
+- **EXT-02.1**: The Markdown parser recognizes all seven CommonMark 0.31.2 §4.6
+  HTML block start and end conditions, including inside quotes and list items.
+- **EXT-02.2**: The inline parser recognizes raw HTML (tags, comments,
+  processing instructions, declarations, CDATA) per CommonMark 0.31.2 §6.6.
+- **EXT-02.3**: Wiki-links inside HTML blocks, HTML comments, and tag attributes
+  are ignored; text between inline tags (such as `<span>[[Note]]</span>`) is
+  still searched.
+
+### EXT-03. Note renaming with wiki-link rewriting
+
+- **EXT-03.1**: `renameNote(from, to)` moves the note file and rewrites every
+  `resolved` wiki-link targeting `from`, including repeated links and
+  self-links.
+- **EXT-03.2**: Only the link target inside `[[...]]` changes; headings, display
+  labels, BOM, line endings, and all surrounding bytes remain untouched.
+- **EXT-03.3**: The replacement target is chosen using the standard resolution
+  rules so each rewritten link resolves uniquely to `to`.
+- **EXT-03.4**: Invalid paths, existing destinations, stale files, non-UTF-8
+  files, unaddressable destinations, unrepresentable rewrites, or renames that
+  would alter the meaning of any other link are rejected with `RenameError`
+  before any file is written.
+- **EXT-03.5**: After writing, the engine updates incrementally and matches a
+  full `build()`.
+
+### EXT-04. Strongly connected components and elementary cycles
+
+- **EXT-04.1**: `getStronglyConnectedComponents()` partitions all vertices into
+  strongly connected components (iterative Tarjan).
+- **EXT-04.2**: `iterateElementaryCycles()` lazily yields every elementary
+  directed cycle once in closed form starting from its smallest `NoteId`
+  (iterative Johnson).
+- **EXT-04.3**: Both operations handle deep chains without call-stack overflow
+  and produce identical results after `update()` and `build()`.
+
+### EXT-05. PageRank
+
+- **EXT-05.1**: `getPageRank(options)` runs power iteration over unique directed
+  edges with configurable `damping` (default `0.85`), redistributing dangling
+  node rank uniformly across all notes.
+- **EXT-05.2**: Iteration stops when the L1 change drops below `tolerance`
+  (default `1e-10`) or after `maxIterations` (default `100`), reporting
+  `iterations` and `converged`. Ranks sum to `1`.
+- **EXT-05.3**: Ranks are invariant under note renaming and identical after
+  `update()` and `build()`.
+
+### EXT-06. Shared-tag relations
+
+- **EXT-06.1**: Two distinct notes have a tag relation when they share at least
+  `minSharedTags` tags (default `1`), compared as exact strings without case
+  folding or Unicode normalization.
+- **EXT-06.2**: Each unordered pair appears at most once, ordered by `NoteId`,
+  with sorted deduplicated `sharedTags`.
+- **EXT-06.3**: The engine exposes `iterateTagRelations()`,
+  `getTagRelatedNotes()`, and `getSharedTags()`, rejecting unknown notes with
+  `UnknownNoteError` and invalid thresholds with `RangeError`.
+- **EXT-06.4**: The tag index updates incrementally on `update()` and
+  `renameNote()` and matches a full `build()`.
+- **EXT-06.5**: Tag relations are separate from wiki-link edges and do not alter
+  `getEdges()`, degrees, isolated notes, paths, components, cycles, or PageRank.
+- **EXT-06.6**: The desktop graph viewer displays tag relations only when the
+  user enables the optional tag layer, styled as dashed undirected curves, with
+  a truncation notice above 3,000 relations.
+
+## Desktop and CLI acceptance criteria (`FR-13` – `FR-20`)
+
+### FR-13. Vault opening, creation, switching, and service-folder exclusion (`US-13`)
+
+- **AC-13.1**: Launching without a vault directory shows the welcome screen with
+  **Open existing vault** and **Create new vault** actions.
+- **AC-13.2**: Creating a vault accepts a new directory or an existing empty
+  directory, rejects non-empty directories or file paths without writing, and
+  displays an error message on failure.
+- **AC-13.3**: Switching or closing a vault with unsaved edits prompts to save,
+  discard, or cancel; closing the window with unsaved edits prompts to keep
+  editing or discard.
+- **AC-13.4**: The desktop app excludes `.git`, `.obsidian`, `.synora`, and
+  `.trash` from scanning, watching, and explorer listings so service files do
+  not create false links or ambiguity.
+
+### FR-14. Note and folder creation and Explorer navigation (`US-14`)
+
+- **AC-14.1**: Users can create a note or folder inside any existing folder or
+  at the vault root (via folder context menus, right-clicking empty space in the
+  **Files** panel including in an empty vault, or **synora -> New note** /
+  `Cmd+N` / `Ctrl+N`).
+- **AC-14.2**: New note creation appends `.md` if omitted, rejects empty names,
+  path separators, traversal, control characters, and existing paths without
+  overwriting, and adds the new note to the graph incrementally.
+- **AC-14.3**: Creating a note opens it in Edit mode; if another note has
+  unsaved changes, the app prompts before navigating away.
+- **AC-14.4**: Empty folders appear alongside populated folders in the file
+  tree; clicking empty space in the **Files** panel clears the active note
+  selection.
+- **AC-14.5**: Users can reveal the vault or selected entry in the OS file
+  manager (**Reveal in Finder** / **Show in folder**).
+
+### FR-15. Note duplication and internal clipboard Copy/Paste (`US-14`)
+
+- **AC-15.1**: Users can duplicate a note via its context menu or `Cmd+D` /
+  `Ctrl+D` (outside text fields), creating `Name copy.md`, `Name copy 2.md`, and
+  so on without overwriting existing files.
+- **AC-15.2**: Users can copy a note (`Copy` or `Cmd+C` / `Ctrl+C` outside text
+  fields with no text selected) and paste it into any folder or the vault root
+  (`Paste` or `Cmd+V` / `Ctrl+V`), keeping clipboard state synced across renames
+  and clearing it when the source note is deleted or the vault changes.
+- **AC-15.3**: Duplicating or pasting a note with unsaved changes prompts the
+  user to save first or cancel.
+- **AC-15.4**: Copied notes preserve file contents, metadata, wiki-links, BOM,
+  and line endings, and update the graph incrementally.
+- **AC-15.5**: If the destination filesystem rejects safe copy publication (for
+  example, volumes without hard-link support), the operation fails with an error
+  message without overwriting existing files or leaving visible partial `.md`
+  files.
+
+### FR-16. Deletion to Trash and in-app note renaming (`US-14`)
+
+- **AC-16.1**: Deleting a note or folder requires confirmation and moves the
+  target to the system Trash, removing deleted notes from the graph while
+  leaving incoming wiki-links in other notes as `unresolved`.
+- **AC-16.2**: Deleting an open note closes it (even if it has unsaved changes)
+  and removes it from navigation history.
+- **AC-16.3**: Renaming a note from the explorer rewrites resolved wiki-links
+  via `renameNote()` (EXT-03) and updates the open note and graph.
+- **AC-16.4**: Renaming a note is blocked when another note with unsaved edits
+  contains links that would need to be rewritten.
+
+### FR-17. Note preview, editing, formatting shortcuts, snippets, and Save flow (`US-15`)
+
+- **AC-17.1**: View mode renders Markdown structure (including Obsidian
+  callouts, tables, inline emphasis, strikethrough, `==highlight==`, and local
+  vault images), opens resolved wiki-links on click, marks unresolved links, and
+  presents candidate buttons for ambiguous links.
+- **AC-17.2**: Edit mode provides formatting shortcuts (`Cmd/Ctrl+B/I/E`,
+  `Cmd/Ctrl+Shift+X/H/7/8/9/.`) and six built-in snippets (`;note`, `;meta`,
+  `;link`, `;todo`, `;code`, `;callout`) via `Tab`, `/`, or `Cmd/Ctrl+Shift+P`
+  with placeholder navigation.
+- **AC-17.3**: Saving via the editor footer **Save** button or `Cmd+S` /
+  `Ctrl+S` writes changes, updates the graph incrementally, and switches back to
+  View mode.
+- **AC-17.4**: Unsaved edits show an indicator and prompt **Save / Discard /
+  Keep editing** before switching notes.
+- **AC-17.5**: Non-UTF-8 files, files with mixed line endings, read-only files,
+  files with extra hard links, or files owned by another user open read-only.
+- **AC-17.6**: Uniform CRLF line endings and UTF-8 BOM are preserved across
+  saves.
+
+### FR-18. Workspace modes, 2D/3D graph views, tag filtering, and persisted layouts (`US-16`)
+
+- **AC-18.1**: Users can switch between **Notes**, **Split**, and **Graph**
+  modes, resize panes by dragging or arrow keys, collapse the sidebar, and
+  toggle the details panel; layout preferences persist across restarts.
+- **AC-18.2**: The graph displays notes and directed edges in 2D by default and
+  supports switching to an interactive 3D view with shared selection, tag
+  filtering, and shared-tag layer state (falling back cleanly to 2D if WebGL is
+  unavailable).
+- **AC-18.3**: Clicking a tag in the Tags tab or note header dims non-matching
+  notes and edges in the graph without altering layout or vault statistics.
+- **AC-18.4**: Selecting a node or edge shows its metadata, degrees, neighbors,
+  or supporting wiki-links in the details panel; opening a note centers the
+  camera on its neighborhood.
+- **AC-18.5**: Dragged 2D and 3D node positions (including 3D pins) persist per
+  vault and can be unpinned or reset.
+
+### FR-19. External change synchronization, conflict resolution, and leftover recovery (`US-17`)
+
+- **AC-19.1**: External additions, edits, renames, and deletions on disk are
+  detected and applied incrementally; clean open notes reload automatically and
+  deleted open notes close.
+- **AC-19.2**: If an externally modified note has unsaved edits in the editor,
+  normal Save is disabled and a conflict banner offers **Copy**, **Reload**
+  (with confirmation), and **Overwrite** (with confirmation tied to the observed
+  on-disk version; newer edits trigger a new conflict).
+- **AC-19.3**: If an open edited note is deleted on disk, the conflict banner
+  offers to recreate it at the same path with the editor text (without
+  overwriting if a competing file appears meanwhile) or copy the text.
+- **AC-19.4**: File-watcher failures show an error notice, recover watching
+  automatically, and resynchronize missed changes; temporarily missing vault
+  folders do not wipe the graph.
+- **AC-19.5**: Opening a vault detects hidden leftover files from interrupted
+  saves or renames and offers non-destructive **Restore as note** (never
+  overwriting existing files) and **Reveal in Finder** actions without deleting
+  leftovers automatically.
+
+### FR-20. CLI graph commands, desktop launcher, and exit codes (`US-18`)
+
+- **AC-20.1**: `synora` supports `build`, `notes`, `edges`, `links`, `problems`,
+  `path`, `isolated`, `components`, `cycles`, `visualize`, `open`, and
+  `--help`/`-h`.
+- **AC-20.2**: `visualize <directory>` and `open [directory]` validate directory
+  paths before launching Electron and forward termination signals cleanly.
+- **AC-20.3**: Exit codes are `0` on success, `1` on directory/note/launch
+  failures, and `2` on invalid CLI arguments.
+- **AC-20.4**: Each CLI graph command builds from disk without persistent state
+  and outputs deterministic plain text.
+
+## Non-functional requirements
+
+| ID     | Subsystem      | Requirement                                                                                                                                                                                                                                                                                                                              | Status      |
+| ------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| NFR-01 | Core           | Engine is a standalone, UI-independent TypeScript library with a typed public API.                                                                                                                                                                                                                                                       | Implemented |
+| NFR-02 | Core           | Core Markdown parser is implemented in TypeScript without third-party Markdown parser dependencies.                                                                                                                                                                                                                                      | Implemented |
+| NFR-03 | Core           | Core parser does not render Markdown to HTML; tables and reference links remain out of core parser scope.                                                                                                                                                                                                                                | Implemented |
+| NFR-04 | Core           | Unicode NFC/NFD normalization is implemented in TypeScript without external normalization libraries or `String.prototype.normalize()`.                                                                                                                                                                                                   | Implemented |
+| NFR-05 | Core           | Unicode tables are loaded from official Unicode Character Database (UCD) 18.0.0 files; NFKC/NFKD are out of scope.                                                                                                                                                                                                                       | Implemented |
+| NFR-06 | Core           | Graph analysis queries run on demand without mutating the graph and are not eagerly recomputed after every `update()`.                                                                                                                                                                                                                   | Implemented |
+| NFR-07 | Core           | Query results always reflect the state after the last completed `build()`, `update()`, or `renameNote()`.                                                                                                                                                                                                                                | Implemented |
+| NFR-08 | Core           | Unchanged files are not re-parsed during `update()`; dependent links re-resolve from in-memory data using reverse indexes.                                                                                                                                                                                                               | Implemented |
+| NFR-09 | Core           | Incremental update cost scales with changed notes and dependent links rather than total vault size when changes are local.                                                                                                                                                                                                               | Implemented |
+| NFR-10 | Core / Desktop | Compiled library and CLI target Node.js `>=20`; repository development and Electron desktop builds require Node.js `>=22.12.0`.                                                                                                                                                                                                          | Implemented |
+| NFR-11 | Desktop        | Renderer runs with `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true`; assets and local vault images load only via `synora://app` under a strict CSP (no outbound network requests or `dangerouslySetInnerHTML`); IPC validates sender origin and arguments; filesystem access rejects symlinks and path traversal. | Implemented |
+| NFR-12 | Core / Desktop | Note saves and link-rewriting renames replace individual files atomically while preserving permissions, macOS metadata, BOM, and uniform CRLF, verify content baselines before overwriting, and never overwrite competing files when creating or duplicating notes.                                                                      | Implemented |
+| NFR-13 | Desktop        | File-watcher failures recover automatically without losing graph state, and leftover files from interrupted saves or renames are never deleted automatically.                                                                                                                                                                            | Implemented |
+
+## Implementation status
+
+All core requirements (`US-01` – `US-12`, `FR-01` – `FR-12`), core extensions
+(`EXT-01` – `EXT-06`), desktop and CLI requirements (`US-13` – `US-18`, `FR-13`
+– `FR-20`), and non-functional requirements (`NFR-01` – `NFR-13`) are
+implemented. See the [requirements traceability matrix](traceability.md) for
+component mappings and verified test coverage (including explicitly flagged
+partial-coverage areas), and [testing results](../testing/results.md) for
+measured coverage and mutation scores.

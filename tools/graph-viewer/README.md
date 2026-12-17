@@ -1,166 +1,163 @@
-# synora Graph Viewer
+# Synora Graph Viewer (Desktop & Browser UI)
 
-Інтерактивний переглядач графа, який будує `SynoraEngine`. Працює як десктопний застосунок Electron (`synora visualize`) або як сторінка в браузері для розробки. Це допоміжний інструмент, а не частина бібліотеки чи вимог MVP.
+Technical documentation for the Electron desktop application and React graph
+viewer in `tools/graph-viewer/`.
 
-Стек: React 19, TypeScript, Vite, Cytoscape.js, react-force-graph-3d (Three.js) для необов'язкового 3D-режиму, звичайний CSS, Electron, іконки Font Awesome Free (SVG, вбудовані в збірку), шрифти IBM Plex Sans і IBM Plex Mono (WOFF2, вбудовані в збірку).
+For end-user workflows, keyboard shortcuts, and snippets, see the
+[desktop application guide](../../docs/guides/desktop.md). For macOS `.app` /
+`.dmg` packaging and release verification, see
+[macOS desktop distribution](../../docs/desktop-packaging.md).
 
-## Перша нотатка та копії
+## Stack
 
-На стартовому екрані виберіть **Open existing vault** для наявної папки або **Create new vault** для нової. Щоб додати нотатку або папку в корені, клацніть правою кнопкою на вільному місці панелі Files, навіть якщо папка порожня.
+React 19, TypeScript, Vite, Cytoscape.js (2D graph), `react-force-graph-3d` /
+Three.js (lazy-loaded 3D graph), plain CSS with custom properties, Electron 45,
+Font Awesome Free SVG icons (`@fortawesome/free-solid-svg-icons`), and offline
+bundled WOFF2 fonts (`@fontsource/ibm-plex-sans`, `@fontsource/ibm-plex-mono`).
 
-У відкритій папці меню **synora** → **New note** або ⌘N / Ctrl+N пропонує ввести ім’я нотатки в корені. Для вкладеної папки виберіть **New note** у її контекстному меню. Меню **synora** → **Reveal in Finder** (або **Show in folder**) показує розташування папки.
+## Development workflows
 
-**Duplicate** у меню нотатки або ⌘D / Ctrl+D поза текстовим полем створює поруч файл `Назва copy.md`, далі `Назва copy 2.md` тощо. Для копіювання в іншу папку виберіть **Copy** на нотатці й **Paste** у потрібній папці. Якщо є незбережені зміни, можна зберегти їх перед копіюванням або скасувати дію. Копія зберігає всі посилання й метадані. Посилання на спільні `title` або `aliases` можуть стати неоднозначними, а посилання на ім’я вихідного файлу й далі ведуть до нього.
+Requires Node.js `>=22.12.0` (`devEngines` in `package.json`).
 
-## Десктопний режим: `synora visualize`
+### Desktop mode (Electron)
 
-Потрібен Node.js 22.12 або новіший (Electron 45; див. `devEngines` у `package.json`).
-
-```bash
-npm ci               # встановлює npm-пакет electron, без бінарника
-npm run build        # бібліотека в dist/ і переглядач у dist/viewer/
-npm link             # команда synora у терміналі
-synora visualize ./examples/notes
-synora visualize .
-synora visualize "/path/to/my notes"
+```sh
+npm run build:desktop                      # build main, preload, and renderer into dist/viewer/
+npm run dev -- --dir examples/notes        # build everything and open examples/notes
+npm start -- --dir examples/cs-vault       # open 50-note sample vault without rebuilding
 ```
 
-Без `npm link`: `node dist/cli.js visualize ./examples/notes`.
+`npm run graph:desktop` is an alias for `npm run dev`. Electron 45 downloads its
+runtime binary lazily on the first desktop launch (requires network once, then
+cached offline).
 
-Electron 45 завантажує свій бінарник не під час `npm ci`, а під час першого звернення до пакета, тобто першого запуску `synora visualize` після перевірки директорії (`Downloading Electron binary...`). Для цього потрібен доступ до мережі; завантажений архів кешується, тож наступні запуски працюють офлайн.
+### Browser mode (read-only development)
 
-CLI перевіряє директорію, запускає Electron як дочірній процес і чекає на нього. Закриття вікна завершує застосунок і повертає керування терміналу з кодом `0`; `Ctrl+C` закриває застосунок з кодом `130`, `SIGTERM` для CLI передається Electron. Помилки:
-
-- директорії немає або це файл — `Error: cannot read directory … (not-found | not-a-directory)`, код `1`, вікно не відкривається;
-- немає пакета `electron` — порада виконати `npm ci` (Node.js 22.12+), код `1`;
-- бінарник Electron не вдалося завантажити — порада перевірити мережу й виконати `npx install-electron`, код `1`;
-- `dist/viewer/` не зібрано — порада виконати `npm run build`, код `1`.
-
-Лише переглядач, без бібліотеки: `npm run build:desktop`. Збирання й запуск (`npm start` — без збирання; `npm run graph:desktop` — синонім `npm run dev`):
-
-```bash
-npm run dev -- --dir examples/notes
+```sh
+npm run graph:visualize -- --dir examples/notes  # Vite dev server (default http://localhost:5173/)
+npm run graph:build -- --dir examples/notes      # static bundle in tools/graph-viewer/dist/
 ```
 
-Більший приклад для ручної перевірки — `examples/cs-vault` (50 нотаток з інформатики в підпапках, з псевдонімами, тегами, неоднозначними й відсутніми посиланнями): `npm start -- --dir examples/cs-vault`.
+Browser mode injects a `GraphSnapshot` via `virtual:synora-graph` and exposes
+only a read-only `GET /__synora/note` endpoint (no write endpoint is exposed
+over localhost HTTP).
 
-Без `--dir` переглядач показує стартовий екран: «Open existing vault» відкриває наявну папку системним діалогом, «Create new vault» створює нову порожню папку (або приймає наявну порожню) і відкриває її.
+To run Electron against the live Vite dev server (hot reload):
 
-## Браузерний режим (розробка)
+```sh
+# Terminal 1
+npm run graph:visualize -- --dir examples/notes
 
-```bash
-npm run graph:visualize -- --dir examples/notes   # сервер Vite, зазвичай http://localhost:5173/
-npm run graph:build -- --dir examples/notes       # статична збірка з даними в tools/graph-viewer/dist/
-```
-
-Тут знімок графа вбудовується в сторінку через модуль `virtual:synora-graph`. Аргументи після `--` читає конфігурація Vite, тому параметри самого Vite (наприклад, порт) там не працюють.
-
-Десктопну сторінку можна відкрити з сервера Vite (з гарячим перезавантаженням): у першому терміналі `npm run graph:visualize -- --dir examples/notes`, у другому —
-
-```bash
+# Terminal 2
 npm run build:desktop
 SYNORA_VIEWER_URL=http://localhost:5173/desktop.html npx electron dist/viewer/electron/main.cjs --dir examples/notes
 ```
 
-## Що показує
+The packaged `.app` ignores `SYNORA_VIEWER_URL`.
 
-Вікно складається з верхньої панелі й до трьох колонок: файловий провідник, нотатка і колонка графа (граф зверху, панель деталей знизу). Ширину колонок і висоту панелі деталей можна змінювати перетягуванням межі (або стрілками, коли межа у фокусі). Розміри, згорнуті панелі й режим зберігаються в `localStorage` цього застосунку; якщо сховище недоступне, використовуються типові значення.
-
-- **Верхня панель:** символ synora і напис `synora`, перемикач **Notes / Split / Graph** (лише нотатка; нотатка й граф поруч; лише граф) і кнопка панелі деталей. Кнопки лише з іконкою мають підказки.
-- **Ліва панель:** назва директорії з кнопкою згортання в правому верхньому куті й вкладки **Files** і **Tags**; згорнута панель лишає вузьку смугу (34 px) з кнопкою розгортання, тож решта вікна не зсувається. Files — дерево папок і нотаток зі знімка, тобто всі проіндексовані нотатки, зокрема ізольовані; спершу папки, потім файли, за назвою; папки згортаються; клік відкриває нотатку незалежно від графа; активна нотатка виділена, незбережені зміни позначені крапкою.
-- **Вкладка Tags:** усі теги vault із кількістю нотаток, пошук, сортування за назвою або кількістю. Клік на тег робить його активним фільтром і показує його нотатки (відкриваються так само, як із дерева); фільтр знімається кнопкою з хрестиком у списку або над графом, чи повторним кліком на тег. Активний тег живе лише до закриття застосунку.
-- **Фільтр у графі:** нотатки без активного тегу та ребра, що їх зачіпають, приглушуються; нічого не видаляється — розкладка, статистика, степені й деталі ребер лишаються як для всього vault, виділення малюється поверх фільтра.
-- **Нотатка:** назва, відносний шлях, теги з frontmatter компактними чипами в один рядок (зайві ховаються за «+N more», який розгортає й згортає повний список; клік на чип вмикає фільтр за тегом і відкриває вкладку Tags, повторний клік знімає його), «Назад», перемикач View / Edit; у View — тіло без frontmatter, відформатоване власним Markdown-парсером synora, де wiki-посилання показано без дужок: визначене — посилання, що відкриває нотатку (з alias показується лише alias, з заголовком — «Нотатка > Заголовок»), невизначене — приглушене з пунктирним підкресленням, неоднозначне — з кнопками кандидатів; у коді посилання лишаються текстом; якщо файл змінили після побудови графа, статус не вгадується; у Edit (лише десктоп) — текстове поле, «Save» або Ctrl+S / Cmd+S; збереження оновлює граф через інкрементальний `update()`. Перед переходом з незбереженими змінами панель питає «Save / Discard / Keep editing», а закриття вікна — «Keep editing / Discard changes».
-- **Граф:** невеликі вершини, тонкі прямі ребра зі стрілками напрямку; пара протилежних ребер малюється однією лінією зі стрілками з обох кінців, петлі — дугою; вершини барвінкові; вибрана нотатка залита пильною трояндою без обведення; вхідні зв'язки (хто посилається на неї) — м'який блакитний, вихідні — приглушений шавлієвий, взаємні пари й петлі — лаванда зі стрілками з обох боків; не пов'язані вершини стають нейтрально-сірими, але лишаються видимими; поки нотатку вибрано, у куті графа є маленька легенда зі стрілками, назвами й кількістю зв'язків; підписи зникають при сильному віддаленні; «Fit» і початкове розміщення збільшують малі графи щонайбільше в 2,2 раза з невеликим полем; після зміни розміру панелі граф підганяється знову, якщо його не рухали вручну. У режимах Notes і Split клік на вершину відкриває нотатку; у режимі Graph клік лише вибирає вершину й показує її в панелі деталей, а подвійний клік або кнопка «Open note» відкриває нотатку в режимі Split. Клік по порожньому місцю знімає вибір у графі, не закриваючи нотатку. Коли відкривається інша нотатка (з графа, провідника, вкладки Tags, wiki-посилання чи «Назад»), камера плавно наближається до її вершини й центрує її так, щоб було видно всіх сусідів; масштаб залежить від розміру сусідства й панелі (1,2–3,0, для вершини без сусідів — 1,8); якщо після цього змінюється розмір панелі (наприклад, перехід із Graph у Split), вершина знову стає по центру, доки граф не рухали вручну; розкладка не змінюється, ручне масштабування й переміщення лишаються, «Fit» повертає огляд усього графа. Позиції й масштаб зберігаються після збереження нотатки та під час перемикання Split / Graph.
-- **Зв'язки за спільними тегами (EXT-06):** кнопка з іконкою тегів над графом вмикає окремий шар (при кожному запуску він вимкнений): пунктирні вигнуті лінії без стрілок приглушеного бурштинового кольору між нотатками зі спільними тегами, з порогом «≥N спільних тегів»: кнопки «−» / «+» змінюють N від 1 (типово) до найбільшої кількості спільних тегів у сховищі, підказка пояснює поріг. Ребра wiki-посилань, їхній напрямок і розкладка не змінюються. Переглядач показує не більше 3 000 таких зв'язків; якщо їх більше, поруч з'являється повідомлення. Вибраний зв'язок показує обидві нотатки, «Undirected» і спільні теги (клік на тег вмикає фільтр), а деталі вершини — окремий рядок «Related by tags».
-- **3D-режим (x9):** перемикач «2D / 3D» у панелі над графом; при кожному запуску граф відкривається у 2D. 3D показує ті самі нотатки, ребра wiki-посилань (зі стрілками; взаємна пара має стрілки з обох боків) і зв'язки за тегами (пунктирні бурштинові криві без стрілок) з того самого знімка. Перетягування обертає сцену, коліщатко масштабує, перетягування правою кнопкою зсуває; кнопка «Fit» показує весь граф. Клік на вершину чи ребро відкриває ті самі деталі, що й у 2D; вибрана нотатка і її сусіди мають ті самі кольори, і камера плавно наводиться на нотатку, також після перемикання Graph / Split. Підписи: підказка при наведенні, постійні підписи для вибраної нотатки та її сусідів і до 24 найближчих нотаток, коли камера близько. Вибір, фільтр за тегом, шар тегів і режим Graph / Split спільні для обох режимів. Код 3D завантажується окремим фрагментом лише при першому виборі 3D; при поверненні до 2D рендерер звільняється. Без WebGL кнопка «3D» вимкнена з поясненням; якщо 3D не запуститься, переглядач повертається до 2D.
-- **Перетягування й збережене розташування (x9d):** вершини можна перетягувати в обох режимах. У 3D відпущена вершина закріплюється на новому місці, її можна перетягнути знову, а незакріплені вершини реагують на фізику; перетягування порожнього місця обертає камеру. Кнопка «Unpin» (3D) відкріплює вибрану закріплену нотатку, «Reset layout» розташовує граф заново (у 3D також знімає всі закріплення). Розташування вершин зберігається для кожного сховища окремо для 2D і 3D (`localStorage`, ключ — назва папки сховища) і не змінюється при перемиканні Graph / Split, фільтрах чи шарі тегів.
-- **Панель деталей (під графом, типово закрита):** для вибраної вершини — `title`, шлях, aliases, tags, кількість сусідніх нотаток, вхідних і вихідних ребер та wiki-посилань у нотатці, сусіди один раз кожен (взаємні, лише вхідні, лише вихідні) і кнопка «Open note»; для вибраного ребра — джерело, ціль, напрямок (в один бік, в обидва для пари протилежних ребер, петля) і wiki-посилання зі знімка, з яких ребро виникло; без вибору — «Select a node or edge to view details.» і статистика графа (нотатки, ребра, ізольовані нотатки, wiki-посилання, невизначені чи неоднозначні). У режимі Notes панель займає праву колонку сама. Клік на ребро не змінює відкриту нотатку; відкриття іншої нотатки чи збереження знімає вибір ребра.
-
-## Як влаштовано
+## Module layout
 
 ```text
-src/cli/visualize.ts         CLI: перевірка директорії, запуск Electron, коди виходу, сигнали
+src/cli/visualize.ts              CLI directory check, Electron spawn, signal/exit-code handling
 tools/graph-viewer/
-  synora-graph.ts            loadSnapshot(dir); плагін Vite: virtual:synora-graph і GET /__synora/note (лише читання)
-  note-service.ts            openVault(dir) → NoteService: snapshot(), read(id), save(id, text, baseline) над SynoraEngine
-  src/snapshot.ts            типи знімка й createSnapshot(engine) через публічний API
-  src/App.tsx, components/   спільний React-інтерфейс: Toolbar, FileExplorer, NoteContent, MarkdownView,
-                             InfoPanel (деталі вибраного елемента) і NoteDetails, GraphCanvas (Cytoscape.js), Splitter, Icon
-  src/graph-style.ts         чисті функції графа: елементи (протилежні ребра разом), стиль із CSS-токенів, межа масштабу
-  src/notes-tree.ts          чисті функції: дерево папок зі шляхів нотаток, видимі рядки, предки нотатки
-  src/layout.ts              чисті функції: режим Notes / Split / Graph, межі ширин, підгонка під вікно, localStorage
-  src/note-session.ts        чистий редюсер стану панелі: вибір, історія, перегляд, редагування, незбережені зміни
-  src/note-source.ts         типи читання й збереження нотатки, спільні для браузера й Electron
-  src/main.tsx, index.html   вхід браузерного режиму (дані з virtual:synora-graph)
-  src/desktop.tsx, desktop.html  вхід десктопного режиму (дані з window.synora.getGraph())
-  electron/main.ts           головний процес: будує знімок, віддає сторінку з synora://app, IPC
-  electron/preload.ts        contextBridge: getGraph(), readNote(id), saveNote(id, text, baseline)
-  electron/protocol.ts       CSP, перевірка шляхів і відправника IPC
-  electron/vite.config.ts    збірка main.cjs і preload.cjs (рушій вбудовано)
-  vite.desktop.config.ts     збірка десктопної сторінки в dist/viewer/desktop/
-  tests/                     тести Vitest
+  synora-graph.ts                 loadSnapshot(dir) and Vite virtual:synora-graph plugin
+  note-service.ts                 openVault(dir) -> NoteService over SynoraEngine (read, atomic save, CRUD, duplicate, rename)
+  vault-watch.ts                  fs.watch + 300 ms debounced metadata diff -> incremental update()
+  vault-directory.ts              Vault folder enumeration and path validation
+  vault-policy.ts                 Excluded service directories (.git, .obsidian, .synora, .trash)
+  leftovers.ts                    Detection and non-destructive restore of .synora-tmp / .synora-rename files
+  font-licenses.ts                Bundles SIL OFL license texts next to WOFF2 fonts
+  electron/
+    main.ts                       Main process: app lifecycle, menu, synora://app protocol, IPC handlers
+    preload.ts                    Sandboxed contextBridge exposing window.synora
+    ipc.ts                        Typed IPC channel constants
+    protocol.ts                   CSP header, safe static/vault path resolution, IPC sender origin validation
+    vite.config.ts                Builds dist/viewer/electron/main.cjs and preload.cjs
+  vite.config.ts                  Browser dev/build Vite config
+  vite.desktop.config.ts          Renderer build into dist/viewer/desktop/
+  src/
+    App.tsx, components/          Toolbar, FileExplorer, NoteContent, NoteEditor, MarkdownView,
+                                  InfoPanel, NoteDetails, GraphCanvas (2D), Graph3D, Splitter, Icon
+    desktop.tsx, desktop.html     Desktop entry point (IPC via window.synora)
+    main.tsx, index.html          Browser entry point (virtual:synora-graph)
+    desktop-api.ts                SynoraDesktopApi interface shared by preload and renderer
+    snapshot.ts                   GraphSnapshot types and createSnapshot(engine) (3,000 tag-relation cap)
+    note-session.ts               Pure reducer for selection, history, preview/edit mode, unsaved state
+    note-source.ts                Shared note read/save/external-change types
+    conflict-actions.ts           Conflict resolution state transitions (Reload / Overwrite / Recreate)
+    explorer-clipboard.ts         Internal note clipboard state and Cmd+C / Cmd+V / Cmd+D shortcut resolution
+    graph-style.ts, graph-3d.ts   Pure 2D/3D graph element builders, CSS-token styling, zoom limits
+    layout.ts, layout-store.ts    Pane layout sizing and per-vault 2D/3D position persistence in localStorage
+    notes-tree.ts, new-entry.ts   Folder tree builder and entry creation helpers
+    tags.ts, vault-image.ts       Tag aggregation/filtering and safe /vault/ image URL helpers
+    vault-switch.ts               Vault open/create/close state handling
+    editor/, snippets/            Formatting shortcuts and snippet expansion logic
+  tests/                          Vitest suites and Electron E2E test (note-management.electron.cjs)
 ```
 
-Потік даних у десктопному режимі: головний процес викликає `SynoraEngine.build()` для директорії, створює знімок і відповідає ним на IPC-запит `synora:get-graph`. Сторінка отримує готові дані, не визначає посилань і не має доступу до файлової системи. Текст нотатки вона отримує через `synora:read-note` і розбирає тим самим `parseMarkdown`, що й рушій, лише для відображення. Збереження (`synora:save-note`) атомарно замінює файл у головному процесі (тимчасова копія поруч, повторна перевірка вмісту безпосередньо перед заміною), викликає `update({ modified: [id] })` і повертає новий знімок; ребра інших нотаток теж можуть змінитися (наприклад, після зміни `title`), тому сторінка замінює знімок повністю.
+## Data flow and IPC surface
 
-Безпека:
+1. `electron/main.ts` opens a vault through `NoteService` (`SynoraEngine` with
+   `excludedDirectories` from `vault-policy.ts`) and serves a `GraphSnapshot`
+   over IPC. The renderer never resolves links or touches the filesystem.
+2. `electron/preload.ts` exposes `window.synora` (`SynoraDesktopApi`) via
+   `contextBridge` without exposing `ipcRenderer` (19 methods):
+   - Graph & notes: `getGraph`, `readNote`, `saveNote`, `createNote`,
+     `duplicateNote`, `renameNote`, `deleteEntry`, `startNote`
+   - Folders & vaults: `listFolders`, `createFolder`, `openVault`,
+     `createVault`, `closeVault`, `revealPath`, `confirmUnsaved`
+   - Recovery & events: `listLeftovers`, `recoverLeftover`, `onMenuAction`,
+     `onGraphChanged`
+3. Saves (`synora:save-note`) verify the file's SHA-256 baseline hash, replace
+   the file atomically via a sibling `.synora-tmp` copy (`file-replace.ts`,
+   preserving permissions, macOS ACLs/xattrs, BOM, and uniform CRLF), run
+   `SynoraEngine.update({ modified: [id] })`, and return a fresh snapshot.
+   Duplication (`synora:duplicate-note`) stages bytes to a temporary file,
+   fsyncs, publishes via `link()` so competing files are never overwritten,
+   verifies file identity before unlinking the staged file, syncs the directory,
+   and updates the graph incrementally.
+4. `VaultWatcher` watches the vault directory, debounces changes (300 ms), diffs
+   file size and mtime against the last snapshot, and feeds only changed paths
+   into `update()`, emitting `synora:graph-changed` to the renderer.
 
-- `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`;
-- preload відкриває сторінці лише `getGraph()`, `readNote()` і `saveNote()`, без `ipcRenderer`;
-- IPC-обробники приймають запити лише від `synora://app` (або від `SYNORA_VIEWER_URL`, якщо його задано) і лише з очікуваною кількістю рядкових аргументів;
-- читати й записувати можна лише нотатку, чий id точно є в поточному `getNotes()`; кожен сегмент шляху перевіряється `lstat` (символьні посилання й каталоги замість файлу відхиляються);
-- збереження відхиляється, якщо файл змінили на диску після відкриття (порівнюється SHA-256 прочитаних байтів); файл перезаписується на місці, тож права доступу зберігаються; BOM і однорідні закінчення рядків CRLF зберігаються; файли не в UTF-8 або зі змішаними закінченнями рядків відкриваються лише для перегляду;
-- браузерний режим має лише GET-ендпоїнт для читання: запис через HTTP-порт не відкривається, бо запит до нього може надіслати будь-яка локальна сторінка;
-- сторінка й ресурси віддаються з `dist/viewer/desktop/` через власну схему `synora://app` з заголовком Content-Security-Policy: скрипти лише власні, без мережі;
-- запити поза директорією переглядача відхиляються;
-- нові вікна й переходи на інші сторінки заборонено;
-- React виводить дані й текст нотаток як текст (без `dangerouslySetInnerHTML`; сирий HTML показано як код, посилання Markdown не відкриваються), а Cytoscape.js малює підписи на canvas, тож вміст нотаток не може вставити HTML чи скрипт.
+## Security model
 
-## Обмеження
+- BrowserWindow runs with `contextIsolation: true`, `nodeIntegration: false`,
+  and `sandbox: true`.
+- New windows and external navigations are blocked.
+- All IPC handlers validate the sender origin (`synora://app`, or
+  `SYNORA_VIEWER_URL` in dev) and argument types/arities.
+- Static assets and local vault images (`/vault/`) are served via `synora://app`
+  with a Content-Security-Policy blocking external origins and inline scripts
+  (`style-src 'unsafe-inline'` is required by Cytoscape.js).
+- Every note path segment is checked with `lstat` (symlinks, `..`, and
+  non-regular files are rejected).
+- React renders note text without `dangerouslySetInnerHTML`; raw HTML renders as
+  code and Cytoscape.js draws labels on canvas.
 
-- Зміни файлів ззовні переглядач бачить сам: `fs.watch` будить перевірку (з затримкою 300 мс), яка порівнює розмір і час зміни кожної нотатки з попередньою перевіркою й передає лише різницю в інкрементальний `update()` рушія. Відкрита для перегляду нотатка перечитується, видалена закривається. Редактор без змін перечитує нотатку; редактор із незбереженими змінами зберігає текст і показує конфлікт: текст можна скопіювати, перезавантажити версію з диска або перезаписати файл — обидві останні дії потребують другого підтвердження, а перезапис пише лише поверх тієї версії, яку користувач підтвердив (новішу зміну буде показано як новий конфлікт). Нотатку, видалену з диска під час редагування, можна відновити на тому самому шляху з текстом редактора. Під час конфлікту звичайне Save вимкнене. Застосунок передає рушію службові папки `.git`, `.obsidian`, `.synora` і `.trash` (`vault-policy.ts`), тож вони не скануються, не відстежуються й не показуються в провіднику. Під час відкриття сховища застосунок шукає приховані файли, що лишилися після перерваного збереження (`.synora-tmp`) чи перейменування (`.synora-rename`), і показує повідомлення з кнопками «Restore as note» (текст копіюється в нову нотатку, без перезапису наявних файлів) і «Reveal in Finder»; нічого не видаляється автоматично. Перейменування нотатки, на яку посилається нотатка з незбереженими змінами, відхиляється. Збій спостерігача показується повідомленням, після чого стеження відновлюється й пропущені зміни підхоплюються; зникнення папки сховища не видаляє нотатки з графа. Зміна, яка не змінила ні розміру, ні часу зміни файлу (у межах точності файлової системи), не помічається.
-- Редагування — звичайне текстове поле з командами форматування (гарячі клавіші й панель біля виділення), без підсвітки синтаксису й автозбереження. Нотатки й папки можна створювати, нотатки — перейменовувати (через `renameNote` рушія), нотатки й папки — видаляти: після підтвердження вони переміщуються в системний Кошик, а посилання на них лишаються в тексті як нерозв'язані. Діалог закриття вікна пропонує лише «Keep editing» або «Discard changes»; зберегти можна кнопкою «Save» до закриття.
-- Блоки (заголовки, списки, цитати, callout-и, код, HTML) будує власний парсер рушія (syntax §3.2). Лише в переглядачі, як шар відображення, бібліотеки markdown-it і markdown-it-mark читають усередині абзаців і заголовків жирний, курсив, закреслення, `==виділення==` і розпізнають таблиці; рушій, його парсер і граф їх не використовують. Callout показує заголовок із свого типу (Note, Tip, Warning) або з тексту після маркера. Локальні зображення `![alt](шлях)` завантажуються через маршрут `/vault/` власної схеми застосунку: лише справжні файли зображень усередині сховища, без символьних посилань і `..`; віддалені адреси не завантажуються, а зображення, яке не вдалося показати, замінює його alt-текст. Контейнери, вкладені глибше за 64 рівні, показано як вихідний текст. Чекбокс у пункті всередині цитати (`> - [ ]`) не перемикається.
-- `npm run package:desktop` збирає самостійний застосунок для macOS Apple Silicon: `.app`, DMG і ZIP (див. [desktop packaging](../../docs/desktop-packaging.md)); інсталятора для Windows і автооновлень немає. Команди розробки запускають переглядач із клону репозиторію, де Electron встановлено як devDependency.
-- Перший запуск потребує мережі для завантаження бінарника Electron; якщо воно не вдалося, у терміналі спершу буде стек помилки від інсталятора Electron, а потім пояснення synora.
-- CSP дозволяє inline-стилі (`style-src 'unsafe-inline'`), бо Cytoscape.js задає атрибути `style` своєму контейнеру; inline-скрипти заборонено.
-- Розміщення вершин — вбудований layout `cose` з Cytoscape.js; на дуже великих графах він може працювати повільно.
-- Розкладки графа зберігаються окремо для кожного сховища за його справжнім абсолютним шляхом; розкладки, збережені раніше за назвою папки, не застосовуються.
-- Діагностики YAML не показуються; для них є CLI (`synora problems`).
-- Провідник показує нотатки й папки (зокрема порожні, крім прихованих), але не інші файли; переміщення між папками, вкладок і пошуку немає.
-- Кліки, перетягування меж і клавіатуру не покрито автоматичними тестами (немає DOM-середовища); логіка дерева, розкладки й стану нотатки винесена в чисті модулі з тестами, решта перевіряється вручну.
+## Assets, styling, and branding
 
-## Іконки
+Icons come from Font Awesome Free 7.3.1 (CC BY 4.0 icons, MIT code) and render
+as inline `<svg>` through `Icon` (tree-shaken, no CDN or icon fonts). Fonts are
+IBM Plex Sans (400, 500, 600) and IBM Plex Mono (400) in Latin, Latin Extended,
+and Cyrillic WOFF2 subsets bundled offline under SIL OFL 1.1; `font-licenses.ts`
+emits the license files alongside the fonts.
 
-Іконки — [Font Awesome Free](https://fontawesome.com) 7.3.1 (пакет `@fortawesome/free-solid-svg-icons`), ліцензія іконок CC BY 4.0, коду — MIT. Компонент `Icon` малює визначення іконки як вбудований `<svg>`; у збірку потрапляють лише імпортовані іконки, без CDN і веб-шрифтів.
+Colors, typography, spacing, and radii are defined as CSS custom properties in
+`:root` inside `src/styles.css` and read by Cytoscape.js so 2D graph colors
+match the UI theme. Logos and icons live in `assets/brand/`. Unpackaged
+`electron` runs show "Electron" in the macOS menu bar and briefly in the Dock;
+the packaged `.app` (`npm run package:desktop`) uses
+`assets/brand/macos/Synora.icns` and displays `synora`.
 
-- Вікно Electron і `GraphCanvas` не покрито автоматичними тестами; тести перевіряють дані, IPC, протокол, збірку, CLI та текстові компоненти.
+## Testing notes
 
-## Шрифти й палітра
-
-Шрифти — IBM Plex Sans (400, 500, 600) та IBM Plex Mono (400), набори Latin, Latin Extended і Cyrillic, лише WOFF2. Вони беруться з devDependencies `@fontsource/ibm-plex-sans` 5.3.1 і `@fontsource/ibm-plex-mono` 5.3.2, оголошені в `src/fonts.css` і вбудовуються Vite у збірку, тож працюють офлайн; якщо шрифт недоступний, використовуються системні. Ліцензія шрифтів — SIL Open Font License 1.1; її тексти збірка кладе поруч зі шрифтами (`assets/IBM-Plex-Sans-LICENSE.txt`, `assets/IBM-Plex-Mono-LICENSE.txt`).
-
-Кольори, шрифти, відступи й радіуси задано токенами в `:root` файлу `src/styles.css`; граф (Cytoscape.js) читає ті самі токени. Основний акцент — лаванда, вторинний — барвінковий. Функціональні кольори мають лише одне значення: пильна троянда — вибране (вершина, ребро, активний тег), м'який блакитний — вхідні зв'язки, шавлієвий — вихідні, бурштиновий — незбережені зміни й попередження, приглушений кораловий — помилки й невизначені посилання (разом зі словом «unresolved» і пунктиром, щоб колір не був єдиною ознакою).
-
-## Сніпети в редакторі
-
-У режимі Edit доступні шість вбудованих сніпетів (розширення x7):
-
-| Абревіатура | Що вставляє                                          | Де працює                                 |
-| ----------- | ---------------------------------------------------- | ----------------------------------------- |
-| `;note`     | frontmatter (`title`, `aliases`, `tags`) і заголовок | лише в порожній нотатці                   |
-| `;meta`     | лише frontmatter                                     | на самому початку нотатки без frontmatter |
-| `;link`     | `[[Note]]`                                           | будь-де поза кодом                        |
-| `;todo`     | два пункти `- [ ] Task`                              | на початку рядка                          |
-| `;code`     | блок коду з огорожею                                 | на початку рядка                          |
-| `;callout`  | `> [!note] Title`                                    | на початку рядка                          |
-
-- Абревіатура перед курсором (на початку рядка або після пробілу) і **Tab** — розгортання; без сніпета Tab поводиться як звичайно.
-- **`/`** на початку рядка чи після пробілу (не всередині слова й не в коді) або **Ctrl/Cmd+Shift+P** відкриває меню з пошуком; стрілки, Enter, Escape. Недоступні в цьому місці сніпети показано неактивними з причиною.
-- Після вставлення виділено перше поле; **Tab** / **Shift+Tab** переходять між полями, **Escape** чи останнє поле завершують. Для `aliases` і `tags` під редактором з'являється підказка: числа й слова на кшталт `yes` чи `null` треба брати в лапки (`["draft", "67"]`), інакше рушій ігнорує весь список.
-- Вставлення — один крок Undo, як і правки полів; нотатка стає незбереженою, на диск нічого не пишеться до Save. Використовується `document.execCommand('insertText')` (застарілий, але єдиний спосіб зберегти історію Undo текстового поля в Chromium); якщо його немає, текст вставляється через `setRangeText`, і таке вставлення в Undo не потрапляє.
-
-## Брендинг десктопного застосунку
-
-Логотипи й іконки лежать у `assets/brand/`. Electron отримує назву `synora` (`app.setName`), вікно Про програму, іконку в Dock і у вікні з `app-icon.png`, яку збірка кладе поруч із `main.cjs`. Обмеження непакованого запуску: жирна назва меню macOS і підпис у Dock лишаються «Electron» (їх задає власний бандл Electron), на мить після запуску видно іконку Electron, а папка даних користувача змінила назву разом з назвою застосунку, тож збережене раніше розташування панелей один раз скинеться. Для самостійного застосунку з назвою `synora` в меню та Dock виконайте `npm run package:desktop`: наявна іконка `assets/brand/macos/Synora.icns` використовується у `.app` та `.dmg`. Пакування підписує бандл лише ad hoc (без Developer ID і нотаризації Apple); [інструкції зі встановлення та обмеження](../../docs/desktop-packaging.md).
+`tools/graph-viewer/tests/` covers `NoteService`, atomic save and duplication
+fault injection, vault sync and watching, leftover recovery, IPC/protocol
+security, packaging config, desktop builds, and pure UI modules (`notes-tree`,
+`explorer-clipboard`, `layout`, `layout-store`, `note-session`, `graph-style`,
+`graph-3d`, `editor-format`, `snippets`, `tags`, and static component
+rendering). Live Electron note-management workflows (creation, duplication,
+copy/paste, renaming, saving) are exercised by `npm run test:e2e:electron`
+(`tools/graph-viewer/tests/note-management.electron.cjs`), which also runs in
+macOS CI. Interactive 2D/3D canvas dragging and WebGL rendering remain manual.

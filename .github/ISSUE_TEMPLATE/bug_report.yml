@@ -1,0 +1,51 @@
+name: Bug report
+description: Report a defect in the Synora engine, CLI, or desktop app
+labels: ['bug']
+body:
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Affected component
+      options:
+        - Desktop app (macOS)
+        - CLI (synora)
+        - TypeScript library (SynoraEngine)
+        - Documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the actual behavior and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Minimal steps, Markdown snippet, or CLI command to reproduce the issue.
+      placeholder: |
+        1. Create a vault with...
+        2. Run `node dist/cli.js ...` or open in Synora
+        3. Observe...
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, architecture, Synora version/commit, and Node.js version (if running from source).
+      placeholder: 'macOS 15 arm64, v0.1.1-beta, Node 24.x'
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error output or diagnostics
+      description: Optional stderr output, stack trace, or `getDiagnostics()` output.
+      render: text
