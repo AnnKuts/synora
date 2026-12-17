@@ -29,7 +29,7 @@ async function exercise() {
     while (!fn()) {
       if (performance.now() > end)
         throw Error('Waiting for ' + description + ' in ' + document.body.innerText.slice(0, 280));
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => setTimeout(resolve, 16));
     }
   };
   const check = (condition, message) => {
@@ -124,6 +124,7 @@ async function exercise() {
   for (const k of ['c', 'v', 'd']) check(!key(one('textarea'), k, true), 'text shortcut ' + k);
   await context('.tree-row.active');
   await click('Duplicate');
+  check(!key(document.activeElement, 'd', true), 'shortcut blocked during confirm banner');
   await click('Cancel');
   check(one('textarea').value === 'draft [[Root]]', 'lost draft');
   await context('.tree-row.active');
@@ -160,7 +161,7 @@ async function exercise() {
   await active('Sub/Named.md');
   shortcut('c');
   await until(() => button('Paste') === undefined, 'menu closed');
-  await new Promise((resolve) => requestAnimationFrame(resolve));
+  await new Promise((resolve) => setTimeout(resolve, 16));
   shortcut('v');
   await active('Named 2.md');
   await context('[title="Named.md"]');
@@ -181,7 +182,19 @@ async function exercise() {
   return (await window.synora.getGraph()).notes.map((n) => n.id);
 }
 
+let activeWindow = null;
+const cleanup = () => {
+  if (activeWindow && !activeWindow.isDestroyed()) activeWindow.destroy();
+  fs.rmSync(root, { recursive: true, force: true });
+};
+const guard = setTimeout(() => {
+  console.error('Electron E2E timed out after 45s');
+  cleanup();
+  app.exit(1);
+}, 45_000);
+
 app.once('browser-window-created', (_, window) => {
+  activeWindow = window;
   window.webContents.once('did-finish-load', async () => {
     try {
       assert.deepEqual(
@@ -197,13 +210,13 @@ app.once('browser-window-created', (_, window) => {
         'Nested.md',
       ]);
       console.log('Note management Electron scenarios passed');
-      window.destroy();
-      fs.rmSync(root, { recursive: true, force: true });
+      clearTimeout(guard);
+      cleanup();
       app.exit(0);
     } catch (error) {
       console.error(error);
-      window.destroy();
-      fs.rmSync(root, { recursive: true, force: true });
+      clearTimeout(guard);
+      cleanup();
       app.exit(1);
     }
   });

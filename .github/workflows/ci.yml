@@ -24,6 +24,9 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run build
+      - name: Run Electron note management E2E
+        run: npm run test:e2e:electron
+        timeout-minutes: 5
       - name: Package the macOS app
         run: npm run package:desktop
         env:
