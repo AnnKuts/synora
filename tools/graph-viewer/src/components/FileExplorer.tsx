@@ -31,7 +31,8 @@ interface FileExplorerProps {
   dirty: boolean;
   onOpen: (id: string) => void;
   selectedFolder?: string | null;
-  onSelectFolder?: (path: string | null) => void;
+  onSelectFolder?: (path: string) => void;
+  onClearSelection?: () => void;
   pending?: PendingEntry | null;
   onCreate?: (name: string) => void;
   onCancelCreate?: () => void;
@@ -112,6 +113,7 @@ export function FileExplorer({
   onOpen,
   selectedFolder = null,
   onSelectFolder,
+  onClearSelection,
   pending = null,
   onCreate,
   onCancelCreate,
@@ -192,14 +194,14 @@ export function FileExplorer({
       className="files"
       aria-label="Notes"
       onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          onSelectFolder?.(null);
+        if (event.target instanceof Element && !event.target.closest('li')) {
+          onClearSelection?.();
         }
       }}
       onContextMenu={menuFor({ kind: 'root' })}
     >
       {rows.length === 0 && pending === null ? (
-        <div className="panel-empty" onClick={() => onSelectFolder?.(null)}>
+        <div className="panel-empty">
           <p className="muted">No Markdown notes.</p>
         </div>
       ) : (

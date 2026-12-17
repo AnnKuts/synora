@@ -486,9 +486,7 @@ export function App({
   };
 
   useEffect(() => {
-    if (selectedId !== null) {
-      setGraphNodeId(selectedId);
-    }
+    setGraphNodeId(selectedId);
   }, [selectedId]);
   useEffect(() => setSelectedEdge(null), [selectedId, snapshot]);
   useEffect(() => {
@@ -939,6 +937,14 @@ export function App({
                   onOpen={openFromList}
                   selectedFolder={selectedFolder}
                   onSelectFolder={setSelectedFolder}
+                  onClearSelection={() => {
+                    setSelectedFolder(null);
+                    if (mode === 'graph' || selectedId === null) {
+                      clearGraphSelection();
+                    } else {
+                      navigate({ kind: 'open', id: null });
+                    }
+                  }}
                   pending={pendingEntry}
                   onCreate={createEntry}
                   onCancelCreate={() => setPendingEntry(null)}

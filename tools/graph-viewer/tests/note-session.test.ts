@@ -62,6 +62,17 @@ describe('note session: opening and navigation (P-1, P-4, P-5)', () => {
     expect(run(openA, openB, loadedA).panel).toEqual({ kind: 'loading', id: 'B.md' });
   });
 
+  it('protects a draft when clearing the explorer selection and keeps Back available', () => {
+    const draft = run(openA, loadedA, edit, typed);
+    const asked = noteSession(draft, { type: 'navigate', navigation: { kind: 'open', id: null } });
+    expect(asked.panel).toEqual(draft.panel);
+    expect(noteSession(asked, { type: 'keepEditing' })).toEqual(draft);
+    const closed = noteSession(asked, { type: 'discard' });
+    expect(closed.panel.kind).toBe('empty');
+    expect(noteSession(closed, back).selectedId).toBe('A.md');
+    expect(noteSession(asked, { type: 'saved', note: note('A.md', '# A\nmore') })).toEqual(closed);
+  });
+
   it('goes back through the opened notes', () => {
     const atB = run(openA, loadedA, openB, loadedB);
     expect(atB.history).toEqual(['A.md']);
