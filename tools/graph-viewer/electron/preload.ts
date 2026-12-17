@@ -53,7 +53,10 @@ const api: SynoraDesktopApi = {
     };
   },
   listFolders: () => ipcRenderer.invoke(LIST_FOLDERS_CHANNEL),
-  duplicateNote: (id) => ipcRenderer.invoke(DUPLICATE_NOTE_CHANNEL, id),
+  duplicateNote: (id, folder) =>
+    folder === undefined
+      ? ipcRenderer.invoke(DUPLICATE_NOTE_CHANNEL, id)
+      : ipcRenderer.invoke(DUPLICATE_NOTE_CHANNEL, id, folder),
   createNote: (folder, name) => ipcRenderer.invoke(CREATE_NOTE_CHANNEL, folder, name),
   createFolder: (parent, name) => ipcRenderer.invoke(CREATE_FOLDER_CHANNEL, parent, name),
   renameNote: (id, name) => ipcRenderer.invoke(RENAME_NOTE_CHANNEL, id, name),

@@ -6,6 +6,7 @@ import {
   faFileLines,
   faFolderOpen,
   faFolderPlus,
+  faPaste,
   faPen,
   faTrashCan,
   faXmark,
@@ -40,6 +41,11 @@ import {
   withExplorerWidth,
   withGraphWidth,
 } from './layout.js';
+import {
+  reconcileClipboard,
+  renameClipboard,
+  resolveExplorerShortcut,
+} from './explorer-clipboard.js';
 import { type EntryKind, folderOf, newEntryPath } from './new-entry.js';
 import type {
   ExternalChange,
@@ -305,6 +311,7 @@ export function App({
         }
         setPendingEntry(null);
         setSnapshot(result.snapshot);
+        setCopiedNoteId((current) => renameClipboard(current, result.from, result.note.id));
         dispatch({ type: 'renamed', from: result.from, note: result.note });
       },
       (error: unknown) => failEntry(String(error)),
@@ -366,11 +373,31 @@ export function App({
             },
           ]
         : [];
+    const pasteItem = (folder: string): MenuItem[] =>
+      source.duplicateNote === undefined
+        ? []
+        : [
+            {
+              label: 'Paste',
+              icon: faPaste,
+              disabled: copiedNoteId === null,
+              onSelect: () => {
+                if (copiedNoteId !== null) {
+                  void duplicate(copiedNoteId, false, folder);
+                }
+              },
+            },
+          ];
     switch (target.kind) {
       case 'root':
-        return create('');
+        return [...create(''), ...pasteItem('')];
       case 'folder':
-        return [...create(target.path), ...revealItem(target.path), ...deleteItem(target.path)];
+        return [
+          ...create(target.path),
+          ...pasteItem(target.path),
+          ...revealItem(target.path),
+          ...deleteItem(target.path),
+        ];
       case 'note': {
         const { id } = target;
         return [
@@ -393,7 +420,11 @@ export function App({
                 },
               ]),
           ...(source.duplicateNote
-            ? [{ label: 'Duplicate', icon: faCopy, onSelect: () => void duplicate(id) }]
+            ? [
+                { label: 'Copy', icon: faCopy, onSelect: () => setCopiedNoteId(id) },
+                { label: 'Duplicate', icon: faCopy, onSelect: () => void duplicate(id) },
+                ...pasteItem(folderOf(id)),
+              ]
             : []),
           ...deleteItem(id),
         ];
@@ -559,13 +590,23 @@ export function App({
   const [vaultMenu, setVaultMenu] = useState<MenuAnchor | null>(null);
   const closeVaultMenu = useCallback(() => setVaultMenu(null), []);
   const vaultBusy = useRef(false);
-  const [duplicateRequest, setDuplicateRequest] = useState<string | null>(null);
+  const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
+  const [duplicateRequest, setDuplicateRequest] = useState<{
+    id: string;
+    folder?: string;
+  } | null>(null);
   const [duplicateError, setDuplicateError] = useState<string | null>(null);
+  useEffect(() => {
+    setCopiedNoteId(null);
+  }, [snapshot.vaultId]);
+  useEffect(() => {
+    setCopiedNoteId((current) => reconcileClipboard(current, notesById));
+  }, [notesById]);
   useEffect(() => {
     setDuplicateRequest(null);
     setDuplicateError(null);
   }, [selectedId]);
-  const duplicate = async (id: string, saveFirst = false) => {
+  const duplicate = async (id: string, saveFirst = false, targetFolder?: string) => {
     if (
       !source.duplicateNote ||
       vaultBusy.current ||
@@ -576,7 +617,7 @@ export function App({
       return;
     setDuplicateError(null);
     if (dirty && !saveFirst) {
-      setDuplicateRequest(id);
+      setDuplicateRequest(targetFolder === undefined ? { id } : { id, folder: targetFolder });
       return;
     }
     setDuplicateRequest(null);
@@ -586,7 +627,7 @@ export function App({
         setDuplicateError('Resolve the save error before duplicating.');
         return;
       }
-      const result = await source.duplicateNote(id);
+      const result = await source.duplicateNote(id, targetFolder);
       if (result.ok) showCreated(result);
       else setDuplicateError(result.message);
     } catch (error) {
@@ -727,24 +768,34 @@ export function App({
         return;
       }
       const activeId = mode === 'graph' ? graphNodeId : selectedId;
-      if (
-        source.duplicateNote &&
-        activeId &&
-        !selectedFolder &&
-        !pendingEntry &&
-        !explorerMenu &&
-        !vaultMenu &&
-        (event.metaKey || event.ctrlKey) &&
-        !event.shiftKey &&
-        !event.altKey &&
-        event.key.toLowerCase() === 'd' &&
-        !(
+      const shortcut = resolveExplorerShortcut({
+        key: event.key,
+        metaOrCtrl: event.metaKey || event.ctrlKey,
+        shift: event.shiftKey,
+        alt: event.altKey,
+        defaultPrevented: event.defaultPrevented,
+        isComposing: event.isComposing,
+        inTextField:
           event.target instanceof Element &&
-          event.target.closest('input, textarea, [contenteditable]')
-        )
-      ) {
+          event.target.closest('input, textarea, [contenteditable]') !== null,
+        hasTextSelection: (window.getSelection()?.toString() ?? '').length > 0,
+        blocked: pendingEntry !== null || explorerMenu !== null || vaultMenu !== null,
+        canDuplicate: source.duplicateNote !== undefined,
+        activeNoteId: activeId,
+        selectedFolder,
+        copiedNoteId,
+      });
+      if (shortcut !== null) {
         event.preventDefault();
-        if (!event.repeat) void duplicate(activeId);
+        if (!event.repeat) {
+          if (shortcut.kind === 'copy') {
+            setCopiedNoteId(shortcut.id);
+          } else if (shortcut.kind === 'paste') {
+            void duplicate(shortcut.id, false, shortcut.folder);
+          } else {
+            void duplicate(shortcut.id);
+          }
+        }
         return;
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === SAVE_KEY) {
@@ -810,12 +861,12 @@ export function App({
       {duplicateRequest !== null && (
         <div className="note-confirm vault-notice" role="alert">
           <p>
-            Save changes to {selectedId} before duplicating {duplicateRequest}?
+            Save changes to {selectedId} before duplicating {duplicateRequest.id}?
           </p>
           <button
             type="button"
             className="button primary"
-            onClick={() => void duplicate(duplicateRequest, true)}
+            onClick={() => void duplicate(duplicateRequest.id, true, duplicateRequest.folder)}
           >
             Save and duplicate
           </button>
@@ -874,7 +925,6 @@ export function App({
           <>
             <Sidebar
               vaultName={snapshot.vaultName}
-              onNewNote={canCreate ? () => startEntry('note', '') : undefined}
               onVaultMenu={switching === undefined ? undefined : setVaultMenu}
               tab={layout.sidebarTab}
               onCollapse={() => setLayout((current) => ({ ...current, explorerOpen: false }))}
@@ -883,8 +933,6 @@ export function App({
                 <FileExplorer
                   notes={snapshot.notes}
                   folders={folders}
-                  onNewNote={canCreate ? () => startEntry('note', '') : undefined}
-                  onNewFolder={canCreate ? () => startEntry('folder', '') : undefined}
                   activeId={mode === 'graph' ? graphNodeId : selectedId}
                   dirty={dirty}
                   onOpen={openFromList}

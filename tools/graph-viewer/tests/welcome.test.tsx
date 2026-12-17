@@ -113,18 +113,14 @@ describe('File menu on the welcome screen', () => {
 });
 
 describe('starting a local note', () => {
-  it('offers New note first without hiding either vault choice', () => {
+  it('keeps the welcome screen to Open existing vault and Create new vault without New note', () => {
     const cancel = async () => ({ ok: false as const, cancelled: true as const });
     const html = renderToStaticMarkup(
-      <Welcome
-        onNewNote={cancel}
-        onCreateVault={cancel}
-        onOpenVault={cancel}
-        onOpened={() => undefined}
-      />,
+      <Welcome onCreateVault={cancel} onOpenVault={cancel} onOpened={() => undefined} />,
     );
-    expect(html.match(/<button/g)).toHaveLength(3);
-    expect(html).toMatch(/button primary.*New note.*Open existing vault.*Create new vault/);
+    expect(html.match(/<button/g)).toHaveLength(2);
+    expect(html).not.toContain('New note');
+    expect(html).toMatch(/button primary.*Open existing vault.*Create new vault/);
   });
 
   it('reuses the same Documents folder after reopening, even after working elsewhere', async () => {
@@ -164,7 +160,8 @@ describe('starting a local note', () => {
         }}
       />,
     );
-    expect(html).toContain('New note in vault root');
+    expect(html).not.toContain('New note in vault root');
+    expect(html).toContain('aria-label="Collapse the sidebar"');
     expect(html).toContain('aria-selected="true" title="Untitled 2.md"');
     expect(html).toContain('<textarea');
   });

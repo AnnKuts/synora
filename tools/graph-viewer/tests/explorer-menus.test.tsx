@@ -4,10 +4,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
+import { faFileCirclePlus, faFolderPlus, faPaste } from '@fortawesome/free-solid-svg-icons';
 import { SynoraEngine } from '../../../src/index.js';
-import { fileRequestHandlers, RENDERER_ENTRY } from '../electron/protocol.js';
+import {
+  duplicateRequestHandler,
+  fileRequestHandlers,
+  RENDERER_ENTRY,
+} from '../electron/protocol.js';
 import { openVault, NoteService } from '../note-service.js';
+import { ContextMenu } from '../src/components/ContextMenu.js';
 import { FileExplorer } from '../src/components/FileExplorer.js';
+import {
+  reconcileClipboard,
+  renameClipboard,
+  resolveExplorerShortcut,
+} from '../src/explorer-clipboard.js';
 import { INITIAL_SESSION, noteSession } from '../src/note-session.js';
 import type { NoteContent } from '../src/note-source.js';
 import type { SnapshotNote } from '../src/snapshot.js';
@@ -258,5 +269,122 @@ describe('duplicating a note', () => {
     for (const id of ['A.md', '../B.md', 'missing.md'])
       expect((await service.duplicateNote(id)).ok).toBe(false);
     expect((await readdir(root)).sort()).toEqual(['A.md', 'B.md']);
+  });
+
+  it('pastes a copied note into another folder or root without overwriting existing files', async () => {
+    const { root } = await vault({
+      'A.md': '---\ntitle: Shared\n---\nbody [[B]]',
+      'Sub/Existing.md': 'keep',
+      'Sub/A.md': 'already there',
+    });
+    const service = await openVault(root);
+
+    const pastedSub = await service.duplicateNote('A.md', 'Sub');
+    if (!pastedSub.ok) throw new Error(pastedSub.message);
+    expect(pastedSub.note.id).toBe('Sub/A 2.md');
+    expect(await readFile(join(root, 'Sub/A.md'), 'utf8')).toBe('already there');
+    expect(await readFile(join(root, 'Sub/A 2.md'), 'utf8')).toBe(
+      '---\ntitle: Shared\n---\nbody [[B]]',
+    );
+
+    const pastedRoot = await service.duplicateNote('Sub/Existing.md', '');
+    if (!pastedRoot.ok) throw new Error(pastedRoot.message);
+    expect(pastedRoot.note.id).toBe('Existing.md');
+    expect(await readFile(join(root, 'Existing.md'), 'utf8')).toBe('keep');
+
+    expect((await service.duplicateNote('A.md', 'Missing')).ok).toBe(false);
+    expect((await service.duplicateNote('A.md', '../outside')).ok).toBe(false);
+    expect(comparable(pastedRoot.snapshot)).toEqual(comparable((await openVault(root)).snapshot()));
+  });
+});
+
+describe('duplicate IPC and file clipboard shortcuts', () => {
+  it('validates duplicate IPC arguments with optional target folder', async () => {
+    const calls: Array<[string, string | undefined]> = [];
+    const handle = duplicateRequestHandler(async (id, folder) => {
+      calls.push([id, folder]);
+      return { ok: false as const, message: 'x' };
+    }, undefined);
+    const trusted = { senderFrame: { url: RENDERER_ENTRY } };
+
+    await handle(trusted, 'A.md');
+    await handle(trusted, 'A.md', 'Sub');
+    await expect(handle(trusted)).rejects.toThrow('optional folder');
+    await expect(handle(trusted, 'A.md', 'Sub', 'extra')).rejects.toThrow('optional folder');
+    await expect(handle(trusted, 'A.md', 42)).rejects.toThrow('optional folder');
+    await expect(handle({ senderFrame: { url: 'https://example.com/' } }, 'A.md')).rejects.toThrow(
+      'untrusted',
+    );
+    expect(calls).toEqual([
+      ['A.md', undefined],
+      ['A.md', 'Sub'],
+    ]);
+  });
+
+  it('handles Copy, Paste and Duplicate shortcuts without hijacking text fields or text selection', () => {
+    const base = {
+      metaOrCtrl: true,
+      shift: false,
+      alt: false,
+      defaultPrevented: false,
+      isComposing: false,
+      inTextField: false,
+      hasTextSelection: false,
+      blocked: false,
+      canDuplicate: true,
+      activeNoteId: 'A.md',
+      selectedFolder: null,
+      copiedNoteId: 'B.md',
+    };
+
+    expect(resolveExplorerShortcut({ ...base, key: 'c' })).toEqual({ kind: 'copy', id: 'A.md' });
+    expect(resolveExplorerShortcut({ ...base, key: 'v' })).toEqual({
+      kind: 'paste',
+      id: 'B.md',
+      folder: '',
+    });
+    expect(resolveExplorerShortcut({ ...base, key: 'v', selectedFolder: 'Sub' })).toEqual({
+      kind: 'paste',
+      id: 'B.md',
+      folder: 'Sub',
+    });
+    expect(resolveExplorerShortcut({ ...base, key: 'd' })).toEqual({
+      kind: 'duplicate',
+      id: 'A.md',
+    });
+
+    // Never intercept text copy/paste inside editors or inputs, or when text is selected.
+    expect(resolveExplorerShortcut({ ...base, key: 'c', inTextField: true })).toBeNull();
+    expect(resolveExplorerShortcut({ ...base, key: 'v', inTextField: true })).toBeNull();
+    expect(resolveExplorerShortcut({ ...base, key: 'd', inTextField: true })).toBeNull();
+    expect(resolveExplorerShortcut({ ...base, key: 'c', hasTextSelection: true })).toBeNull();
+    expect(resolveExplorerShortcut({ ...base, key: 'v', copiedNoteId: null })).toBeNull();
+    expect(resolveExplorerShortcut({ ...base, key: 'c', selectedFolder: 'Sub' })).toBeNull();
+  });
+
+  it('reconciles internal clipboard on rename and delete', () => {
+    const notes = new Set(['A.md', 'B.md']);
+    expect(reconcileClipboard('A.md', notes)).toBe('A.md');
+    expect(reconcileClipboard('Deleted.md', notes)).toBeNull();
+    expect(renameClipboard('A.md', 'A.md', 'Renamed.md')).toBe('Renamed.md');
+    expect(renameClipboard('B.md', 'A.md', 'Renamed.md')).toBe('B.md');
+  });
+
+  it('renders disabled Paste in the root context menu when clipboard is empty', () => {
+    const html = renderToStaticMarkup(
+      <ContextMenu
+        anchor={{ x: 0, y: 0 }}
+        label="File"
+        onClose={() => undefined}
+        items={[
+          { label: 'New note', icon: faFileCirclePlus, onSelect: () => undefined },
+          { label: 'New folder', icon: faFolderPlus, onSelect: () => undefined },
+          { label: 'Paste', icon: faPaste, disabled: true, onSelect: () => undefined },
+        ]}
+      />,
+    );
+    expect(html).toContain('New note');
+    expect(html).toContain('New folder');
+    expect(html).toMatch(/disabled=""[^>]*>.*Paste/);
   });
 });

@@ -317,12 +317,15 @@ export class NoteService {
     return this.exclusive(() => this.createNoteNow('', 'Untitled', true));
   }
 
-  duplicateNote(id: string): Promise<NoteCreateResult> {
+  duplicateNote(id: string, targetFolder?: string): Promise<NoteCreateResult> {
     return this.exclusive(async () => {
       const original = await this.load(id);
       if (typeof original === 'string') return { ok: false, message: original };
       const stem = id.slice(id.lastIndexOf('/') + 1, -3);
-      return this.createNoteNow(folderOf(id), `${stem} copy`, true, original.bytes);
+      const sourceFolder = folderOf(id);
+      const folder = targetFolder ?? sourceFolder;
+      const name = folder === sourceFolder ? `${stem} copy` : stem;
+      return this.createNoteNow(folder, name, true, original.bytes);
     });
   }
 

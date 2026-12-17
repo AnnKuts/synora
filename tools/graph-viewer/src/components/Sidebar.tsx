@@ -1,5 +1,4 @@
 import {
-  faFileCirclePlus,
   faFolderTree,
   faSquareCaretLeft,
   faSquareCaretRight,
@@ -16,7 +15,6 @@ interface SidebarProps {
   files: ReactNode;
   tags: ReactNode;
   onCollapse: () => void;
-  onNewNote?: (() => void) | undefined;
   onVaultMenu?: ((anchor: { x: number; y: number }) => void) | undefined;
 }
 
@@ -27,7 +25,6 @@ export function Sidebar({
   files,
   tags,
   onCollapse,
-  onNewNote,
   onVaultMenu,
 }: SidebarProps) {
   return (
@@ -47,17 +44,6 @@ export function Sidebar({
         >
           {vaultName}
         </h2>
-        {onNewNote && (
-          <button
-            type="button"
-            className="icon-button quiet"
-            title="New note in vault root"
-            aria-label="New note in vault root"
-            onClick={onNewNote}
-          >
-            <Icon icon={faFileCirclePlus} />
-          </button>
-        )}
         <button
           type="button"
           className="icon-button quiet"

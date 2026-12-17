@@ -28,7 +28,6 @@ function Desktop({ initial }: { initial: GraphSnapshot | null }) {
   if (vault === null) {
     return (
       <Welcome
-        onNewNote={window.synora.startNote}
         onOpenVault={window.synora.openVault}
         onCreateVault={window.synora.createVault}
         onOpened={show}

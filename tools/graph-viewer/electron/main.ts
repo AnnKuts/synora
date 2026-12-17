@@ -43,6 +43,7 @@ import {
   APP_SCHEME,
   CONTENT_SECURITY_POLICY,
   directoryArgument,
+  duplicateRequestHandler,
   entryRequestHandlers,
   fileRequestHandlers,
   pathRequestHandler,
@@ -302,7 +303,10 @@ async function start(): Promise<void> {
   ipcMain.handle(LIST_FOLDERS_CHANNEL, entries.folders);
   ipcMain.handle(
     DUPLICATE_NOTE_CHANNEL,
-    pathRequestHandler((id) => currentVault().duplicateNote(id), developmentUrl),
+    duplicateRequestHandler(
+      (id, folder) => currentVault().duplicateNote(id, folder),
+      developmentUrl,
+    ),
   );
   ipcMain.handle(CREATE_NOTE_CHANNEL, entries.createNote);
   ipcMain.handle(CREATE_FOLDER_CHANNEL, entries.createFolder);

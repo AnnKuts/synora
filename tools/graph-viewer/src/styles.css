@@ -224,10 +224,15 @@ button {
   cursor: default;
 }
 
-.context-menu button:hover,
-.context-menu button:focus-visible {
+.context-menu button:hover:not(:disabled),
+.context-menu button:focus-visible:not(:disabled) {
   background: var(--hover);
   outline: none;
+}
+
+.context-menu button:disabled {
+  color: var(--muted);
+  opacity: 0.45;
 }
 
 .context-menu .icon {
@@ -1188,12 +1193,16 @@ button.wiki-link:hover {
 
 .sidebar-body {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-height: 0;
 }
 
 .sidebar-body > .files {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  min-height: 100%;
 }
 
 .tag-tools {

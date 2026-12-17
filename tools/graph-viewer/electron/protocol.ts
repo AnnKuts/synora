@@ -172,6 +172,22 @@ export function pathRequestHandler<T>(
   };
 }
 
+export function duplicateRequestHandler<T>(
+  action: (id: string, folder?: string) => Promise<T>,
+  developmentUrl: string | undefined,
+): (event: GraphRequest, ...args: unknown[]) => Promise<T> {
+  return async (event, ...args) => {
+    checkSender(event, developmentUrl, 'Duplicate');
+    if (strings(args, 1)) {
+      return action(args[0] as string);
+    }
+    if (strings(args, 2)) {
+      return action(args[0] as string, args[1] as string);
+    }
+    throw new Error('The duplicate request takes a note id and an optional folder');
+  };
+}
+
 export function fileRequestHandlers(
   service: Pick<NoteService, 'renameNote'>,
   reveal: (path: string) => Promise<void>,
