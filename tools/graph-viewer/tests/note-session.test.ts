@@ -62,6 +62,17 @@ describe('note session: opening and navigation (P-1, P-4, P-5)', () => {
     expect(run(openA, openB, loadedA).panel).toEqual({ kind: 'loading', id: 'B.md' });
   });
 
+  it('protects a draft when clearing the explorer selection and keeps Back available', () => {
+    const draft = run(openA, loadedA, edit, typed);
+    const asked = noteSession(draft, { type: 'navigate', navigation: { kind: 'open', id: null } });
+    expect(asked.panel).toEqual(draft.panel);
+    expect(noteSession(asked, { type: 'keepEditing' })).toEqual(draft);
+    const closed = noteSession(asked, { type: 'discard' });
+    expect(closed.panel.kind).toBe('empty');
+    expect(noteSession(closed, back).selectedId).toBe('A.md');
+    expect(noteSession(asked, { type: 'saved', note: note('A.md', '# A\nmore') })).toEqual(closed);
+  });
+
   it('goes back through the opened notes', () => {
     const atB = run(openA, loadedA, openB, loadedB);
     expect(atB.history).toEqual(['A.md']);
@@ -314,5 +325,97 @@ describe('note session: the note changes on disk while it is edited (AUD-04)', (
   it('a report about another note does not touch the editor', () => {
     const other: NoteAction = { type: 'diskChanged', id: 'B.md', note: note('B.md') };
     expect(run(openA, loadedA, edit, typed, other)).toEqual(run(openA, loadedA, edit, typed));
+  });
+});
+
+describe('note session: explicit save vs internal save and draft preservation', () => {
+  it('switches to View mode with updated content after an explicit save', () => {
+    const savedNote = note('A.md', '# A\nmore');
+    const result = run(
+      openA,
+      loadedA,
+      edit,
+      typed,
+      { type: 'saveStarted' },
+      {
+        type: 'saved',
+        note: savedNote,
+        view: true,
+      },
+    );
+    expect(result.panel).toEqual({ kind: 'viewing', note: savedNote });
+    expect(isDirty(result.panel)).toBe(false);
+  });
+
+  it('keeps Edit mode after an internal save without view: true', () => {
+    const savedNote = note('A.md', '# A\nmore');
+    const result = run(
+      openA,
+      loadedA,
+      edit,
+      typed,
+      { type: 'saveStarted' },
+      {
+        type: 'saved',
+        note: savedNote,
+      },
+    );
+    expect(result.panel).toEqual({
+      kind: 'editing',
+      note: savedNote,
+      text: '# A\nmore',
+      saving: false,
+      error: null,
+    });
+  });
+
+  it('still completes pending navigation on explicit save when leaving a dirty note', () => {
+    const savedNote = note('A.md', '# A\nmore');
+    const result = run(
+      openA,
+      loadedA,
+      edit,
+      typed,
+      openB,
+      { type: 'saveStarted' },
+      {
+        type: 'saved',
+        note: savedNote,
+        view: true,
+      },
+    );
+    expect(result.selectedId).toBe('B.md');
+    expect(result.panel).toEqual({ kind: 'loading', id: 'B.md' });
+    expect(result.pending).toBeNull();
+  });
+
+  it('stays in Edit mode and preserves the draft when saving fails or hits a conflict', () => {
+    const failed = run(
+      openA,
+      loadedA,
+      edit,
+      typed,
+      { type: 'saveStarted' },
+      {
+        type: 'saveFailed',
+        message: 'disk full',
+      },
+    );
+    expect(failed.panel).toEqual({
+      kind: 'editing',
+      note: note('A.md'),
+      text: '# A\nmore',
+      saving: false,
+      error: 'disk full',
+    });
+    expect(isDirty(failed.panel)).toBe(true);
+
+    const disk = { ...note('A.md', '# elsewhere'), baseline: 'hash-elsewhere' };
+    const conflicted = noteSession(failed, { type: 'diskChanged', id: 'A.md', note: disk });
+    expect(conflicted.panel).toMatchObject({
+      kind: 'editing',
+      text: '# A\nmore',
+      conflict: { kind: 'changed', disk, confirming: null },
+    });
   });
 });

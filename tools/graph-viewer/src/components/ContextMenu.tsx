@@ -6,6 +6,7 @@ export interface MenuItem {
   label: string;
   icon: IconDefinition;
   onSelect: () => void;
+  disabled?: boolean;
 }
 
 export interface MenuAnchor {
@@ -54,7 +55,7 @@ export function ContextMenu({
         { width: window.innerWidth, height: window.innerHeight },
       ),
     );
-    element.querySelector<HTMLButtonElement>('button')?.focus();
+    element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
   }, [anchor]);
 
   useEffect(() => {
@@ -86,7 +87,12 @@ export function ContextMenu({
       return;
     }
     event.preventDefault();
-    const buttons = [...(menu.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
+    const buttons = [
+      ...(menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []),
+    ];
+    if (buttons.length === 0) {
+      return;
+    }
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
     const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
     buttons[next]?.focus();
@@ -107,7 +113,9 @@ export function ContextMenu({
           key={item.label}
           type="button"
           role="menuitem"
+          disabled={item.disabled}
           onClick={() => {
+            if (item.disabled) return;
             onClose();
             item.onSelect();
           }}

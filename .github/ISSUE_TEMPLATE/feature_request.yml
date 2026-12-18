@@ -1,0 +1,37 @@
+name: Feature request
+description: Propose a feature or improvement for Synora
+labels: ['enhancement']
+body:
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Target component
+      options:
+        - Desktop app
+        - CLI (synora)
+        - TypeScript library (SynoraEngine)
+        - Documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow or limitation does this address?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the expected behavior, API shape, or UI interaction.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or constraints
+      description: Optional workarounds, edge cases, or compatibility considerations.

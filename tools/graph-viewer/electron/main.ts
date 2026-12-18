@@ -15,15 +15,17 @@ import { type NoteService, openVault } from '../note-service.js';
 import type { UnsavedChoice, VaultAction, VaultOpenResult } from '../src/desktop-api.js';
 import type { EntryDeleteResult, ExternalChange } from '../src/note-source.js';
 import type { GraphSnapshot } from '../src/snapshot.js';
-import { prepareNewVault } from '../vault-directory.js';
+import { defaultVaultDirectory, prepareNewVault } from '../vault-directory.js';
 import { watchFolder } from '../vault-watch.js';
 import {
   APP_ICON,
   CLOSE_VAULT_CHANNEL,
   CONFIRM_UNSAVED_CHANNEL,
   CREATE_FOLDER_CHANNEL,
+  DUPLICATE_NOTE_CHANNEL,
   CREATE_NOTE_CHANNEL,
   CREATE_VAULT_CHANNEL,
+  START_NOTE_CHANNEL,
   GET_GRAPH_CHANNEL,
   LIST_FOLDERS_CHANNEL,
   MENU_ACTION_CHANNEL,
@@ -41,6 +43,7 @@ import {
   APP_SCHEME,
   CONTENT_SECURITY_POLICY,
   directoryArgument,
+  duplicateRequestHandler,
   entryRequestHandlers,
   fileRequestHandlers,
   pathRequestHandler,
@@ -139,7 +142,7 @@ function watchVault(window: BrowserWindow): void {
 }
 
 function windowTitle(): string {
-  return vault === null ? 'synora' : `synora — ${vault.snapshot().vaultName}`;
+  return vault === null ? 'synora' : vault.snapshot().vaultName;
 }
 
 async function useVault(directory: string): Promise<GraphSnapshot> {
@@ -298,6 +301,13 @@ async function start(): Promise<void> {
     developmentUrl,
   );
   ipcMain.handle(LIST_FOLDERS_CHANNEL, entries.folders);
+  ipcMain.handle(
+    DUPLICATE_NOTE_CHANNEL,
+    duplicateRequestHandler(
+      (id, folder) => currentVault().duplicateNote(id, folder),
+      developmentUrl,
+    ),
+  );
   ipcMain.handle(CREATE_NOTE_CHANNEL, entries.createNote);
   ipcMain.handle(CREATE_FOLDER_CHANNEL, entries.createFolder);
   const files = fileRequestHandlers(
@@ -335,6 +345,23 @@ async function start(): Promise<void> {
       sandbox: true,
     },
   });
+  ipcMain.handle(
+    START_NOTE_CHANNEL,
+    vaultRequestHandler(async (): Promise<VaultOpenResult> => {
+      if (vault !== null) throw new Error('A vault is already open');
+      try {
+        const opened = await openVault(await defaultVaultDirectory(app.getPath('documents')));
+        const result = await opened.createUntitled();
+        if (!result.ok) return { ok: false, cancelled: false, message: result.message };
+        vault = opened;
+        window.setTitle(windowTitle());
+        watchVault(window);
+        return { ok: true, snapshot: result.snapshot, note: result.note };
+      } catch (error) {
+        return { ok: false, cancelled: false, message: String(error) };
+      }
+    }, developmentUrl),
+  );
   ipcMain.handle(
     OPEN_VAULT_CHANNEL,
     vaultRequestHandler(
@@ -383,6 +410,7 @@ async function start(): Promise<void> {
   Menu.setApplicationMenu(vaultMenu(window));
   watchVault(window);
   window.on('closed', () => stopWatching());
+  window.on('page-title-updated', (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.on('will-prevent-unload', (event) => {

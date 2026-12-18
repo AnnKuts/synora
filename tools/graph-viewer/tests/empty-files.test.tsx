@@ -12,18 +12,18 @@ const explorer = (notes: SnapshotNote[], folders: string[] = []) =>
       activeId={null}
       dirty={false}
       onOpen={() => undefined}
-      onNewNote={() => undefined}
-      onNewFolder={() => undefined}
     />,
   );
 
-describe('creating the first note or folder', () => {
-  it('offers New note and New folder only while the Files sidebar is empty', () => {
+describe('empty Files sidebar and minimalist header', () => {
+  it('shows only the empty message without persistent creation buttons in the Files sidebar', () => {
     const empty = explorer([]);
 
     expect(empty).toContain('No Markdown notes.');
-    expect(empty).toContain('<span>New note</span>');
-    expect(empty).toContain('<span>New folder</span>');
+    expect(empty).toContain('class="files"');
+    expect(empty).not.toContain('<button');
+    expect(empty).not.toContain('New note');
+    expect(empty).not.toContain('New folder');
     expect(explorer([], ['Drafts'])).not.toContain('New note');
     expect(explorer([{ id: 'A.md' } as SnapshotNote])).not.toContain('New note');
   });
@@ -43,5 +43,6 @@ describe('creating the first note or folder', () => {
 
     expect(header.match(/<button/g)).toHaveLength(1);
     expect(header).toContain('aria-label="Collapse the sidebar"');
+    expect(header).not.toContain('New note');
   });
 });

@@ -55,7 +55,7 @@ export function isTemporaryFile(name: string): boolean {
   return name.startsWith('.') && name.endsWith(TEMPORARY_SUFFIX);
 }
 
-function temporaryPath(path: string): string {
+export function temporaryPath(path: string): string {
   return join(
     dirname(path),
     `.${basename(path)}.${randomBytes(6).toString('hex')}${TEMPORARY_SUFFIX}`,
@@ -95,7 +95,7 @@ async function absent(path: string): Promise<boolean> {
   );
 }
 
-async function syncDirectory(path: string): Promise<void> {
+export async function syncDirectory(path: string): Promise<void> {
   const handle = await open(path, 'r').catch(() => null);
   if (handle === null) {
     return;
@@ -105,7 +105,7 @@ async function syncDirectory(path: string): Promise<void> {
   } catch {
     return;
   } finally {
-    await handle.close();
+    await handle.close().catch(() => undefined);
   }
 }
 

@@ -1,10 +1,12 @@
 import {
   faArrowUpRightFromSquare,
+  faCopy,
   faCrosshairs,
   faFileCirclePlus,
   faFileLines,
   faFolderOpen,
   faFolderPlus,
+  faPaste,
   faPen,
   faTrashCan,
   faXmark,
@@ -39,8 +41,19 @@ import {
   withExplorerWidth,
   withGraphWidth,
 } from './layout.js';
+import {
+  reconcileClipboard,
+  renameClipboard,
+  resolveExplorerShortcut,
+} from './explorer-clipboard.js';
 import { type EntryKind, folderOf, newEntryPath } from './new-entry.js';
-import type { ExternalChange, Leftover, NoteSource } from './note-source.js';
+import type {
+  ExternalChange,
+  Leftover,
+  NoteContent as NoteData,
+  NoteCreateResult,
+  NoteSource,
+} from './note-source.js';
 import { INITIAL_SESSION, isDirty, type Navigation, noteSession } from './note-session.js';
 import { emptyGraph3DMemory, type Graph3DMemory, type View, webglAvailable } from './graph-3d.js';
 import { browserStorage, load2D, load3D, store2D, store3D } from './layout-store.js';
@@ -60,20 +73,36 @@ export interface VaultSwitching {
   onChange: (snapshot: GraphSnapshot | null) => void;
 }
 
+function editingLayout(current: Layout): Layout {
+  return {
+    ...current,
+    explorerOpen: true,
+    sidebarTab: 'files',
+    graphMode: current.graphMode === 'graph' ? 'split' : current.graphMode,
+  };
+}
+
 export function App({
   snapshot: initial,
   source,
   initialLayout,
+  initialNote,
   vault: switching,
 }: {
   snapshot: GraphSnapshot;
   source: NoteSource;
   initialLayout?: Layout;
+  initialNote?: NoteData | undefined;
   vault?: VaultSwitching;
 }) {
   const [snapshot, setSnapshot] = useState(initial);
-  const [session, dispatch] = useReducer(noteSession, INITIAL_SESSION);
-  const [layout, setLayout] = useState<Layout>(() => initialLayout ?? loadLayout());
+  const [session, dispatch] = useReducer(noteSession, INITIAL_SESSION, (state) =>
+    initialNote ? noteSession(state, { type: 'created', note: initialNote }) : state,
+  );
+  const [layout, setLayout] = useState<Layout>(() => {
+    const current = initialLayout ?? loadLayout();
+    return initialNote ? editingLayout(current) : current;
+  });
   const [windowWidth, setWindowWidth] = useState(() =>
     typeof window === 'undefined' ? Number.POSITIVE_INFINITY : window.innerWidth,
   );
@@ -252,6 +281,7 @@ export function App({
   };
   const startEntry = (kind: EntryKind, at?: string) => {
     const folder = at ?? selectedFolder ?? (selectedId === null ? '' : folderOf(selectedId));
+    setLayout((current) => ({ ...current, explorerOpen: true, sidebarTab: 'files' }));
     setPendingEntry({ kind, folder, error: null, busy: false });
   };
   const renameEntry = (id: string, name: string) => {
@@ -281,6 +311,7 @@ export function App({
         }
         setPendingEntry(null);
         setSnapshot(result.snapshot);
+        setCopiedNoteId((current) => renameClipboard(current, result.from, result.note.id));
         dispatch({ type: 'renamed', from: result.from, note: result.note });
       },
       (error: unknown) => failEntry(String(error)),
@@ -326,27 +357,47 @@ export function App({
     source.deleteEntry === undefined
       ? []
       : [{ label: 'Delete', icon: faTrashCan, onSelect: () => void deleteEntry(path) }];
+  const creationItems = (folder: string): MenuItem[] =>
+    canCreate
+      ? [
+          {
+            label: 'New note',
+            icon: faFileCirclePlus,
+            onSelect: () => startEntry('note', folder),
+          },
+          {
+            label: 'New folder',
+            icon: faFolderPlus,
+            onSelect: () => startEntry('folder', folder),
+          },
+        ]
+      : [];
   const explorerItems = (target: ExplorerTarget): MenuItem[] => {
-    const create = (folder: string): MenuItem[] =>
-      canCreate
-        ? [
+    const pasteItem = (folder: string): MenuItem[] =>
+      source.duplicateNote === undefined
+        ? []
+        : [
             {
-              label: 'New note',
-              icon: faFileCirclePlus,
-              onSelect: () => startEntry('note', folder),
+              label: 'Paste',
+              icon: faPaste,
+              disabled: copiedNoteId === null,
+              onSelect: () => {
+                if (copiedNoteId !== null) {
+                  void duplicate(copiedNoteId, false, folder);
+                }
+              },
             },
-            {
-              label: 'New folder',
-              icon: faFolderPlus,
-              onSelect: () => startEntry('folder', folder),
-            },
-          ]
-        : [];
+          ];
     switch (target.kind) {
       case 'root':
-        return create('');
+        return [...creationItems(''), ...pasteItem('')];
       case 'folder':
-        return [...create(target.path), ...revealItem(target.path), ...deleteItem(target.path)];
+        return [
+          ...creationItems(target.path),
+          ...pasteItem(target.path),
+          ...revealItem(target.path),
+          ...deleteItem(target.path),
+        ];
       case 'note': {
         const { id } = target;
         return [
@@ -368,10 +419,25 @@ export function App({
                     }),
                 },
               ]),
+          ...(source.duplicateNote
+            ? [
+                { label: 'Duplicate', icon: faCopy, onSelect: () => void duplicate(id) },
+                { label: 'Copy', icon: faCopy, onSelect: () => setCopiedNoteId(id) },
+                ...pasteItem(folderOf(id)),
+              ]
+            : []),
           ...deleteItem(id),
         ];
       }
     }
+  };
+  const showCreated = (result: Extract<NoteCreateResult, { ok: true }>) => {
+    setPendingEntry(null);
+    setSnapshot(result.snapshot);
+    setFolders(result.folders);
+    setSelectedFolder(null);
+    setLayout(editingLayout);
+    dispatch({ type: 'created', note: result.note });
   };
   const failEntry = (message: string) =>
     setPendingEntry((current) =>
@@ -399,14 +465,7 @@ export function App({
             failEntry(result.message);
             return;
           }
-          setPendingEntry(null);
-          setSnapshot(result.snapshot);
-          setFolders(result.folders);
-          setSelectedFolder(null);
-          setLayout((current) =>
-            current.graphMode === 'graph' ? { ...current, graphMode: 'split' } : current,
-          );
-          dispatch({ type: 'created', note: result.note });
+          showCreated(result);
         },
         (error: unknown) => failEntry(String(error)),
       );
@@ -427,9 +486,7 @@ export function App({
   };
 
   useEffect(() => {
-    if (selectedId !== null) {
-      setGraphNodeId(selectedId);
-    }
+    setGraphNodeId(selectedId);
   }, [selectedId]);
   useEffect(() => setSelectedEdge(null), [selectedId, snapshot]);
   useEffect(() => {
@@ -493,7 +550,7 @@ export function App({
       (result) => {
         if (result.ok) {
           setSnapshot(result.snapshot);
-          dispatch({ type: 'saved', note: result.note });
+          dispatch({ type: 'saved', note: result.note, view: true });
         } else {
           dispatch({ type: 'saveFailed', message: result.message, baseline: result.baseline });
           if (result.conflict !== undefined) {
@@ -531,6 +588,52 @@ export function App({
   const [vaultMenu, setVaultMenu] = useState<MenuAnchor | null>(null);
   const closeVaultMenu = useCallback(() => setVaultMenu(null), []);
   const vaultBusy = useRef(false);
+  const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
+  const [duplicateRequest, setDuplicateRequest] = useState<{
+    id: string;
+    folder?: string;
+  } | null>(null);
+  const [duplicateError, setDuplicateError] = useState<string | null>(null);
+  useEffect(() => {
+    setCopiedNoteId(null);
+  }, [snapshot.vaultId]);
+  useEffect(() => {
+    setCopiedNoteId((current) => reconcileClipboard(current, notesById));
+  }, [notesById]);
+  useEffect(() => {
+    setDuplicateRequest(null);
+    setDuplicateError(null);
+  }, [selectedId]);
+  const duplicate = async (id: string, saveFirst = false, targetFolder?: string) => {
+    if (
+      !source.duplicateNote ||
+      vaultBusy.current ||
+      pendingEntry?.busy ||
+      session.pending ||
+      (panel.kind === 'editing' && panel.saving)
+    )
+      return;
+    setDuplicateError(null);
+    if (dirty && !saveFirst) {
+      setDuplicateRequest(targetFolder === undefined ? { id } : { id, folder: targetFolder });
+      return;
+    }
+    setDuplicateRequest(null);
+    vaultBusy.current = true;
+    try {
+      if (dirty && !(await saveNow())) {
+        setDuplicateError('Resolve the save error before duplicating.');
+        return;
+      }
+      const result = await source.duplicateNote(id, targetFolder);
+      if (result.ok) showCreated(result);
+      else setDuplicateError(result.message);
+    } catch (error) {
+      setDuplicateError(String(error));
+    } finally {
+      vaultBusy.current = false;
+    }
+  };
   const runVaultAction = async (action: VaultAction) => {
     if (switching === undefined || vaultBusy.current) {
       return;
@@ -585,6 +688,8 @@ export function App({
     [vaultControls],
   );
   const vaultItems: MenuItem[] = [
+    ...creationItems(''),
+    ...revealItem(''),
     {
       label: 'Open another vault',
       icon: faFolderOpen,
@@ -647,20 +752,68 @@ export function App({
           },
         }
       : undefined;
-  const latestSave = useRef(save);
-  useEffect(() => {
-    latestSave.current = save;
-  });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (
+        canCreate &&
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'n'
+      ) {
+        event.preventDefault();
+        if (!event.repeat && !pendingEntry && !vaultBusy.current) startEntry('note', '');
+        return;
+      }
+      const activeId = mode === 'graph' ? graphNodeId : selectedId;
+      const shortcut = resolveExplorerShortcut({
+        key: event.key,
+        metaOrCtrl: event.metaKey || event.ctrlKey,
+        shift: event.shiftKey,
+        alt: event.altKey,
+        defaultPrevented: event.defaultPrevented,
+        isComposing: event.isComposing,
+        inTextField:
+          (event.target instanceof HTMLElement && event.target.isContentEditable) ||
+          (event.target instanceof Element &&
+            event.target.closest('input, textarea, select, [contenteditable="true"]') !== null),
+        hasTextSelection: (window.getSelection()?.toString() ?? '').length > 0,
+        blocked:
+          pendingEntry !== null ||
+          explorerMenu !== null ||
+          vaultMenu !== null ||
+          duplicateRequest !== null ||
+          session.pending !== null ||
+          (panel.kind === 'editing' && panel.conflict !== undefined) ||
+          (event.target instanceof Element &&
+            event.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null),
+        canDuplicate: source.duplicateNote !== undefined,
+        activeNoteId: activeId,
+        selectedFolder,
+        copiedNoteId,
+      });
+      if (shortcut !== null) {
+        event.preventDefault();
+        if (!event.repeat) {
+          if (shortcut.kind === 'copy') {
+            setCopiedNoteId(shortcut.id);
+          } else if (shortcut.kind === 'paste') {
+            void duplicate(shortcut.id, false, shortcut.folder);
+          } else {
+            void duplicate(shortcut.id);
+          }
+        }
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === SAVE_KEY) {
         event.preventDefault();
-        latestSave.current();
+        save();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  });
 
   const widths = fittedWidths(layout, windowWidth);
   const selectedNote = selectedId === null ? null : (notesById.get(selectedId) ?? null);
@@ -713,6 +866,31 @@ export function App({
         onBrandMenu={switching === undefined ? undefined : setVaultMenu}
         brandMenuOpen={vaultMenu !== null}
       />
+      {duplicateRequest !== null && (
+        <div className="note-confirm vault-notice" role="alert">
+          <p>
+            Save changes to {selectedId} before duplicating {duplicateRequest.id}?
+          </p>
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => void duplicate(duplicateRequest.id, true, duplicateRequest.folder)}
+          >
+            Save and duplicate
+          </button>
+          <button type="button" className="button" onClick={() => setDuplicateRequest(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {duplicateError && (
+        <div className="note-confirm vault-notice" role="alert">
+          <p>{duplicateError}</p>
+          <button type="button" className="button" onClick={() => setDuplicateError(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
       {!leftoversHidden && (
         <LeftoverNotice
           leftovers={leftovers}
@@ -763,13 +941,19 @@ export function App({
                 <FileExplorer
                   notes={snapshot.notes}
                   folders={folders}
-                  onNewNote={canCreate ? () => startEntry('note', '') : undefined}
-                  onNewFolder={canCreate ? () => startEntry('folder', '') : undefined}
                   activeId={mode === 'graph' ? graphNodeId : selectedId}
                   dirty={dirty}
                   onOpen={openFromList}
                   selectedFolder={selectedFolder}
                   onSelectFolder={setSelectedFolder}
+                  onClearSelection={() => {
+                    setSelectedFolder(null);
+                    if (mode === 'graph' || selectedId === null) {
+                      clearGraphSelection();
+                    } else {
+                      navigate({ kind: 'open', id: null });
+                    }
+                  }}
                   pending={pendingEntry}
                   onCreate={createEntry}
                   onCancelCreate={() => setPendingEntry(null)}

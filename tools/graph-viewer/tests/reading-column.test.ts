@@ -31,4 +31,18 @@ describe('note reading column', () => {
     expect(rule(css, '.md-table')).toContain('overflow-x: auto');
     expect(css).toMatch(/\.md-code \{[^}]*overflow-x: auto/);
   });
+
+  it('keeps the note header responsive without character-by-character wrapping and pins the editor footer', async () => {
+    const css = await styles();
+
+    expect(css).toMatch(/\.workspace \{[^}]*container-type: inline-size/);
+    expect(rule(css, '.note-header')).toContain('flex-wrap: wrap');
+    expect(rule(css, '.note-heading')).toContain('min-width: 0');
+    expect(rule(css, '.note-title')).toContain('white-space: nowrap');
+    expect(rule(css, '.note-title')).toContain('text-overflow: ellipsis');
+    expect(rule(css, '.note-title')).not.toContain('word-break: break-word');
+    expect(rule(css, '.note-editor-footer')).toContain('flex: none');
+    expect(rule(css, '.note-editor-footer')).toContain('justify-content: flex-end');
+    expect(css).toContain('@container (max-width: 440px)');
+  });
 });

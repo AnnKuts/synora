@@ -208,30 +208,18 @@ export function NoteContent({
           <Icon icon={faArrowLeft} />
         </button>
         <div className="note-heading">
-          <h1 className="note-title">
-            {title ?? id}
+          <div className="note-title-row" title={title ?? id}>
+            <h1 className="note-title">{title ?? id}</h1>
             {dirty && (
               <span className="dirty-mark" title="Unsaved changes">
                 <Icon icon={faCircle} />
               </span>
             )}
-          </h1>
+          </div>
           <p className="note-path mono">{id}</p>
           <TagChips key={id} tags={tags} activeTag={activeTag} onTag={onTag} />
         </div>
         <div className="note-actions">
-          {editing && (
-            <button
-              type="button"
-              className="button primary"
-              onClick={onSave}
-              disabled={!dirty || saving || panel.conflict !== undefined}
-              title="Save (Ctrl+S / Cmd+S)"
-            >
-              <Icon icon={faFloppyDisk} />
-              <span>{saving ? 'Saving' : 'Save'}</span>
-            </button>
-          )}
           <div className="segmented" role="group" aria-label="Mode">
             <button
               type="button"
@@ -301,6 +289,7 @@ export function NoteContent({
             )}
             {panel.error !== null && <Message kind="error">{panel.error}</Message>}
             <NoteEditor
+              key={panel.note.id}
               value={panel.text}
               readOnly={panel.saving}
               label={`Markdown of ${panel.note.path}`}
@@ -309,6 +298,20 @@ export function NoteContent({
           </>
         )}
       </div>
+      {editing && (
+        <footer className="note-editor-footer">
+          <button
+            type="button"
+            className="button primary"
+            onClick={onSave}
+            disabled={!dirty || saving || panel.conflict !== undefined}
+            title="Save (Ctrl+S / Cmd+S)"
+          >
+            <Icon icon={faFloppyDisk} />
+            <span>{saving ? 'Saving' : 'Save'}</span>
+          </button>
+        </footer>
+      )}
     </section>
   );
 }
