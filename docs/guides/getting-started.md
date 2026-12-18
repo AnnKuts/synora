@@ -42,9 +42,22 @@ npm ci
 npm run build
 ```
 
-Run `npm start` for the welcome screen. Electron may need network access
-to download its runtime the first time you launch it from source.
-Run the CLI with `node dist/cli.js` or use `npm link` for a global `synora` command.
+Run `npm link` once from the repository root to make the local `synora`
+command available from any directory. Check the link with `synora --help`.
+The [CLI reference](../reference/cli.md#setup) also explains how to run
+without a global link.
+
+To check your own vault, replace the path below with its location.
+A dot means the current directory.
+
+```sh
+synora build "$HOME/Documents/My Notes"
+cd "$HOME/Documents/My Notes"
+synora problems .
+```
+
+Run `synora open` for the welcome screen or `synora open .` to open the
+current folder. Electron may download its runtime on first launch.
 
 ### Example vaults
 
@@ -59,12 +72,12 @@ Open [notes](../../examples/notes) (7 notes) and select `Index.md`.
 The quicksort link has two possible targets, `Sorting.md` and `CS/Sorting.md`.
 The link to `Missing Note` has none. The file `Missing note.md` differs in case.
 
-From a built checkout, compare the problem list with a path that resolves.
+Run the following examples from the repository root after linking the CLI.
 
 ```sh
-npm start -- --dir ./examples/notes
-node dist/cli.js problems ./examples/notes
-node dist/cli.js path ./examples/notes Graph.md Index.md
+synora open ./examples/notes
+synora problems ./examples/notes
+synora path ./examples/notes Graph.md Index.md
 ```
 
 Close the app to return to the terminal. The path passes through `CS/Algorithms.md`.
@@ -77,9 +90,9 @@ its alias, then follow `Queue`. Switch to **Graph** and use **Fit** to see
 where those notes sit in the vault. Compare the connected groups with the CLI output.
 
 ```sh
-npm start -- --dir ./examples/cs-vault
-node dist/cli.js build ./examples/cs-vault
-node dist/cli.js components ./examples/cs-vault
+synora open ./examples/cs-vault
+synora build ./examples/cs-vault
+synora components ./examples/cs-vault
 ```
 
 See the [CLI reference](../reference/cli.md) and [desktop guide](desktop.md)
@@ -88,7 +101,8 @@ for more commands and controls.
 ## Option 3: Use the TypeScript library
 
 The package is not published to the npm registry yet. You can import it from a
-local build or link it into another project with `npm link synora`.
+local build. After running `npm link` in the checkout, run `npm link synora`
+in another project to use the library there.
 
 Run the included example script after building:
 

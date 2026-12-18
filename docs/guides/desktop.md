@@ -11,11 +11,11 @@ When you launch Synora without a directory argument, the welcome screen offers
 **Open existing vault** (any folder where you have read/write access) and
 **Create new vault** (a new empty folder or an existing empty folder).
 
-From the CLI (after `npm link`), you can open a vault directly:
+After [linking the CLI](../reference/cli.md#setup), open the current folder or specify a vault path.
 
 ```sh
-synora open ./examples/notes
-synora open "/path/to/my notes"
+synora open .
+synora open "$HOME/Documents/My Notes"
 ```
 
 Synora skips `.git`, `.obsidian`, `.synora` and `.trash` in the desktop app.
@@ -183,8 +183,8 @@ extra hard links, or are owned by another user open read-only.
 - No syntax highlighting or autosave in the editor.
 - No drag-and-drop moving of notes between folders, no multi-tab view, and no
   full-text vault search.
-- YAML frontmatter diagnostics are not shown in the UI (run `synora build` or
-  `getDiagnostics()` to inspect them).
+- The UI omits YAML frontmatter diagnostics. Run `synora build .` in the vault
+  to see the diagnostic count or use [getDiagnostics()](../reference/api.md#getdiagnostics) for details.
 - Containers nested deeper than 64 levels render as raw source in preview;
   checkboxes inside block quotes (`> - [ ]`) are not interactive.
 - The window close dialog offers **Keep editing** or **Discard changes** (save

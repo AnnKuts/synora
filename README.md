@@ -87,7 +87,16 @@ npm ci
 npm run build
 ```
 
-Optional: run `npm link` to make the `synora` command available globally.
+For the CLI, run `npm link` once from the repository root after building.
+This links the local build so you can run `synora` from any directory.
+Synora isn't published on npm. Replace the example path with your vault's path.
+
+```sh
+synora build "$HOME/Documents/My Notes"
+```
+
+Inside the vault, run `synora build .` instead. See the [CLI setup](docs/reference/cli.md#setup)
+for usage without a global link.
 
 ## Example vaults
 
@@ -97,38 +106,39 @@ Choose **Open existing vault** and select either folder from a checkout of
 - [notes](examples/notes) has 7 notes. Open `Index.md` to see why two files match `Sorting` and why `Missing Note` has no match.
 - [cs-vault](examples/cs-vault) has 50 notes. Start at `Computer Science Map.md` and follow links from graph traversal to queues and shortest paths.
 
-After building, try these commands from the repository root.
+From the repository root, inspect the connected groups or open the vault.
 
 ```sh
-npm start -- --dir ./examples/cs-vault
-node dist/cli.js components ./examples/cs-vault
-node examples/quick-start.mjs
+synora components ./examples/cs-vault
+synora open ./examples/cs-vault
 ```
 
 ## CLI example
 
 ```text
-$ node dist/cli.js build ./examples/notes
+$ synora build ./examples/notes
 Notes: 7
 Edges: 5
 Links: 7
 Problem links: 2
 Diagnostics: 0
 
-$ node dist/cli.js problems ./examples/notes
+$ synora problems ./examples/notes
 [ambiguous] Index.md  [[Sorting#Quicksort|quicksort]]  candidates: CS/Sorting.md, Sorting.md
 [unresolved] Index.md  [[Missing Note]]
 
-$ node dist/cli.js path ./examples/notes Graph.md Index.md
+$ synora path ./examples/notes Graph.md Index.md
 Graph.md -> CS/Algorithms.md -> Index.md
 
-$ node dist/cli.js cycles ./examples/notes
+$ synora cycles ./examples/notes
 Cycle: CS/Algorithms.md -> Index.md -> CS/Algorithms.md
 ```
 
 See the [CLI reference](docs/reference/cli.md) for commands and exit codes.
 
 ## TypeScript API example
+
+Run `node examples/quick-start.mjs` from the built checkout to try the library.
 
 ```ts
 import { SynoraEngine } from 'synora';
@@ -148,7 +158,7 @@ await engine.update({
 });
 ```
 
-See the [TypeScript API reference](docs/reference/api.md) for full signatures, types, and error classes. The package is not published on npm yet; import it from a local build or via `npm link synora`.
+See the [TypeScript API reference](docs/reference/api.md) for full signatures, types, and error classes. To use the linked library in another project, run `npm link synora` there.
 
 ## Documentation
 
