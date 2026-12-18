@@ -70,7 +70,7 @@ published desktop builds and `dev`, see [Installation](../../README.md#installat
 - **AC-02.1**: Valid YAML frontmatter populates `title`, `aliases`, and `tags`
   according to the [syntax reference](../reference/syntax.md#frontmatter-and-metadata).
 - **AC-02.2**: Wiki-links are extracted according to the
-  [wiki-link rules](../reference/syntax.md#wiki-links-and-link-resolution).
+  [wiki-link rules](../reference/syntax.md#wiki-link-syntax).
 - **AC-02.3**: Notes without frontmatter or without optional fields parse
   without errors.
 - **AC-02.4**: Syntactically invalid YAML frontmatter records a diagnostic and

@@ -196,6 +196,20 @@ Not verified in that run: physically disconnected network interface, browser DMG
 download and Finder drag-to-Applications, Intel Macs, macOS versions other than
 26.4, or Apple notarization (not configured).
 
+## Robustness and boundary measurements
+
+Observed environment-dependent measurements (not guaranteed specification limits):
+
+- YAML nesting depth (`yaml` library, measured 2026-12-13): frontmatter nested
+  up to 500 levels parsed normally; at 1,000 levels, the library returned
+  `yaml-syntax-error` and the engine kept the note in the graph without
+  crashing.
+- Combining-mark canonical ordering (measured 2026-12-13 on Apple M5): insertion
+  sort over a single unbroken combining-mark run took ~0.3 s for 32,000 marks
+  and ~1.4 s for 64,000 marks.
+- Atomic file replacement on macOS (measured 2026-12-14): `/bin/cp -p` adds
+  ~37–40 ms per rewritten file (~3.7 s for a note with 100 backlinks).
+
 ## Algorithmic core size
 
 Measured with `cloc 2.12` (TypeScript code lines only, excluding blanks,
