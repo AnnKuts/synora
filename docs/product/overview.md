@@ -1,40 +1,30 @@
 # Product overview
 
-Synora is a local-first knowledge graph engine for Markdown notes, written in
-TypeScript. It ships as three surfaces built on the same core engine:
-
-- The TypeScript library (`SynoraEngine`) scans a folder of `.md` files, parses
-  YAML frontmatter and wiki-links, resolves link targets with Unicode
-  normalization, builds a directed graph, runs graph analysis queries, and
-  supports incremental updates and safe note renaming.
-- The `synora` CLI exposes graph summaries, link diagnostics, path and cycle
-  queries, and desktop app launching from the terminal.
-- The macOS desktop app (Electron, Apple Silicon `arm64`) provides a file and
-  tag explorer, note and folder creation, duplication and copy/paste, Markdown
-  preview and editing with snippets, interactive 2D and 3D graph views, external
-  file watching, conflict handling, and crash-leftover recovery.
+Synora turns a folder of Markdown notes into a directed graph. Each note is
+a vertex. A resolved `[[wiki-link]]` points from the note that contains it
+to the note it names. You can open the same files in another editor.
 
 ## Purpose
 
-Markdown vaults accumulate internal `[[wiki-links]]` over time, making broken
-links, ambiguous targets, isolated notes, and link cycles hard to spot by
-reading files one by one. Synora parses plain `.md` files directly from disk,
-models note connections as a directed graph, and exposes both programmatic
-analysis and visual inspection without locking notes into a proprietary format.
+Use the [desktop app](../guides/desktop.md) to follow links, edit notes offline
+and see which notes refer to a topic before you rename it. The
+[CLI](../reference/cli.md) lists missing or ambiguous targets and finds paths
+and cycles. The [TypeScript library](../reference/api.md) lets other tools
+query the graph and update it when files change.
 
 ## Target users and use cases
 
-- Note-takers and knowledge workers maintaining local Markdown vaults who want
-  to explore connections visually, edit notes offline, rename notes without
-  breaking links, and find broken or ambiguous references.
-- Developers and tool builders who want an embeddable TypeScript library or CLI
-  to index Markdown vaults, audit link health, compute graph metrics (shortest
-  paths, components, cycles, PageRank, shared-tag relations), or react to file
-  changes incrementally.
+A writer can check whether a new note connects to an existing topic. A
+developer can audit a whole vault for broken references or use PageRank
+and shared tags to suggest related reading.
 
 ## Product scope
 
 ### Included
+
+The scope below describes `dev`. Both published macOS builds include the editor
+and 2D and 3D graphs. [v0.1.1-beta](../releases/v0.1.1-beta.md) adds conflict
+handling and recovery. Note duplication and copy/paste require `dev`.
 
 - Recursive Markdown scanning with optional directory exclusions.
 - Custom CommonMark 0.31.2 subset parser (headings, lists, code blocks, block

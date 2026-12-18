@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  Local-first knowledge graph engine, CLI, and macOS desktop app for Markdown notes.
+  Explore the connections between your Markdown notes.
 </p>
 
 <p align="center">
@@ -15,16 +15,28 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
-Synora scans a folder of Markdown files, parses YAML frontmatter and `[[wiki-links]]`, resolves link targets with Unicode 18.0.0 NFC normalization, and builds a directed knowledge graph. Use it as a standalone macOS (Apple Silicon) desktop app, from the command line, or as a TypeScript library.
+Open a folder of Markdown files in Synora. Follow `[[wiki-links]]` as you read,
+or see how a note connects to the rest of your vault. You can work offline
+and keep using your files in other editors.
+
+![Graph Theory open beside the file explorer and its incoming and outgoing links](docs/assets/desktop-split-view.png)
 
 ## Key features
 
-- Parses a CommonMark 0.31.2 subset (headings, lists, code blocks, block quotes, Obsidian callouts, thematic breaks, setext headings, HTML blocks, and inline HTML) and YAML 1.2 frontmatter (`title`, `aliases`, `tags`) with non-fatal diagnostics.
-- Resolves `[[Note]]`, `[[Folder/Note]]`, `[[Note|Label]]`, and `[[Note#Heading]]` by path, filename, `title`, and `aliases` after custom Unicode 18.0.0 NFC normalization, reporting `unresolved` and `ambiguous` links with candidates.
-- Queries incoming and outgoing links, degrees, shortest paths (BFS), isolated notes, weakly connected components, directed cycles, strongly connected components (Tarjan), lazy elementary cycle enumeration (Johnson), PageRank, and shared-tag relations.
-- Updates the graph incrementally via `update()` by re-parsing only changed files and re-resolving dependent links through reverse indexes.
-- Renames notes with `renameNote()`, rewriting resolved wiki-links across the vault with pre-write validation, atomic per-file replacement, and rollback.
-- Ships an offline macOS desktop app (Electron) with Notes, Split, and Graph modes, 2D (Cytoscape.js) and 3D (Three.js) views, a note editor with snippets, note duplication and copy/paste, external file watching, edit-conflict handling, and crash-leftover recovery.
+- Write and preview Markdown side by side with the graph. Insert links, code blocks and callouts with snippets.
+- Filter notes by tag, follow backlinks and inspect the links behind an edge.
+- Rename a note and update links that point to it across the vault.
+- Use the [CLI](docs/reference/cli.md) to find broken links, isolated notes and paths between notes, or build your own tools with the [TypeScript API](docs/reference/api.md).
+
+## Explore the graph
+
+Switch from 2D to 3D to orbit the graph. Select a note to highlight incoming
+and outgoing links, then double-click a neighbor to read it in Split view.
+
+![A 3D view of Graph Theory and its links to computer science topics](docs/assets/desktop-graph-3d.png)
+
+The screenshots show `dev` with an adapted example vault and manually arranged
+nodes. Synora draws connections from links in your notes.
 
 ## Technology stack
 
@@ -54,7 +66,13 @@ Synora scans a folder of Markdown files, parses YAML frontmatter and `[[wiki-lin
 
 ### macOS desktop app (Apple Silicon)
 
-Download the DMG from the [v0.1.1-beta release](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta), drag **synora** to **Applications**, and open it. No Node.js installation or source checkout is needed.
+Download the DMG for [v0.1.0](https://github.com/AnnKuts/synora/releases/tag/v0.1.0)
+or [v0.1.1-beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta).
+Drag **synora** to **Applications** and open it. You don't need Node.js.
+
+The beta adds [conflict handling and recovery for interrupted writes](docs/releases/v0.1.1-beta.md).
+Duplicating notes and copying them between folders require a build from `dev`.
+The CLI and library also run from source.
 
 The beta bundle is ad-hoc signed and not notarized by Apple, so Gatekeeper may block the first launch. See [macOS desktop distribution](docs/desktop-packaging.md) for signing details and installation steps.
 
@@ -63,7 +81,7 @@ The beta bundle is ad-hoc signed and not notarized by Apple, so Gatekeeper may b
 Building from source requires Node.js 22.12 or newer. The compiled library and CLI in `dist/` run on Node.js 20+.
 
 ```sh
-git clone git@github.com:AnnKuts/synora.git
+git clone --branch dev https://github.com/AnnKuts/synora.git
 cd synora
 npm ci
 npm run build
@@ -71,18 +89,19 @@ npm run build
 
 Optional: run `npm link` to make the `synora` command available globally.
 
-## Quick start
+## Example vaults
 
-Launch the desktop app on one of the bundled sample vaults:
+Choose **Open existing vault** and select either folder from a checkout of
+`dev`. The installers omit these examples. Open a copy if you plan to edit.
+
+- [notes](examples/notes) has 7 notes. Open `Index.md` to see why two files match `Sorting` and why `Missing Note` has no match.
+- [cs-vault](examples/cs-vault) has 50 notes. Start at `Computer Science Map.md` and follow links from graph traversal to queues and shortest paths.
+
+After building, try these commands from the repository root.
 
 ```sh
-npm start -- --dir ./examples/notes      # 7-note sample vault
-npm start -- --dir ./examples/cs-vault   # 50-note computer science vault
-```
-
-Or run the bundled library example:
-
-```sh
+npm start -- --dir ./examples/cs-vault
+node dist/cli.js components ./examples/cs-vault
 node examples/quick-start.mjs
 ```
 
@@ -107,7 +126,7 @@ $ node dist/cli.js cycles ./examples/notes
 Cycle: CS/Algorithms.md -> Index.md -> CS/Algorithms.md
 ```
 
-See the [CLI reference](docs/reference/cli.md) for all commands (`build`, `notes`, `edges`, `links`, `problems`, `path`, `isolated`, `components`, `cycles`, `visualize`, `open`).
+See the [CLI reference](docs/reference/cli.md) for commands and exit codes.
 
 ## TypeScript API example
 
@@ -143,26 +162,11 @@ See [docs/README.md](docs/README.md) for the full documentation index.
 | Product      | [Overview](docs/product/overview.md), [Requirements](docs/product/requirements.md), [Traceability matrix](docs/product/traceability.md), [Roadmap](docs/product/roadmap.md) |
 | Testing      | [Testing strategy](docs/testing/strategy.md), [Testing results](docs/testing/results.md)                                                                                    |
 
-## Development
-
-```sh
-npm test                   # unit, integration, property, differential, and type-level tests
-npm run test:e2e:electron  # Electron note-management E2E test
-npm run typecheck          # TypeScript check across library, viewer, and Electron
-npm run format:check       # Prettier formatting check
-npm run build              # build dist/ and dist/viewer/
-npm run test:coverage      # V8 coverage report
-npm run test:fuzz          # 10x property-based fuzz run with a fresh seed
-npm run test:mutation      # StrykerJS mutation testing (core + scanner + engine)
-npm run package:desktop    # build macOS arm64 .app, .dmg, and .zip
-```
-
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+[Contributing to Synora](CONTRIBUTING.md) covers local setup, source directories,
+tests and pull requests against `dev`.
 
 ## License
 
 Released under the [MIT License](LICENSE). Third-party attributions are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-Synora began as a university software engineering coursework project. The original academic submission and instructor feedback are preserved in the [`coursework`](https://github.com/AnnKuts/synora/tree/coursework) branch.

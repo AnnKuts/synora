@@ -1,9 +1,7 @@
 # Product requirements
 
-This document defines the user stories, functional requirements, acceptance
-criteria, extensions, and non-functional requirements for Synora across its
-Core, Desktop, and CLI subsystems. Existing identifiers (`US`, `FR`, `AC`,
-`EXT`, `NFR`) are preserved continuously without renumbering.
+These requirements describe the `dev` branch. For differences between the
+published desktop builds and `dev`, see [Installation](../../README.md#installation).
 
 ## User stories
 
@@ -437,10 +435,7 @@ All six extensions are implemented and tested.
 
 ## Implementation status
 
-All core requirements (`US-01` – `US-12`, `FR-01` – `FR-12`), core extensions
-(`EXT-01` – `EXT-06`), desktop and CLI requirements (`US-13` – `US-18`, `FR-13`
-– `FR-20`), and non-functional requirements (`NFR-01` – `NFR-13`) are
-implemented. See the [requirements traceability matrix](traceability.md) for
-component mappings and verified test coverage (including explicitly flagged
-partial-coverage areas), and [testing results](../testing/results.md) for
-measured coverage and mutation scores.
+The [traceability matrix](traceability.md) maps the requirements to source
+files and tests. It distinguishes automated checks from manual verification
+and identifies gaps, including runtime compatibility and update costs.
+See [testing results](../testing/results.md) for coverage and mutation scores.

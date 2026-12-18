@@ -1,8 +1,9 @@
 # Desktop application guide
 
-The Synora desktop app is an offline Electron application for browsing, editing,
-and visualizing local Markdown vaults. Your vault stays a regular folder of
-`.md` files on disk.
+Synora reads and edits local `.md` files offline. This guide shows `dev`
+with an adapted example vault. The [beta](../releases/v0.1.1-beta.md) adds
+conflict handling and recovery to v0.1.0. Duplicate, Copy and Paste for notes
+are available only on `dev`.
 
 ## Opening and creating vaults
 
@@ -17,59 +18,59 @@ synora open ./examples/notes
 synora open "/path/to/my notes"
 ```
 
-The desktop app excludes `.git`, `.obsidian`, `.synora`, and `.trash` from
-scanning and watching so service copies (such as deleted notes in Obsidian's
-`.trash`) do not create false ambiguous links.
+Synora skips `.git`, `.obsidian`, `.synora` and `.trash` in the desktop app.
+This keeps deleted copies in Obsidian's Trash from competing with live notes
+when Synora resolves a link.
 
 ## Workspace layout and modes
 
-The window has a top toolbar and up to three resizable columns:
+Choose **Notes** to read or edit, **Split** to keep the graph beside a note,
+or **Graph** to explore the whole vault. Drag the dividers to resize the panes.
 
-- The top toolbar switches between **Notes**, **Split**, and **Graph** modes and
-  toggles the details panel.
-- The left sidebar holds **Files** (a collapsible folder tree with folders
-  first, then files alphabetically, and a dot next to unsaved notes) and
-  **Tags** (all vault tags with note counts, search, and sorting by name or
-  count). Clicking a tag filters both the sidebar and the graph by dimming
-  non-matching notes without removing them; click the tag again or use the clear
-  button to reset. Collapsing the sidebar leaves a 34 px strip so the rest of
-  the layout stays stable.
-- The note pane shows the note title, relative path, clickable frontmatter tag
-  chips, Back navigation, and a **View / Edit** toggle.
-- The details panel (closed by default) displays metadata, degree counts, and
-  neighbors for a selected node; source, target, direction, and supporting
-  wiki-links for a selected edge; or vault-wide counts when nothing is selected.
+In **Files**, folders appear first, followed by notes in alphabetical order.
+A dot marks unsaved changes. Collapse the sidebar to give the note more room.
+Use **Tags** to search tags or sort them by name or note count. Click a tag
+in the sidebar or the note header to dim unrelated notes in the tree and graph.
+Click the same tag again or clear the filter to reset it.
 
-Panel sizes, collapsed state, and layout mode persist in `localStorage`.
+The note header shows the title, relative path, tags, **Back** and **View / Edit**.
+Open the details panel from the toolbar to inspect the selection. For a node,
+you'll see metadata, incoming and outgoing counts and neighbors. For an edge,
+you'll see its direction, endpoints and the wiki-links behind it. Clear the
+selection for vault totals.
+
+Synora remembers panel sizes, collapsed panels and the last layout mode.
 
 ## Managing notes and folders
 
-Right-click a folder to create a note or subfolder inside it, or right-click
-empty space in the **Files** panel (even in an empty vault) to create a note or
-folder at the vault root. You can also use **synora -> New note** (`Cmd+N` /
-`Ctrl+N`) for a root note, or **synora -> Reveal in Finder** (or **Show in
-folder**) to open the vault in your file manager. Clicking empty space in
-**Files** clears the open note selection.
+Right-click a folder in **Files** to create a note or subfolder there.
+Right-click empty space to create one at the vault root. To locate an entry
+on disk, right-click it and choose **Reveal in Finder** or **Show in folder**.
 
-Switch to **Edit** mode to modify raw Markdown, then click **Save** in the
-editor footer or press `Cmd+S` / `Ctrl+S`. Saving replaces the file atomically,
-updates the graph incrementally, and switches back to **View** mode. Leaving an
-unsaved note prompts **Save / Discard / Keep editing**.
+On `dev`, the **synora** menu also lets you create a root note or folder
+and reveal the vault itself. Press `Cmd+N` / `Ctrl+N` to create a root note.
+Click empty space in **Files** to clear the selection.
 
-To duplicate a note, choose **Duplicate** from its context menu or press
-`Cmd+D` / `Ctrl+D` outside text fields; Synora creates `Name copy.md`,
+Choose **Edit** to change the Markdown. Press `Cmd+S` / `Ctrl+S` or click
+**Save** in the note header on published builds or the editor footer on `dev`.
+Saving updates the file and graph and returns you to **View**. If you leave
+an unsaved note, choose **Save**, **Discard** or **Keep editing**.
+
+![Dijkstra’s note menu with Rename, Duplicate, Copy and Delete actions on dev](../assets/desktop-file-explorer.png)
+
+On `dev`, choose **Duplicate** from a note’s context menu or press
+`Cmd+D` / `Ctrl+D` outside text fields. Synora creates `Name copy.md`,
 `Name copy 2.md`, and so on without overwriting existing files. To copy a note
 into another folder, choose **Copy** (`Cmd+C` / `Ctrl+C` outside text fields
 with no text selected) and **Paste** (`Cmd+V` / `Ctrl+V` or via a folder's or
 root's context menu). If the note has unsaved edits, Synora asks you to save
 before copying or cancel. Copies preserve metadata, links, BOM, and line
-endings; links targeting shared `title` or `aliases` may become `ambiguous`,
+endings. Links targeting shared `title` or `aliases` may become `ambiguous`,
 while filename links continue resolving to the original file.
 
-Renaming a note from the explorer menu runs the engine's `renameNote()` to
-rewrite resolved wiki-links across the vault. Renaming is blocked if a note
+Renaming a note from the explorer menu updates resolved wiki-links across the vault. Renaming is blocked if a note
 linking to the target has unsaved edits. Deleting a note or folder asks for
-confirmation and moves the item to the system Trash; existing links to deleted
+confirmation and moves the item to the system Trash. Existing links to deleted
 notes remain in text as `unresolved`.
 
 ## Note preview, formatting, and snippets
@@ -80,6 +81,8 @@ formatting (bold, italic, strikethrough, `==highlight==`), tables, and local
 vault images (`![alt](path)`). Remote image URLs are not loaded. Resolved
 wiki-links open the target note, unresolved links appear dashed, and ambiguous
 links show candidate buttons.
+
+![Editing Dijkstra’s algorithm with Markdown headings, wiki-links and a Python code block](../assets/desktop-editor.png)
 
 ### Built-in snippets (Edit mode)
 
@@ -99,7 +102,14 @@ Type an abbreviation at the start of a line (or after whitespace) and press
 Use `Tab` / `Shift+Tab` to move between snippet placeholders and `Escape` to
 exit.
 
+Search for `c` and choose **Code block** to insert a fenced example.
+
+![Snippet search showing Checklist, Code block and Callout](../assets/desktop-snippets.png)
+
 ## Keyboard shortcuts
+
+The table describes `dev`. The new note, duplicate, copy and paste shortcuts
+for files are unavailable in the published builds.
 
 | Shortcut (macOS / Linux & Windows)    | Action                                                                          |
 | ------------------------------------- | ------------------------------------------------------------------------------- |
@@ -128,7 +138,7 @@ neighbors in muted sage, mutual pairs and self-links in lavender, and unrelated
 notes in muted gray.
 
 In **Notes** and **Split** modes, clicking a node opens that note. In **Graph**
-mode, single-click selects a node and shows its details, while double-click (or
+mode, single-click selects a node, while double-click (or
 **Open note**) opens it in Split mode. Opening a note centers the camera on its
 neighborhood; **Fit** resets the view to the whole graph.
 
@@ -136,17 +146,23 @@ Toggle the tag icon above the graph to overlay dashed amber undirected curves
 between notes sharing at least `N` tags (adjustable with `-` / `+`). Up to
 3,000 tag relations are displayed at once, with a notice if more exist.
 
-Graphs open in 2D (Cytoscape.js). Switch to **3D** to explore in WebGL
-(`react-force-graph-3d` / Three.js): drag to orbit, scroll to zoom, right-drag
-to pan. Dragging a node in 3D pins it at the new position; use **Unpin** or
-**Reset layout** to release pins. 2D and 3D node positions persist per vault in
-`localStorage`, keyed by the vault's resolved real path.
+Drag nodes in 2D to arrange related topics. The groups below were arranged
+by hand. The arrows follow links in the notes.
+
+![2D graph with Graph Theory selected between algorithms, networks and databases](../assets/desktop-graph-2d.png)
+
+Switch to **3D** to orbit the graph by dragging. Scroll to zoom or right-drag
+to pan. Dragging a node pins it in place. Use **Unpin** for one node or
+**Reset layout** to release all pins. Synora remembers each vault's 2D and
+3D layouts separately.
 
 ## External changes, conflicts, and file recovery
 
-`fs.watch` triggers a debounced (300 ms) metadata diff against disk and passes
-only changed files to `SynoraEngine.update()`. Clean open notes reload
-automatically and deleted open notes close.
+When another app changes a note, Synora updates the graph and reloads the
+open note if you have no unsaved edits. If the other app deletes the note,
+Synora closes it.
+
+The following recovery options are available in v0.1.1-beta and on `dev`.
 
 If an open note changes on disk while you have unsaved edits, Synora keeps your
 text, disables normal Save, and displays a conflict banner with **Copy**,
@@ -173,7 +189,5 @@ extra hard links, or are owned by another user open read-only.
   checkboxes inside block quotes (`> - [ ]`) are not interactive.
 - The window close dialog offers **Keep editing** or **Discard changes** (save
   before closing if you want to keep edits).
-- Note duplication and copy/paste publish files via hard links to avoid
-  overwriting competing files. On filesystems that do not support hard links
-  (such as FAT32, exFAT, or some network/FUSE mounts), duplication fails safely
-  with an error message without overwriting existing files.
+- On `dev`, duplicating or pasting notes requires hard links. On unsupported volumes
+  (such as FAT32, exFAT, or some network/FUSE mounts), Synora reports an error and leaves existing files intact.

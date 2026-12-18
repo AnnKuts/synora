@@ -37,7 +37,7 @@ spaces.
 
 ## Examples
 
-Using the bundled sample vault in `examples/notes`:
+These commands use [examples/notes](../../examples/notes) from the repository.
 
 ```text
 $ node dist/cli.js build ./examples/notes
