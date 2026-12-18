@@ -1,22 +1,12 @@
 # Contributing to Synora
 
-## Pick a first change
+You can contribute by fixing bugs, improving documentation, testing desktop
+workflows, or working on the graph engine.
 
-Start with a vault small enough to share. For example, run
-`node dist/cli.js problems examples/notes` after building. Two files match
-`Sorting`. In a copy of the vault, change the target in `Index.md` to
-`CS/Sorting` and run the command again. Only the missing note should remain.
+## Getting started
 
-- For a [bug report](.github/ISSUE_TEMPLATE/bug_report.yml), include the version or commit, OS, minimal files, steps, expected result and actual output. Replace private notes and paths with a small reproduction.
-- For a [feature request](.github/ISSUE_TEMPLATE/feature_request.yml), describe the task you can't complete, your workaround and how the proposed change would help.
-- Try a [guide](docs/README.md) from a fresh checkout. Fix the first instruction that leaves you guessing, or add an example with verified output.
-- Test a desktop workflow with the keyboard. Can you tell which menu item has focus and return to the editor after pressing Escape? Describe the exact key sequence and any accessibility tools you used.
-- To fix a defect, reproduce it in the closest test suite first. Keep the failing case small, then change the implementation and confirm the test passes.
-
-## Run Synora locally
-
-Use Node.js 22.12 or newer on macOS or Linux. CI uses Node 24. The compiled
-library and non-desktop CLI commands support Node 20 and later.
+Use Node.js 22.12 or newer on macOS or Linux (CI runs Node 24). The compiled
+library and non-desktop CLI commands support Node.js 20 and later.
 
 ```sh
 git clone --branch dev https://github.com/AnnKuts/synora.git
@@ -25,53 +15,98 @@ npm ci
 npm run dev -- --dir ./examples/notes
 ```
 
-`npm run dev` builds the library, CLI and desktop app, then opens the vault.
-Use a copy for editing tests. Electron needs a graphical session and may
-download its runtime on first launch. Run `npm start` to reopen the last build
-at the welcome screen. Rebuild after source changes. For terminal-only work,
-run `npm run build` followed by the CLI example above.
+`npm run dev` builds the library, CLI, and desktop app, then opens the vault.
+Electron requires a graphical session and may download its runtime binary on
+first launch. Run `npm start` to reopen the last build at the welcome screen,
+and rebuild after source changes. For terminal-only work, run `npm run build`
+and use the CLI directly.
+
+### Try the example vault
+
+Start with a small copy of the sample vault so the tracked examples stay clean.
+After building, run:
+
+```sh
+vault=$(mktemp -d)
+cp -R examples/notes/. "$vault"
+node dist/cli.js problems "$vault"
+```
+
+Two files match `Sorting`. Change the link target in `"$vault/Index.md"` from
+`Sorting` to `CS/Sorting` and run `node dist/cli.js problems "$vault"` again.
+Only the missing note should remain.
+
+## Ways to contribute
+
+- For a [bug report](.github/ISSUE_TEMPLATE/bug_report.yml), include the version
+  or commit, OS, minimal reproduction files, steps, expected result, and actual
+  output. Replace private notes and paths with a small sample.
+- For a [feature request](.github/ISSUE_TEMPLATE/feature_request.yml), describe
+  the task you cannot complete, your current workaround, and how the change
+  would help.
+- Follow a [guide](docs/README.md) from a fresh checkout. Fix the first step
+  that leaves you guessing, or add an example with verified output.
+- Test a desktop workflow with the keyboard. Check whether focused menu items
+  are clear and whether pressing `Escape` returns focus to the editor, and note
+  the exact key sequence and any accessibility tools you used.
+- To fix a defect, reproduce it in the closest test suite first. Keep the
+  failing case small, change the implementation, and confirm the test passes.
 
 ## Find the code and tests
 
-The desktop paths below use `viewer/` as shorthand for
-[`tools/graph-viewer/`](tools/graph-viewer/).
+| Task                                  | Start here                                                                                                                                         | Tests                                                                                                                                                                      | Reference                                                                                                               |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Parse Markdown, frontmatter, or links | [`src/markdown/`](src/markdown/), [`src/knowledge/`](src/knowledge/)                                                                               | [`tests/markdown/`](tests/markdown/), [`tests/knowledge/`](tests/knowledge/)                                                                                               | [Syntax](docs/reference/syntax.md)                                                                                      |
+| Normalize Unicode                     | [`src/unicode/`](src/unicode/), [`data/ucd/`](data/ucd/)                                                                                           | [`tests/unicode/`](tests/unicode/)                                                                                                                                         | [ADR-003](docs/design/decisions.md#adr-003-implement-unicode-1800-nfcnfd-from-vendored-ucd-tables)                      |
+| Resolve wiki-links                    | [`src/resolver/`](src/resolver/)                                                                                                                   | [`tests/resolver/`](tests/resolver/)                                                                                                                                       | [Link resolution](docs/reference/syntax.md#link-resolution-algorithm)                                                   |
+| Change a graph query                  | [`src/graph/`](src/graph/)                                                                                                                         | [`tests/graph/`](tests/graph/)                                                                                                                                             | [API](docs/reference/api.md)                                                                                            |
+| Update affected notes                 | [`src/engine/knowledge-graph.ts`](src/engine/knowledge-graph.ts)                                                                                   | [`dependent-resolution.test.ts`](tests/engine/dependent-resolution.test.ts), [`update-differential.test.ts`](tests/engine/update-differential.test.ts)                     | [Architecture](docs/design/architecture.md#incremental-updates)                                                         |
+| Save, rename, or copy files           | [`src/rename/`](src/rename/), [`src/engine/file-replace.ts`](src/engine/file-replace.ts), [`note-service.ts`](tools/graph-viewer/note-service.ts)  | [`tests/rename/`](tests/rename/), [`tests/engine/`](tests/engine/), [`note-save-faults.test.ts`](tools/graph-viewer/tests/note-save-faults.test.ts)                        | [File safety ADRs](docs/design/decisions.md#adr-006-atomic-per-file-replacement-and-reverse-order-rollback-for-renames) |
+| Add a CLI command                     | [`src/cli.ts`](src/cli.ts), [`src/cli/`](src/cli/)                                                                                                 | [`tests/cli/`](tests/cli/)                                                                                                                                                 | [CLI](docs/reference/cli.md)                                                                                            |
+| Edit the desktop interface            | [`App.tsx`](tools/graph-viewer/src/App.tsx), [`components/`](tools/graph-viewer/src/components/)                                                   | [`components.test.tsx`](tools/graph-viewer/tests/components.test.tsx), [`explorer-menus.test.tsx`](tools/graph-viewer/tests/explorer-menus.test.tsx)                       | [Desktop guide](docs/guides/desktop.md)                                                                                 |
+| Change Electron integration           | [`electron/`](tools/graph-viewer/electron/)                                                                                                        | [`electron-protocol.test.ts`](tools/graph-viewer/tests/electron-protocol.test.ts), [`note-management.electron.cjs`](tools/graph-viewer/tests/note-management.electron.cjs) | [Viewer internals](tools/graph-viewer/README.md)                                                                        |
+| Change 2D or 3D rendering             | [`GraphCanvas.tsx`](tools/graph-viewer/src/components/GraphCanvas.tsx), [`GraphCanvas3D.tsx`](tools/graph-viewer/src/components/GraphCanvas3D.tsx) | [`graph-style.test.ts`](tools/graph-viewer/tests/graph-style.test.ts), [`graph-3d.test.ts`](tools/graph-viewer/tests/graph-3d.test.ts)                                     | [Graph controls](docs/guides/desktop.md#graph-interaction-2d-and-3d)                                                    |
 
-| Task                                 | Start here                                                                         | Tests                                                                                   | Read                                                                 |
-| ------------------------------------ | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Parse Markdown, frontmatter or links | `src/markdown/`, `src/knowledge/`                                                  | `tests/markdown/`, `tests/knowledge/`                                                   | [Syntax](docs/reference/syntax.md)                                   |
-| Normalize Unicode                    | `src/unicode/`, `data/ucd/`                                                        | `tests/unicode/`                                                                        | [Decisions](docs/design/decisions.md)                                |
-| Resolve wiki-links                   | `src/resolver/`                                                                    | `tests/resolver/`                                                                       | [Resolution](docs/reference/syntax.md)                               |
-| Change a graph query                 | `src/graph/`                                                                       | `tests/graph/`                                                                          | [API](docs/reference/api.md)                                         |
-| Update affected notes                | `src/engine/knowledge-graph.ts`                                                    | `tests/engine/dependent-resolution.test.ts`, `tests/engine/update-differential.test.ts` | [Architecture](docs/design/architecture.md)                          |
-| Save, rename or copy files           | `src/rename/`, `src/engine/file-replace.ts`, `viewer/note-service.ts`              | `tests/rename/`, `tests/engine/`, `viewer/tests/note-save-faults.test.ts`               | [File safety](docs/design/decisions.md)                              |
-| Add a CLI command                    | `src/cli.ts`, `src/cli/`                                                           | `tests/cli/`                                                                            | [CLI](docs/reference/cli.md)                                         |
-| Edit the desktop interface           | `viewer/src/App.tsx`, `viewer/src/components/`                                     | `viewer/tests/components.test.tsx`, `viewer/tests/explorer-menus.test.tsx`              | [Desktop guide](docs/guides/desktop.md)                              |
-| Change Electron integration          | `viewer/electron/`                                                                 | `viewer/tests/electron-protocol.test.ts`, `viewer/tests/note-management.electron.cjs`   | [Viewer internals](tools/graph-viewer/README.md)                     |
-| Change 2D or 3D rendering            | `viewer/src/components/GraphCanvas.tsx`, `viewer/src/components/GraphCanvas3D.tsx` | `viewer/tests/graph-style.test.ts`, `viewer/tests/graph-3d.test.ts`                     | [Graph controls](docs/guides/desktop.md#graph-interaction-2d-and-3d) |
+## Making changes
 
-## Make the change
+Active development happens on `dev`, and verified releases promote to `main`.
+Create a feature or fix branch from `dev` and target `dev` in your pull request:
 
-Branch from `dev` and target **dev** in your pull request. Releases move to
-`main`. The `coursework` branch preserves the original submission.
+```sh
+git checkout dev
+git pull origin dev
+git checkout -b fix/my-change
+```
 
-Keep graph queries independent of Electron and the DOM so CLI and library
-users get the same results. The engine extracts links from Markdown. The
-desktop preview handles rendering. Keep filesystem access in the main process
-behind validated IPC so note content can't grant the renderer access to disk.
+If you do not have push access to the repository, fork it on GitHub, clone your
+fork, add this repository as `upstream` (`git remote add upstream https://github.com/AnnKuts/synora.git`),
+branch from `upstream/dev`, push the branch to your fork, and open a pull
+request targeting `dev`.
 
-The custom parser and Unicode tables implement specific
-[requirements](docs/product/requirements.md#non-functional-requirements).
-The original coursework constraints explain their history. If you propose a
-replacement, compare parsing or normalization results and explain which
-[design decisions](docs/design/decisions.md) would change.
+Keep these engineering boundaries intact:
 
-## Choose local checks
+- Keep `src/` independent of Electron and the DOM so CLI and library callers get
+  the same results.
+- Keep the engine responsible for link extraction and the desktop preview
+  responsible for rich rendering (`markdown-it` stays in
+  [`tools/graph-viewer/`](tools/graph-viewer/)).
+- Keep filesystem access in the Electron main process behind validated IPC so
+  note content cannot grant the renderer disk access.
+- The custom Markdown parser and vendored Unicode 18.0.0 tables implement
+  explicit [non-functional requirements](docs/product/requirements.md#non-functional-requirements)
+  and [architectural decisions](docs/design/decisions.md). If you propose
+  replacing either one, compare parsing or normalization outputs and note which
+  decisions in [`docs/design/decisions.md`](docs/design/decisions.md) would
+  change.
 
-Run commands from the repository root. Start with the row closest to your change.
+## Testing your changes
+
+Run commands from the repository root, starting with the row closest to your
+change:
 
 | Change                           | Recommended checks                                                                                                  |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Documentation                    | `npm run format:check`, preview the changed pages and follow their links                                            |
+| Documentation                    | `npm run format:check`, preview the changed pages, and check links                                                  |
 | Core engine                      | `npm run typecheck`, `npm test -- tests/engine`                                                                     |
 | Parser or resolver               | `npm test -- tests/markdown tests/knowledge tests/resolver tests/unicode`                                           |
 | Graph algorithms                 | `npm test -- tests/graph tests/engine`                                                                              |
@@ -79,24 +114,24 @@ Run commands from the repository root. Start with the row closest to your change
 | Electron or file operations      | `npm test -- tests/rename tests/engine tools/graph-viewer/tests`, `npm run build`, then `npm run test:e2e:electron` |
 | Packaging on Apple Silicon macOS | `npm run package:desktop`, then `./tools/release/verify-macos-app.sh`                                               |
 
-Use unit tests for specific inputs and property tests for invariants such as
-an incremental update matching a fresh build. For hard-to-reproduce input
-bugs, run `npm run test:fuzz` and record the seed. Use Electron E2E when a
-change crosses the renderer, preload and main process. To check whether tests
-catch a subtle algorithm change, try
-`npm run test:mutation -- --mutate src/graph/graph-analysis.ts`.
-Fuzzing and mutation testing are optional. See the [testing strategy](docs/testing/strategy.md).
+Use unit tests for specific inputs and property tests for invariants such as an
+incremental update matching a fresh build. For hard-to-reproduce input bugs, run
+`npm run test:fuzz` and record the seed. Run `npm run test:e2e:electron` when a
+change crosses the renderer, preload, and main process. To check whether tests
+catch a subtle algorithm change, run a targeted mutation check such as
+`npm run test:mutation -- --mutate src/graph/graph-analysis.ts`. Fuzzing and
+mutation testing are optional; see the [testing strategy](docs/testing/strategy.md).
 
-[CI](.github/workflows/ci.yml) runs type checks and the full test suite on
-macOS and Linux. macOS also checks formatting, builds, runs Electron E2E,
-packages the app and verifies its signature and launch. Linux compiles the
-library and CLI and runs the CLI on the small vault.
+[CI](.github/workflows/ci.yml) runs type checks and the full test suite on macOS
+and Linux. The macOS job also checks formatting, builds, runs Electron E2E,
+packages the app, and verifies its signature and launch. The Linux job compiles
+the library and CLI and runs the CLI against `examples/notes`.
 
-## Open a pull request
+## Opening a pull request
 
-Use the [PR template](.github/pull_request_template.md). Explain one change,
-link the issue if applicable and show the behavior before and after. Include
-the regression test for a fix and update the affected guides or reference.
-For visible changes, attach screenshots using a public example vault.
-Check off only the commands you ran and mention any platform-specific checks
-you couldn't run.
+Use the [PR template](.github/pull_request_template.md). Focus each pull request
+on one change, link the related issue if applicable, and describe the behavior
+before and after. Include a regression test for bug fixes and update affected
+guides or reference docs. For visible UI changes, attach screenshots captured on
+a public example vault. Check off only the commands you ran and note any
+platform-specific checks you could not run.
