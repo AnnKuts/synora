@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type {
   BlockNode,
+  CalloutNode,
+  CodeBlockNode,
   DocumentNode,
   InlineNode,
   TableCellNode,
@@ -132,6 +134,8 @@ describe('AST invariant helper (contract «Span and containment rules»)', () =>
     const item = (task: { start: number; end: number }, childStart: number): BlockNode => ({
       type: 'list',
       ordered: false,
+      start: null,
+      tight: true,
       span: { start: 0, end: 7 },
       children: [
         {
@@ -149,6 +153,7 @@ describe('AST invariant helper (contract «Span and containment rules»)', () =>
     expect(check('- [ ] t', [item({ start: 2, end: 5 }, 4)])).toEqual([
       'listItem@0-7: task overlaps a child',
       'listItem@0-7: a child starts before the task marker ends',
+      'listItem@0-7: first paragraph does not start at the first content after the task marker',
     ]);
     const callout: BlockNode = {
       type: 'callout',
@@ -162,6 +167,7 @@ describe('AST invariant helper (contract «Span and containment rules»)', () =>
     expect(check('abcd', [callout])).toEqual(['callout@0-3: title without titleSpan']);
     const outside: BlockNode = { ...callout, titleSpan: { start: 2, end: 4 } };
     expect(check('abcd', [outside])).toEqual([
+      'callout@0-3: titleSpan does not cover exactly the title inlines',
       'callout@0-3: titleSpan outside the node',
       'text@1-2: title inline out of order',
       'text@1-2: outside its parent or reversed',
@@ -239,5 +245,149 @@ describe('AST invariant helper (contract «Span and containment rules»)', () =>
     expect(wiki(plain, [text(plain, 2, 4)])).toEqual([
       'wikiLink@0-7: wiki link children do not reach "]]"',
     ]);
+  });
+
+  it('reports MD-02a fields left undefined and inconsistent list, code and callout attributes (MD-02a.6)', () => {
+    const source = '- a\n\n    b\n\n> [!n]';
+    const bare: BlockNode[] = [
+      {
+        type: 'list',
+        ordered: false,
+        span: { start: 0, end: 3 },
+        children: [
+          {
+            type: 'listItem',
+            span: { start: 0, end: 3 },
+            children: [para(2, 3, [text(source, 2, 3)])],
+          },
+        ],
+      },
+      { type: 'codeBlock', fenced: false, value: 'b\n', span: { start: 5, end: 10 } },
+      { type: 'callout', calloutType: 'n', fold: null, span: { start: 12, end: 18 }, children: [] },
+    ];
+    expect(check(source, bare)).toEqual([
+      'list@0-3: start is undefined',
+      'list@0-3: tight is undefined',
+      'listItem@0-3: task is undefined',
+      'codeBlock@5-10: info is undefined',
+      'codeBlock@5-10: language is undefined',
+      'callout@12-18: title is undefined',
+      'callout@12-18: titleSpan is undefined',
+    ]);
+
+    const fenced = '```  js x\nc\n```';
+    const code = (fields: Partial<CodeBlockNode>): BlockNode => ({
+      type: 'codeBlock',
+      fenced: true,
+      value: 'c\n',
+      info: 'js x',
+      language: 'js',
+      span: { start: 0, end: fenced.length },
+      ...fields,
+    });
+    expect(check(fenced, [code({})])).toEqual([]);
+    expect(check(fenced, [code({ language: 'js x' })])).toEqual([
+      'codeBlock@0-15: language is not the first word of the info string',
+    ]);
+    expect(check(fenced, [code({ info: ' js x', language: 'js' })])).toEqual([
+      'codeBlock@0-15: info string is not trimmed',
+      'codeBlock@0-15: language is not the first word of the info string',
+    ]);
+    expect(check(fenced, [code({ info: null, language: null })])).toEqual([
+      'codeBlock@0-15: fenced code has a null info string',
+    ]);
+    expect(check(fenced, [code({ fenced: false })])).toEqual([
+      'codeBlock@0-15: indented code has an info string',
+    ]);
+
+    const ordered: BlockNode = {
+      type: 'list',
+      ordered: true,
+      start: null,
+      tight: true,
+      span: { start: 0, end: 4 },
+      children: [
+        {
+          type: 'listItem',
+          task: null,
+          span: { start: 0, end: 4 },
+          children: [para(3, 4, [text('1. a', 3, 4)])],
+        },
+      ],
+    };
+    expect(check('1. a', [ordered])).toEqual([
+      'list@0-4: start must be a number exactly for ordered lists',
+    ]);
+    expect(check('1. a', [{ ...ordered, start: 1 }])).toEqual([]);
+    expect(check('1. a', [{ ...ordered, ordered: false, start: 1 }])).toEqual([
+      'list@0-4: start must be a number exactly for ordered lists',
+    ]);
+  });
+
+  it('pins where a task paragraph and a callout body start (MD-02a.6)', () => {
+    const task = (source: string, childStart: number): BlockNode => ({
+      type: 'list',
+      ordered: false,
+      start: null,
+      tight: true,
+      span: { start: 0, end: source.length },
+      children: [
+        {
+          type: 'listItem',
+          task: { checked: false, span: { start: 2, end: 5 } },
+          span: { start: 0, end: source.length },
+          children: [para(childStart, source.length, [text(source, childStart, source.length)])],
+        },
+      ],
+    });
+    expect(check('- [ ] x', [task('- [ ] x', 6)])).toEqual([]);
+    expect(check('- [ ] \n  x', [task('- [ ] \n  x', 9)])).toEqual([]);
+    expect(check('- [ ]  x', [task('- [ ]  x', 6)])).toEqual([
+      'listItem@0-8: first paragraph does not start at the first content after the task marker',
+    ]);
+    expect(check('- [ ] \n\n  x', [task('- [ ] \n\n  x', 10)])).toEqual([
+      'listItem@0-11: first paragraph does not start at the first content after the task marker',
+    ]);
+
+    const source = '> [!n] T U\n> b';
+    const callout = (fields: Partial<CalloutNode>): BlockNode => ({
+      type: 'callout',
+      calloutType: 'n',
+      fold: null,
+      title: [text(source, 7, 10)],
+      titleSpan: { start: 7, end: 10 },
+      span: { start: 0, end: source.length },
+      children: [para(13, 14, [text(source, 13, 14)])],
+      ...fields,
+    });
+    expect(check(source, [callout({})])).toEqual([]);
+    expect(check(source, [callout({ title: null, titleSpan: null })])).toEqual([]);
+    expect(check(source, [callout({ title: null })])).toEqual([
+      'callout@0-14: titleSpan without title',
+    ]);
+    expect(check(source, [callout({ title: [text(source, 7, 8)] })])).toEqual([
+      'callout@0-14: titleSpan does not cover exactly the title inlines',
+    ]);
+    expect(
+      check(source, [
+        callout({
+          title: [text(source, 7, 10)],
+          titleSpan: { start: 7, end: 14 },
+          children: [],
+        }),
+      ]),
+    ).toEqual([
+      'callout@0-14: titleSpan does not cover exactly the title inlines',
+      'callout@0-14: title is not on the [!type] line',
+    ]);
+    expect(
+      check(source, [
+        callout({
+          title: [text(source, 7, 8)],
+          titleSpan: { start: 7, end: 8 },
+          children: [para(9, 10, [text(source, 9, 10)])],
+        }),
+      ]),
+    ).toEqual(['callout@0-14: first child starts on the [!type] line']);
   });
 });

@@ -2,13 +2,21 @@
 // matched line by line, then the line's new blocks are started; names such as closeUnmatchedBlocks and
 // lastMatchedContainer are kept from there. commonmark.js, Copyright (c) 2014 John MacFarlane, BSD-2-Clause
 // (see THIRD_PARTY_NOTICES.md). CommonMark 0.31.2, https://spec.commonmark.org/0.31.2/
-import type { BlockNode, DocumentNode, ListItemNode, SourceSpan } from './ast.js';
+import type {
+  BlockNode,
+  CalloutNode,
+  DocumentNode,
+  ListItemNode,
+  SourceSpan,
+  TaskMarker,
+} from './ast.js';
 import { HTML_BLOCK_END, HTML_BLOCK_START, LAST_CONDITION_WITH_END } from './html.js';
 import { type InlineSegment, parseInlines } from './inline-parser.js';
 import { CODE_INDENT, isSpaceOrTab, LineCursor } from './line-cursor.js';
 
 interface ListMarker {
   ordered: boolean;
+  start: number | null;
   symbol: string;
   length: number;
   markerColumn: number;
@@ -20,6 +28,8 @@ interface BuilderBase {
   open: boolean;
   start: number;
   end: number;
+  startLine: number;
+  endLine: number;
 }
 
 interface DocumentBuilder extends BuilderBase {
@@ -36,11 +46,19 @@ interface ListBuilder extends BuilderBase {
 interface ItemBuilder extends BuilderBase {
   kind: 'item';
   marker: ListMarker;
+  task: TaskMarker | null;
   children: ChildBuilder[];
+}
+
+interface CalloutMarker {
+  calloutType: string;
+  fold: '+' | '-' | null;
+  title: InlineSegment | null;
 }
 
 interface BlockQuoteBuilder extends BuilderBase {
   kind: 'blockQuote';
+  callout: CalloutMarker | null;
   children: ChildBuilder[];
 }
 
@@ -64,6 +82,7 @@ interface FencedCodeBuilder extends BuilderBase {
   fenceChar: string;
   fenceLength: number;
   fenceColumn: number;
+  info: string;
   lines: string[];
 }
 
@@ -84,7 +103,9 @@ type LineBuilder = ParagraphBuilder | FencedCodeBuilder | IndentedCodeBuilder | 
 type Builder = ContainerBuilder | LineBuilder | HeadingBuilder | ThematicBreakBuilder;
 type ChildBuilder = Exclude<Builder, DocumentBuilder>;
 type LeafBuilder = Exclude<ChildBuilder, NestedBuilder>;
-type NewBlock<T extends ChildBuilder> = Omit<T, 'parent' | 'open'>;
+type NewBlock<T extends ChildBuilder> = Omit<T, 'parent' | 'open' | 'startLine' | 'endLine'> & {
+  startLine?: number;
+};
 
 type ConvertedNode = BlockNode | ListItemNode;
 
@@ -128,6 +149,9 @@ const CALLOUT_MARKER = /^\[!([^\]\s]+)\]([+-])?(?![^ \t])/;
 const BULLET_MARKER = /^[*+-]/;
 const ORDERED_MARKER = /^(\d{1,9})([.)])/;
 const LINE_ENDING = /\r\n|\n|\r/g;
+const TASK_MARKER = /^\[([ xX])\][ \t]/;
+const ESCAPED_PUNCTUATION = /\\([!-/:-@[-`{-~])/g;
+const FIRST_WORD = /^[^ \t]+/;
 
 function isContainer(block: Builder): block is ContainerBuilder {
   return (
@@ -165,6 +189,14 @@ function trimEnd(source: string, start: number, end: number): number {
   return position;
 }
 
+function skipSpaces(source: string, start: number, end: number): number {
+  let position = start;
+  while (position < end && isSpaceOrTab(source[position] as string)) {
+    position += 1;
+  }
+  return position;
+}
+
 export class BlockParser {
   private readonly cursor: LineCursor;
   private readonly document: DocumentBuilder;
@@ -174,10 +206,20 @@ export class BlockParser {
   private allClosed = true;
   private breakTailLine = -1;
   private breakTailStart = 0;
+  private lineNumber = -1;
 
   constructor(private readonly source: string) {
     this.cursor = new LineCursor(source);
-    this.document = { kind: 'document', parent: null, open: true, start: 0, end: 0, children: [] };
+    this.document = {
+      kind: 'document',
+      parent: null,
+      open: true,
+      start: 0,
+      end: 0,
+      startLine: 0,
+      endLine: 0,
+      children: [],
+    };
     this.tip = this.document;
     this.oldTip = this.document;
     this.lastMatchedContainer = this.document;
@@ -185,11 +227,12 @@ export class BlockParser {
 
   parse(): DocumentNode {
     this.forEachLine((lineStart, lineEnd, lineEndingEnd) => {
+      this.lineNumber += 1;
       this.cursor.startLine(lineStart, lineEnd, lineEndingEnd);
       this.incorporateLine();
     });
     while (this.tip !== this.document) {
-      this.finalize(this.tip);
+      this.finalize(this.tip, this.lineNumber);
     }
     return {
       type: 'document',
@@ -302,7 +345,7 @@ export class BlockParser {
         : null;
     if (closing !== null && closing[0].length >= block.fenceLength) {
       block.end = trimEnd(this.source, cursor.nextNonspace, cursor.lineEnd);
-      this.finalize(block);
+      this.finalize(block, this.lineNumber);
       return Continuation.LineConsumed;
     }
     for (
@@ -373,7 +416,13 @@ export class BlockParser {
       return BlockStart.None;
     }
     this.closeUnmatchedBlocks();
-    this.addChild<BlockQuoteBuilder>({ kind: 'blockQuote', children: [], start, end: start + 1 });
+    this.addChild<BlockQuoteBuilder>({
+      kind: 'blockQuote',
+      callout: null,
+      children: [],
+      start,
+      end: start + 1,
+    });
     return BlockStart.Container;
   }
 
@@ -387,13 +436,14 @@ export class BlockParser {
       return BlockStart.None;
     }
     this.closeUnmatchedBlocks();
-    this.finalize(container);
+    this.finalize(container, this.lineNumber);
     container.parent.children.pop();
     this.addChild<HeadingBuilder>({
       kind: 'heading',
       level: underline[0].startsWith('=') ? 1 : 2,
       segments: container.segments,
       start: container.start,
+      startLine: container.startLine,
       end: trimEnd(this.source, cursor.nextNonspace, cursor.lineEnd),
     });
     cursor.advanceCharacters(cursor.lineEnd - cursor.offset);
@@ -479,11 +529,18 @@ export class BlockParser {
       return BlockStart.None;
     }
     this.closeUnmatchedBlocks();
+    const infoStart = skipSpaces(
+      this.source,
+      cursor.nextNonspace + fence[0].length,
+      cursor.lineEnd,
+    );
+    const infoEnd = trimEnd(this.source, infoStart, cursor.lineEnd);
     this.addChild<FencedCodeBuilder>({
       kind: 'fencedCode',
       fenceChar: fence[0][0] as string,
       fenceLength: fence[0].length,
       fenceColumn: cursor.indent,
+      info: this.source.slice(infoStart, infoEnd).replace(ESCAPED_PUNCTUATION, '$1'),
       lines: [],
       start: cursor.nextNonspace,
       end: cursor.lineEnd,
@@ -555,6 +612,7 @@ export class BlockParser {
     this.addChild<ItemBuilder>({
       kind: 'item',
       marker,
+      task: null,
       children: [],
       start: markerStart,
       end: markerStart + marker.length,
@@ -611,6 +669,7 @@ export class BlockParser {
     }
     return {
       ordered: ordered !== null,
+      start: ordered === null ? null : Number(ordered[1]),
       symbol: ordered === null ? markerText : (ordered[2] as string),
       length: markerText.length,
       markerColumn,
@@ -631,7 +690,7 @@ export class BlockParser {
         container.kind === 'htmlBlock' &&
         HTML_BLOCK_END[container.condition - 1]?.test(container.lines.at(-1) ?? '') === true
       ) {
-        this.finalize(container);
+        this.finalize(container, this.lineNumber);
       }
     } else if (cursor.offset < cursor.lineEnd && !cursor.blank) {
       cursor.advanceNextNonspace();
@@ -674,10 +733,16 @@ export class BlockParser {
 
   private addChild<T extends ChildBuilder>(block: NewBlock<T>): T {
     while (!canContain(this.tip, block.kind)) {
-      this.finalize(this.tip);
+      this.finalize(this.tip, this.lineNumber - 1);
     }
     const parent = this.tip as ContainerBuilder;
-    const child = { ...block, parent, open: true } as T;
+    const child = {
+      startLine: this.lineNumber,
+      ...block,
+      endLine: this.lineNumber,
+      parent,
+      open: true,
+    } as T;
     parent.children.push(child);
     this.tip = child;
     return child;
@@ -689,14 +754,15 @@ export class BlockParser {
     }
     while (this.oldTip !== this.lastMatchedContainer) {
       const parent = this.oldTip.parent as ContainerBuilder;
-      this.finalize(this.oldTip);
+      this.finalize(this.oldTip, this.lineNumber - 1);
       this.oldTip = parent;
     }
     this.allClosed = true;
   }
 
-  private finalize(block: Builder): void {
+  private finalize(block: Builder, endLine: number): void {
     block.open = false;
+    block.endLine = endLine;
     if (block.kind === 'indentedCode') {
       while (block.lines.length > 0 && block.lines.at(-1)?.text.trim() === '') {
         block.lines.pop();
@@ -709,7 +775,78 @@ export class BlockParser {
         last.end = trimEnd(this.source, last.start, last.end);
       }
     }
+    if (block.kind === 'list') {
+      block.endLine = (block.children.at(-1) as ChildBuilder).endLine;
+    }
+    if (block.kind === 'item') {
+      block.endLine = block.children.at(-1)?.endLine ?? block.startLine;
+      block.task = this.taskMarker(block);
+    }
+    if (block.kind === 'blockQuote') {
+      block.callout = this.calloutMarker(block);
+    }
     this.tip = block.parent ?? this.document;
+  }
+
+  private taskMarker(block: ItemBuilder): TaskMarker | null {
+    const first = block.children[0];
+    const line = first?.kind === 'paragraph' ? first.segments[0] : undefined;
+    if (first?.kind !== 'paragraph' || line === undefined) {
+      return null;
+    }
+    const marker = TASK_MARKER.exec(
+      this.source.slice(line.start, Math.min(line.end, line.start + 4)),
+    );
+    if (marker === null) {
+      return null;
+    }
+    const contentStart = skipSpaces(this.source, line.start + 4, line.end);
+    if (contentStart < line.end) {
+      line.start = contentStart;
+    } else {
+      first.segments.shift();
+    }
+    const markerStart = first.start;
+    first.start = (first.segments[0] as InlineSegment).start;
+    return {
+      checked: marker[1] !== ' ',
+      span: { start: markerStart, end: markerStart + 3 },
+    };
+  }
+
+  private calloutMarker(block: BlockQuoteBuilder): CalloutMarker | null {
+    const first = block.children[0];
+    const line = first?.kind === 'paragraph' ? first.segments[0] : undefined;
+    if (
+      first?.kind !== 'paragraph' ||
+      line === undefined ||
+      /[\r\n]/.test(this.source.slice(block.start, line.start))
+    ) {
+      return null;
+    }
+    const marker = CALLOUT_MARKER.exec(this.source.slice(line.start, line.end));
+    if (marker === null) {
+      return null;
+    }
+    const [text, calloutType, fold] = marker as unknown as [string, string, string | undefined];
+    const titleStart = skipSpaces(this.source, line.start + text.length, line.end);
+    const titleEnd = trimEnd(this.source, titleStart, line.end);
+    block.end = Math.max(block.end, trimEnd(this.source, line.start, line.end));
+    first.segments.shift();
+    const next = first.segments[0];
+    if (next === undefined) {
+      block.children.shift();
+    } else {
+      first.start = next.start;
+    }
+    return {
+      calloutType,
+      fold: fold === '+' || fold === '-' ? fold : null,
+      title:
+        titleEnd > titleStart
+          ? { start: titleStart, end: titleEnd, lineEndingEnd: titleEnd }
+          : null,
+    };
   }
 
   private toNodes(blocks: readonly ChildBuilder[]): BlockNode[] {
@@ -765,6 +902,8 @@ export class BlockParser {
             .slice(1)
             .map((line) => `${line}\n`)
             .join(''),
+          info: block.info,
+          language: FIRST_WORD.exec(block.info)?.[0] ?? null,
           span: spanOf(block),
         };
       case 'htmlBlock':
@@ -774,6 +913,8 @@ export class BlockParser {
           type: 'codeBlock',
           fenced: false,
           value: block.lines.map((line) => `${line.text}\n`).join(''),
+          info: null,
+          language: null,
           span: spanOf(block),
         };
     }
@@ -782,40 +923,55 @@ export class BlockParser {
   private containerNode(block: NestedBuilder, children: ConvertedNode[]): ConvertedNode {
     const span = containerSpan(block, children);
     switch (block.kind) {
-      case 'list':
+      case 'list': {
+        const items = children.filter(isListItem);
         return {
           type: 'list',
           ordered: block.marker.ordered,
+          start: block.marker.start,
+          tight: isTight(block),
           span,
-          children: children.filter(isListItem),
+          children: items,
         };
+      }
       case 'item':
-        return { type: 'listItem', span, children: children.filter(isBlockNode) };
+        return { type: 'listItem', task: block.task, span, children: children.filter(isBlockNode) };
       case 'blockQuote': {
-        const callout = this.calloutMarker(block);
         const blocks = children.filter(isBlockNode);
-        return callout === null
+        return block.callout === null
           ? { type: 'blockQuote', span, children: blocks }
-          : { type: 'callout', ...callout, span, children: blocks };
+          : { ...this.calloutNode(block.callout), span, children: blocks };
       }
     }
   }
 
-  private calloutMarker(
-    block: BlockQuoteBuilder,
-  ): { calloutType: string; fold: '+' | '-' | null } | null {
-    const first = block.children[0];
-    const line = first?.kind === 'paragraph' ? first.segments[0] : undefined;
-    if (line === undefined || /[\r\n]/.test(this.source.slice(block.start, line.start))) {
-      return null;
-    }
-    const [, calloutType, fold] =
-      CALLOUT_MARKER.exec(this.source.slice(line.start, line.end)) ?? [];
-    if (calloutType === undefined) {
-      return null;
-    }
-    return { calloutType, fold: fold === '+' || fold === '-' ? fold : null };
+  private calloutNode(
+    callout: CalloutMarker,
+  ): Pick<CalloutNode, 'type' | 'calloutType' | 'fold' | 'title' | 'titleSpan'> {
+    const { calloutType, fold, title } = callout;
+    return {
+      type: 'callout',
+      calloutType,
+      fold,
+      title: title === null ? null : parseInlines(this.source, [title]),
+      titleSpan: title === null ? null : { start: title.start, end: title.end },
+    };
   }
+}
+
+function endsWithBlankLine(block: ChildBuilder, next: ChildBuilder | undefined): boolean {
+  return next !== undefined && block.endLine !== next.startLine - 1;
+}
+
+function isTight(list: ListBuilder): boolean {
+  return list.children.every(
+    (item, index) =>
+      !endsWithBlankLine(item, list.children[index + 1]) &&
+      (item.kind !== 'item' ||
+        item.children.every(
+          (child, childIndex) => !endsWithBlankLine(child, item.children[childIndex + 1]),
+        )),
+  );
 }
 
 function sameListType(a: ListMarker, b: ListMarker): boolean {

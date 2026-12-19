@@ -22,6 +22,9 @@ const LINE_ENDINGS = ['\n', '\r\n', '\r'];
 const HARD_BREAK = /^(?: {2,}|\\)(?:\r\n|\n|\r)$/;
 const TASK_MARKER = /^\[[ xX]\]$/;
 const SPACE_OR_TAB = /^[ \t]|[ \t]$/;
+const AFTER_TASK_MARKER = /^[ \t]+(?:(?:\r\n|\n|\r)[ \t>]*)?$/;
+const LINE_ENDING = /[\r\n]/;
+const FIRST_WORD = /^[^ \t]+/;
 
 function label(node: SpanNode): string {
   return `${node.type}@${node.span.start}-${node.span.end}`;
@@ -149,6 +152,69 @@ function zeroLengthViolation(source: string, node: SpanNode): string | null {
   return 'zero-length span';
 }
 
+function fieldViolations(source: string, node: SpanNode): string[] {
+  switch (node.type) {
+    case 'list':
+      return [
+        ...(node.start === undefined ? ['start is undefined'] : []),
+        ...(node.tight === undefined ? ['tight is undefined'] : []),
+        ...(node.start !== undefined && node.ordered !== (node.start !== null)
+          ? ['start must be a number exactly for ordered lists']
+          : []),
+      ];
+    case 'listItem':
+      return node.task === undefined ? ['task is undefined'] : [];
+    case 'codeBlock': {
+      const violations = [
+        ...(node.info === undefined ? ['info is undefined'] : []),
+        ...(node.language === undefined ? ['language is undefined'] : []),
+      ];
+      if (node.info === undefined || node.language === undefined) return violations;
+      if (!node.fenced && node.info !== null) violations.push('indented code has an info string');
+      if (node.fenced && node.info === null) violations.push('fenced code has a null info string');
+      if (node.info !== null && SPACE_OR_TAB.test(node.info)) {
+        violations.push('info string is not trimmed');
+      }
+      if (node.language !== (FIRST_WORD.exec(node.info ?? '')?.[0] ?? null)) {
+        violations.push('language is not the first word of the info string');
+      }
+      return violations;
+    }
+    case 'callout':
+      return calloutViolations(source, node);
+    default:
+      return [];
+  }
+}
+
+function calloutViolations(source: string, node: SpanNode & { type: 'callout' }): string[] {
+  const violations = [
+    ...(node.title === undefined ? ['title is undefined'] : []),
+    ...(node.titleSpan === undefined ? ['titleSpan is undefined'] : []),
+  ];
+  const title = node.title ?? null;
+  const titleSpan = node.titleSpan ?? null;
+  if (title === null && titleSpan !== null) violations.push('titleSpan without title');
+  if (title !== null && titleSpan !== null) {
+    const [first, last] = [title[0], title.at(-1)];
+    if (first?.span.start !== titleSpan.start || last?.span.end !== titleSpan.end) {
+      violations.push('titleSpan does not cover exactly the title inlines');
+    }
+    if (LINE_ENDING.test(source.slice(node.span.start, titleSpan.end))) {
+      violations.push('title is not on the [!type] line');
+    }
+  }
+  const firstChild = node.children[0];
+  if (
+    node.title !== undefined &&
+    firstChild !== undefined &&
+    !LINE_ENDING.test(source.slice(node.span.start, firstChild.span.start))
+  ) {
+    violations.push('first child starts on the [!type] line');
+  }
+  return violations;
+}
+
 function containmentViolations(node: SpanNode, insideLink: boolean): string[] {
   const violations: string[] = [];
   if (node.type === 'link' && insideLink) violations.push('link inside a link');
@@ -184,6 +250,7 @@ export function spanViolations(source: string, root: SpanNode, parent: SourceSpa
     for (const message of [
       zeroLengthViolation(source, node),
       leafViolation(source, node),
+      ...fieldViolations(source, node),
       ...containmentViolations(node, visit.insideLink),
     ]) {
       if (message !== null) report(node, message);
@@ -207,6 +274,14 @@ export function spanViolations(source: string, root: SpanNode, parent: SourceSpa
       if (!TASK_MARKER.test(marker)) report(node, 'task span is not "[ ]", "[x]" or "[X]"');
       if (children.some((child) => child.span.start < node.task!.span.end)) {
         report(node, 'a child starts before the task marker ends');
+      }
+      const first = children[0];
+      if (
+        first?.type !== 'paragraph' ||
+        !AFTER_TASK_MARKER.test(source.slice(node.task.span.end, first.span.start)) ||
+        /^[ \t\r\n]/.test(source.slice(first.span.start, first.span.end))
+      ) {
+        report(node, 'first paragraph does not start at the first content after the task marker');
       }
     }
     const insideLink = visit.insideLink || node.type === 'link';

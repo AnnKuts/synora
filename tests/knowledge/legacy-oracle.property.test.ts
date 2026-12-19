@@ -151,7 +151,7 @@ describe('legacy oracle (D-079, regression oracle): occurrences equal the frozen
         }
         if (
           JSON.stringify(compared.current) !== JSON.stringify(compared.legacy) &&
-          changes.comments + changes.q4Cells === 0
+          changes.comments + changes.q4Cells + changes.q3Changes === 0
         ) {
           failures.push(`#${example.number}: differs from legacy without a Q-1/Q-4 construct`);
         }
@@ -175,7 +175,8 @@ describe('legacy oracle (D-079, regression oracle): occurrences equal the frozen
         if (changes.comments + changes.q4Cells > 0) modelled += 1;
         if (input.legacy.length > 0) withLinks += 1;
         expect(legacyModelProblems(input)).toEqual([]);
-        if (changes.comments + changes.q4Cells === 0) expect(input.current).toEqual(input.legacy);
+        if (changes.comments + changes.q4Cells + changes.q3Changes === 0)
+          expect(input.current).toEqual(input.legacy);
       }),
       runs(20261219, 1500),
     );
@@ -340,7 +341,7 @@ describe('legacy oracle model of the deliberate changes (Q-1, Q-4): checked per 
   it('keeps an unclosed "%%" (Q-1b) identical to legacy on the real pipelines', () => {
     const content = 'a %% [[A]]\n\nb';
     const input = comparison(content);
-    expect(modelChanges(input)).toEqual({ comments: 0, q4Cells: 0 });
+    expect(modelChanges(input)).toEqual({ comments: 0, q4Cells: 0, q3Changes: 0 });
     expect(input.current).toEqual(input.legacy);
     expect(input.current.map((link) => link.target)).toEqual(['A']);
   });
