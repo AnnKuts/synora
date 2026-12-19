@@ -1,8 +1,9 @@
 // Links use the bracket stack of the CommonMark 0.31.2 appendix "An algorithm for parsing nested emphasis
 // and links", https://spec.commonmark.org/0.31.2/#phase-2-inline-structure
-import type { InlineNode, SourceSpan, TextNode } from './ast.js';
+import type { EscapeNode, InlineNode, SourceSpan, TextNode } from './ast.js';
 import { backtickRunLength, codeSpanContent, matchCodeSpan } from './code-span-syntax.js';
 import { HTML_INLINE } from './html.js';
+import { findWikiLinkRanges, type WikiLinkCharacter } from './wiki-link-syntax.js';
 
 export interface InlineSegment {
   start: number;
@@ -13,12 +14,18 @@ export interface InlineSegment {
 interface Bracket {
   nodeIndex: number;
   position: number;
-  active: boolean;
+  image: boolean;
 }
 
 interface LinkTail {
   destination: string;
+  title: string | null;
   end: number;
+}
+
+interface RunCharacter extends WikiLinkCharacter {
+  node: number;
+  at: number;
 }
 
 const ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/;
@@ -55,7 +62,11 @@ class SegmentedText {
   }
 }
 
-function mergeAdjacentText(nodes: InlineNode[]): InlineNode[] {
+function decodeEscapes(value: string): string {
+  return value.replace(ESCAPED_PUNCTUATION, '$1');
+}
+
+function mergeAdjacentText(nodes: readonly InlineNode[]): InlineNode[] {
   const merged: InlineNode[] = [];
   for (const node of nodes) {
     const previous = merged.at(-1);
@@ -76,9 +87,102 @@ function mergeAdjacentText(nodes: InlineNode[]): InlineNode[] {
   return merged;
 }
 
+function runCharacters(run: readonly (TextNode | EscapeNode)[]): RunCharacter[] {
+  const characters: RunCharacter[] = [];
+  run.forEach((node, index) => {
+    if (node.type === 'escape') {
+      characters.push({ char: node.value, escaped: true, node: index, at: 0 });
+      return;
+    }
+    for (let at = 0; at < node.value.length; at++) {
+      characters.push({ char: node.value[at] as string, escaped: false, node: index, at });
+    }
+  });
+  return characters;
+}
+
+function pushRunSlice(
+  run: readonly (TextNode | EscapeNode)[],
+  characters: readonly RunCharacter[],
+  from: number,
+  to: number,
+  out: InlineNode[] | (TextNode | EscapeNode)[],
+): void {
+  let index = from;
+  while (index < to) {
+    const character = characters[index] as RunCharacter;
+    const node = run[character.node] as TextNode | EscapeNode;
+    if (node.type === 'escape') {
+      out.push(node);
+      index += 1;
+      continue;
+    }
+    const length = Math.min(to - index, node.value.length - character.at);
+    const start = node.span.start + character.at;
+    out.push({
+      type: 'text',
+      value: node.value.slice(character.at, character.at + length),
+      span: { start, end: start + length },
+    });
+    index += length;
+  }
+}
+
+function pushRunWithWikiLinks(run: readonly (TextNode | EscapeNode)[], out: InlineNode[]): void {
+  const characters = runCharacters(run);
+  const ranges = findWikiLinkRanges(characters);
+  if (ranges.length === 0) {
+    for (const node of run) {
+      out.push(node);
+    }
+    return;
+  }
+  let done = 0;
+  for (const range of ranges) {
+    pushRunSlice(run, characters, done, range.start, out);
+    const pieces: (TextNode | EscapeNode)[] = [];
+    pushRunSlice(run, characters, range.start + 2, range.end - 2, pieces);
+    const first = characters[range.start] as RunCharacter;
+    const last = characters[range.end - 1] as RunCharacter;
+    const firstNode = run[first.node] as TextNode;
+    const lastNode = run[last.node] as TextNode;
+    out.push({
+      type: 'wikiLink',
+      span: {
+        start: firstNode.span.start + first.at,
+        end: lastNode.span.start + last.at + 1,
+      },
+      children: pieces,
+    });
+    done = range.end;
+  }
+  pushRunSlice(run, characters, done, characters.length, out);
+}
+
+function finishRange(nodes: readonly InlineNode[]): InlineNode[] {
+  const finished: InlineNode[] = [];
+  let run: (TextNode | EscapeNode)[] = [];
+  for (const node of mergeAdjacentText(nodes)) {
+    if (node.type === 'text' || node.type === 'escape') {
+      run.push(node);
+      continue;
+    }
+    if (run.length > 0) {
+      pushRunWithWikiLinks(run, finished);
+      run = [];
+    }
+    finished.push(node);
+  }
+  if (run.length > 0) {
+    pushRunWithWikiLinks(run, finished);
+  }
+  return finished;
+}
+
 class InlineParser {
   private readonly nodes: InlineNode[] = [];
   private readonly brackets: Bracket[] = [];
+  private inactiveBelow = 0;
   private position = 0;
   private textStart = 0;
   private readonly lastTerminator = new Map<string, number>();
@@ -99,7 +203,14 @@ class InlineParser {
           this.backtickRun();
           break;
         case '[':
-          this.openBracket();
+          this.openBracket(this.position, false);
+          break;
+        case '!':
+          if (value[this.position + 1] === '[') {
+            this.openBracket(this.position, true);
+          } else {
+            this.position += 1;
+          }
           break;
         case ']':
           this.closeBracket();
@@ -112,7 +223,7 @@ class InlineParser {
       }
     }
     this.flushText(this.position);
-    return mergeAdjacentText(this.nodes);
+    return finishRange(this.nodes);
   }
 
   private flushText(end: number): void {
@@ -136,12 +247,25 @@ class InlineParser {
       textEnd -= 1;
     }
     this.flushText(textEnd);
-    this.nodes.push({ type: 'softBreak', span: this.text.span(this.position, this.position + 1) });
+    this.nodes.push(
+      this.position - textEnd >= 2
+        ? { type: 'hardBreak', span: this.text.span(textEnd, this.position + 1) }
+        : { type: 'softBreak', span: this.text.span(this.position, this.position + 1) },
+    );
     this.continueAfter(this.position + 1);
   }
 
   private backslash(): void {
     const next = this.text.value[this.position + 1];
+    if (next === '\n') {
+      this.flushText(this.position);
+      this.nodes.push({
+        type: 'hardBreak',
+        span: this.text.span(this.position, this.position + 2),
+      });
+      this.continueAfter(this.position + 2);
+      return;
+    }
     if (!isAsciiPunctuation(next)) {
       this.position += 1;
       return;
@@ -209,33 +333,43 @@ class InlineParser {
     return last > this.position;
   }
 
-  private openBracket(): void {
-    this.flushText(this.position);
-    this.nodes.push(this.textNode(this.position, this.position + 1));
-    this.brackets.push({ nodeIndex: this.nodes.length - 1, position: this.position, active: true });
-    this.continueAfter(this.position + 1);
+  private openBracket(position: number, image: boolean): void {
+    const end = image ? position + 2 : position + 1;
+    this.flushText(position);
+    this.nodes.push(this.textNode(position, end));
+    this.brackets.push({ nodeIndex: this.nodes.length - 1, position, image });
+    this.continueAfter(end);
+  }
+
+  private popBracket(): void {
+    this.brackets.pop();
+    this.inactiveBelow = Math.min(this.inactiveBelow, this.brackets.length);
   }
 
   private closeBracket(): void {
     this.flushText(this.position);
     const opener = this.brackets.at(-1);
-    const tail = opener?.active ? this.linkTail(this.position + 1) : null;
+    const active =
+      opener !== undefined && (opener.image || this.brackets.length > this.inactiveBelow);
+    const tail = active ? this.linkTail(this.position + 1) : null;
     if (opener === undefined || tail === null) {
-      this.brackets.pop();
+      this.popBracket();
       this.nodes.push(this.textNode(this.position, this.position + 1));
       this.continueAfter(this.position + 1);
       return;
     }
-    const children = this.nodes.splice(opener.nodeIndex).slice(1);
+    const children = finishRange(this.nodes.slice(opener.nodeIndex + 1));
+    this.nodes.length = opener.nodeIndex;
     this.nodes.push({
-      type: 'link',
+      type: opener.image ? 'image' : 'link',
       destination: tail.destination,
+      title: tail.title,
       span: this.text.span(opener.position, tail.end),
-      children: mergeAdjacentText(children),
+      children,
     });
-    this.brackets.pop();
-    for (const earlier of this.brackets) {
-      earlier.active = false;
+    this.popBracket();
+    if (!opener.image) {
+      this.inactiveBelow = this.brackets.length;
     }
     this.continueAfter(tail.end);
   }
@@ -247,25 +381,26 @@ class InlineParser {
     }
     let position = this.skipWhitespace(from + 1);
     if (value[position] === ')') {
-      return { destination: '', end: position + 1 };
+      return { destination: '', title: null, end: position + 1 };
     }
     const destination = this.linkDestination(position);
     if (destination === null) {
       return null;
     }
     position = destination.end;
+    let title: string | null = null;
     const afterSpace = this.skipWhitespace(position);
     if (afterSpace > position) {
       const titleEnd = this.linkTitle(afterSpace);
+      if (titleEnd !== null) {
+        title = decodeEscapes(value.slice(afterSpace + 1, titleEnd - 1));
+      }
       position = this.skipWhitespace(titleEnd ?? afterSpace);
     }
     if (value[position] !== ')') {
       return null;
     }
-    return {
-      destination: destination.value.replace(ESCAPED_PUNCTUATION, '$1'),
-      end: position + 1,
-    };
+    return { destination: decodeEscapes(destination.value), title, end: position + 1 };
   }
 
   private linkDestination(from: number): { value: string; end: number } | null {

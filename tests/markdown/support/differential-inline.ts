@@ -1,8 +1,14 @@
 import { type AcceptedDifference, matches } from './differential-config.js';
 
-export const INLINE_ADDED_REFERENCE_TYPES: readonly string[] = [];
+export const INLINE_ADDED_REFERENCE_TYPES: readonly string[] = ['image', 'linebreak'];
 
-export const INLINE_IN_SCOPE_DELTA: Readonly<Record<string, number>> = {};
+export const INLINE_IN_SCOPE_DELTA: Readonly<Record<string, number>> = {
+  'Backslash escapes': 1,
+  Paragraphs: 1,
+  Links: 2,
+  Images: 8,
+  'Hard line breaks': 13,
+};
 
 export function inlineAcceptedDifferences(
   hasTabLinkDivergence: (markdown: string) => boolean,

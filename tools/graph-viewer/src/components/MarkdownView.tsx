@@ -205,8 +205,25 @@ function appendSource(
 
 type AnchoredInline = Extract<
   InlineNode,
-  { type: 'escape' | 'htmlInline' | 'softBreak' | 'inlineCode' | 'link' }
+  { type: 'escape' | 'htmlInline' | 'softBreak' | 'inlineCode' | 'link' | 'image' }
 >;
+
+function altText(nodes: readonly InlineNode[], text: string): string {
+  let alt = '';
+  const pending = [...nodes].reverse();
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if ('value' in node) {
+      alt += node.value;
+    } else if (node.type === 'wikiLink') {
+      alt += text.slice(node.span.start, node.span.end);
+    } else if ('children' in node) {
+      for (let index = node.children.length - 1; index >= 0; index--) {
+        pending.push(node.children[index] as InlineNode);
+      }
+    }
+  }
+  return alt;
+}
 
 function collectAnchored(
   node: AnchoredInline,
@@ -253,6 +270,16 @@ function collectAnchored(
         );
       }
       break;
+    case 'image':
+      addSlot(
+        run,
+        <VaultImage
+          noteId={context.noteId}
+          destination={node.destination}
+          alt={altText(node.children, context.text)}
+        />,
+      );
+      break;
     default: {
       const unexpected: never = node;
       return unexpected;
@@ -273,7 +300,6 @@ function collectRun(
         appendSource(node.value, node.span.start, context, from, to, run);
         break;
       case 'hardBreak':
-      case 'image':
       case 'emphasis':
       case 'strong':
       case 'strikethrough':
@@ -294,6 +320,7 @@ function collectRun(
       case 'softBreak':
       case 'inlineCode':
       case 'link':
+      case 'image':
         collectAnchored(node, context, from, to, run);
         break;
       default: {

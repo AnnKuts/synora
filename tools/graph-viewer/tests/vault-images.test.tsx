@@ -105,3 +105,36 @@ describe('serving vault images', () => {
     }
   });
 });
+
+describe('MarkdownView: image nodes from the parser (MD-01a)', () => {
+  function html(text: string, source = 'CS/N.md'): string {
+    return renderToStaticMarkup(<MarkdownView text={text} source={source} />);
+  }
+
+  it('draws an image with a title like one without, and keeps the alt text of code, escapes and wiki-like text', () => {
+    expect(html('![A cat](pics/cat.png "Title")')).toBe(
+      '<div class="markdown"><p><img class="md-image" src="/vault/CS/pics/cat.png" alt="A cat" loading="lazy"/></p></div>',
+    );
+    expect(html('![a `c` \\* [[W]]](p.png)')).toBe(
+      '<div class="markdown"><p><img class="md-image" src="/vault/CS/p.png" alt="a c * [[W]]" loading="lazy"/></p></div>',
+    );
+  });
+
+  it('flattens a link nested in alt text into the alt and joins lines like the legacy link alt', () => {
+    expect(html('![a [b](c) d\ne](p.png)')).toBe(
+      '<div class="markdown"><p><img class="md-image" src="/vault/CS/p.png" alt="a b de" loading="lazy"/></p></div>',
+    );
+  });
+
+  it('keeps the missing-image fallback with its alt text for remote and escaping destinations with a title', () => {
+    expect(html("![web](https://x.org/a.png 't') ![up](../../a.png (t))", 'N.md')).toBe(
+      '<div class="markdown"><p><span class="md-image-missing" title="https://x.org/a.png">web</span> <span class="md-image-missing" title="../../a.png">up</span></p></div>',
+    );
+  });
+
+  it('draws an image inside link text and leaves malformed images as text', () => {
+    expect(html('[![a](p.png)](u) ![b]( ![c](<d)')).toBe(
+      '<div class="markdown"><p><span class="md-link" title="u"><img class="md-image" src="/vault/CS/p.png" alt="a" loading="lazy"/></span> ![b]( ![c](&lt;d)</p></div>',
+    );
+  });
+});

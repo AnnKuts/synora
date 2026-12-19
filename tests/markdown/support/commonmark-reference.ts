@@ -97,13 +97,17 @@ function referenceShape(node: Node): Shape {
     case 'code':
       return { type: node.type, value: node.literal ?? '' };
     case 'link':
+    case 'image':
       return {
-        type: 'link',
+        type: node.type,
         destination: node.destination ?? '',
+        title: node.title ?? '',
         children: referenceChildren(node),
       };
     case 'softbreak':
       return { type: 'softbreak' };
+    case 'linebreak':
+      return { type: 'linebreak' };
     case 'html_block':
       return { type: 'html_block', value: node.literal ?? '' };
     case 'html_inline':
@@ -237,15 +241,11 @@ function inlineShapes(nodes: readonly InlineNode[]): Shape[] {
         case 'htmlInline':
           return { type: 'html_inline', value: htmlValue(node.value) };
         case 'link':
-          return {
-            type: 'link',
-            destination: encodeUri(node.destination),
-            children: inlineShapes(node.children),
-          };
         case 'image':
           return {
-            type: 'image',
+            type: node.type,
             destination: encodeUri(node.destination),
+            ...(node.title === undefined ? {} : { title: node.title ?? '' }),
             children: inlineShapes(node.children),
           };
         case 'hardBreak':

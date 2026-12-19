@@ -226,14 +226,15 @@ describe('wiki-link collector — Q-4 label separator in table cells (D-073, D-0
     ]);
   });
 
-  it('applies the cell rule to links still recognized in text runs, and to links nested in formatting inside a cell', () => {
-    const body = '| h |\n|---|\n| [[T\\|label]] |\n| **[[U\\|v]]** |';
-    const first = at(body, '[[T');
-    const runCell = cell(body, '[[T\\|label]]', 0, [
-      { type: 'text', value: '[[T', span: { start: first, end: first + 3 } },
+  it('applies the cell rule to wikiLink nodes nested in formatting inside a cell and ignores wiki-like text runs in a cell', () => {
+    const body = '| h |\n|---|\n| [[R\\|run]] |\n| [[T\\|label]] |\n| **[[U\\|v]]** |';
+    const first = at(body, '[[R');
+    const runCell = cell(body, '[[R\\|run]]', 0, [
+      { type: 'text', value: '[[R', span: { start: first, end: first + 3 } },
       escape(body, '|', first),
-      text(body, 'label]]', first),
+      text(body, 'run]]', first),
     ]);
+    const nodeCell = cell(body, '[[T\\|label]]', 0, [wiki(body, '[[T\\|label]]')]);
     const strongCell = cell(body, '**[[U\\|v]]**', 0, [
       {
         type: 'strong',
@@ -243,7 +244,9 @@ describe('wiki-link collector — Q-4 label separator in table cells (D-073, D-0
     ]);
 
     expect(
-      collect(body, [table(body, [cell(body, 'h', 0, [text(body, 'h')]), runCell, strongCell])]),
+      collect(body, [
+        table(body, [cell(body, 'h', 0, [text(body, 'h')]), runCell, nodeCell, strongCell]),
+      ]),
     ).toEqual([
       occurrence(body, '[[T\\|label]]', { target: 'T', label: 'label' }),
       occurrence(body, '[[U\\|v]]', { target: 'U', label: 'v' }),
@@ -410,7 +413,7 @@ describe('wiki-link collector — visits every contract node (contract «Wiki-li
     const strong: InlineNode = {
       type: 'strong',
       span: { start: at(body, '__'), end: body.length },
-      children: [text(body, '[[S]]')],
+      children: [wiki(body, '[[S]]')],
     };
 
     expect(
@@ -431,6 +434,61 @@ describe('wiki-link collector — visits every contract node (contract «Wiki-li
       occurrence(body, '[[F]]', { target: 'F' }),
       occurrence(body, '[[S]]', { target: 'S' }),
     ]);
+  });
+
+  it('takes wiki links only from wikiLink nodes: wiki-like text and escape runs yield no occurrence anywhere (D-074 Q-2)', () => {
+    const body = '# [[H]]\n\n[[P\\|x]] ![[[I]]](i) [[[L]]](u) *[[E]]*\n\n| [[C]] |\n|---|';
+    const imageStart = at(body, '![');
+    const linkStart = at(body, '[[[L');
+    const emphasisStart = at(body, '*[[E');
+    const pStart = at(body, '[[P');
+    const heading: BlockNode = {
+      type: 'heading',
+      level: 1,
+      span: { start: 0, end: 7 },
+      children: [text(body, '[[H]]')],
+    };
+    const paragraphNode: BlockNode = {
+      type: 'paragraph',
+      span: { start: pStart, end: emphasisStart + 7 },
+      children: [
+        { type: 'text', value: '[[P', span: { start: pStart, end: pStart + 3 } },
+        escape(body, '|', pStart),
+        text(body, 'x]] ', pStart),
+        {
+          type: 'image',
+          destination: 'i',
+          title: null,
+          span: { start: imageStart, end: imageStart + 11 },
+          children: [text(body, '[[I]]')],
+        },
+        text(body, ' ', imageStart + 11),
+        {
+          type: 'link',
+          destination: 'u',
+          title: null,
+          span: { start: linkStart, end: linkStart + 10 },
+          children: [text(body, '[[L]]')],
+        },
+        text(body, ' ', linkStart + 10),
+        {
+          type: 'emphasis',
+          span: { start: emphasisStart, end: emphasisStart + 7 },
+          children: [text(body, '[[E]]')],
+        },
+      ],
+    };
+    const tableStart = at(body, '| [[C]]');
+    const tableNode: BlockNode = {
+      type: 'table',
+      align: [null],
+      span: { start: tableStart, end: body.length },
+      delimiterSpan: { start: at(body, '|---|'), end: body.length },
+      header: row(tableStart, at(body, '\n|---|'), [cell(body, '[[C]]', 0, [text(body, '[[C]]')])]),
+      rows: [],
+    };
+
+    expect(collect(body, [heading, paragraphNode, tableNode])).toEqual([]);
   });
 
   it('never joins a text run across a formatting, wikiLink, hard break or comment boundary', () => {
