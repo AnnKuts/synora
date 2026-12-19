@@ -1,6 +1,7 @@
 // Links use the bracket stack of the CommonMark 0.31.2 appendix "An algorithm for parsing nested emphasis
 // and links", https://spec.commonmark.org/0.31.2/#phase-2-inline-structure
 import type { InlineNode, SourceSpan, TextNode } from './ast.js';
+import { backtickRunLength, codeSpanContent, matchCodeSpan } from './code-span-syntax.js';
 import { HTML_INLINE } from './html.js';
 
 export interface InlineSegment {
@@ -156,28 +157,18 @@ class InlineParser {
 
   private backtickRun(): void {
     const value = this.text.value;
-    const openingLength = this.runLength(this.position);
-    const contentStart = this.position + openingLength;
-    let search = contentStart;
-    while (search < value.length) {
-      if (value[search] !== '`') {
-        search += 1;
-        continue;
-      }
-      const closingLength = this.runLength(search);
-      if (closingLength === openingLength) {
-        this.flushText(this.position);
-        this.nodes.push({
-          type: 'inlineCode',
-          value: codeSpanContent(value.slice(contentStart, search)),
-          span: this.text.span(this.position, search + closingLength),
-        });
-        this.continueAfter(search + closingLength);
-        return;
-      }
-      search += closingLength;
+    const match = matchCodeSpan(value, this.position);
+    if (match === null) {
+      this.position += backtickRunLength(value, this.position);
+      return;
     }
-    this.position = contentStart;
+    this.flushText(this.position);
+    this.nodes.push({
+      type: 'inlineCode',
+      value: codeSpanContent(value.slice(match.contentStart, match.contentEnd)),
+      span: this.text.span(this.position, match.end),
+    });
+    this.continueAfter(match.end);
   }
 
   private rawHtml(): void {
@@ -216,14 +207,6 @@ class InlineParser {
       this.lastTerminator.set(terminator, last);
     }
     return last > this.position;
-  }
-
-  private runLength(from: number): number {
-    let to = from;
-    while (this.text.value[to] === '`') {
-      to += 1;
-    }
-    return to - from;
   }
 
   private openBracket(): void {
@@ -362,19 +345,6 @@ class InlineParser {
     }
     return position;
   }
-}
-
-function codeSpanContent(raw: string): string {
-  const content = raw.replace(/\n/g, ' ');
-  if (
-    content.length >= 2 &&
-    content.startsWith(' ') &&
-    content.endsWith(' ') &&
-    /[^ ]/.test(content)
-  ) {
-    return content.slice(1, -1);
-  }
-  return content;
 }
 
 export function parseInlines(source: string, segments: readonly InlineSegment[]): InlineNode[] {
