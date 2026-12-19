@@ -5,45 +5,234 @@ import type {
   InlineNode,
   ListItemNode,
   SourceSpan,
+  TableCellNode,
+  TableRowNode,
 } from '../../../src/markdown/ast.js';
 
-type Node = DocumentNode | BlockNode | ListItemNode | InlineNode;
+export type SpanNode =
+  DocumentNode | BlockNode | ListItemNode | TableRowNode | TableCellNode | InlineNode;
 
-function childrenOf(node: Node): Node[] {
-  return 'children' in node ? node.children : [];
+interface Visit {
+  node: SpanNode;
+  parent: SourceSpan;
+  insideLink: boolean;
 }
 
-export function expectWellFormedSpans(source: string, node: Node, parent: SourceSpan): void {
-  const { start, end } = node.span;
-  expect(start).toBeGreaterThanOrEqual(parent.start);
-  expect(end).toBeLessThanOrEqual(parent.end);
-  expect(start).toBeLessThanOrEqual(end);
-  const slice = source.slice(start, end);
+const LINE_ENDINGS = ['\n', '\r\n', '\r'];
+const HARD_BREAK = /^(?: {2,}|\\)(?:\r\n|\n|\r)$/;
+const TASK_MARKER = /^\[[ xX]\]$/;
+const SPACE_OR_TAB = /^[ \t]|[ \t]$/;
+
+function label(node: SpanNode): string {
+  return `${node.type}@${node.span.start}-${node.span.end}`;
+}
+
+function inside(span: SourceSpan, parent: SourceSpan): boolean {
+  return span.start >= parent.start && span.end <= parent.end && span.start <= span.end;
+}
+
+function overlaps(a: SourceSpan, b: SourceSpan): boolean {
+  return a.start < b.end && b.start < a.end;
+}
+
+function wrapped(slice: string, open: string, close: string): boolean {
+  return (
+    slice.length >= open.length + close.length && slice.startsWith(open) && slice.endsWith(close)
+  );
+}
+
+function orderedChildren(node: SpanNode): SpanNode[] {
+  switch (node.type) {
+    case 'table':
+      return [node.header, ...node.rows];
+    case 'tableRow':
+      return node.cells;
+    case 'document':
+    case 'paragraph':
+    case 'heading':
+    case 'list':
+    case 'listItem':
+    case 'blockQuote':
+    case 'callout':
+    case 'tableCell':
+    case 'link':
+    case 'image':
+    case 'emphasis':
+    case 'strong':
+    case 'strikethrough':
+    case 'highlight':
+    case 'wikiLink':
+      return node.children;
+    case 'thematicBreak':
+    case 'codeBlock':
+    case 'htmlBlock':
+    case 'commentBlock':
+    case 'text':
+    case 'softBreak':
+    case 'hardBreak':
+    case 'inlineCode':
+    case 'escape':
+    case 'htmlInline':
+    case 'comment':
+      return [];
+    default: {
+      const unexpected: never = node;
+      throw new Error(`Unhandled Markdown node: ${JSON.stringify(unexpected)}`);
+    }
+  }
+}
+
+function sideSpans(node: SpanNode): [string, SourceSpan][] {
+  switch (node.type) {
+    case 'listItem':
+      return node.task === undefined || node.task === null ? [] : [['task', node.task.span]];
+    case 'callout':
+      return node.titleSpan === undefined || node.titleSpan === null
+        ? []
+        : [['titleSpan', node.titleSpan]];
+    case 'table':
+      return [['delimiterSpan', node.delimiterSpan]];
+    default:
+      return [];
+  }
+}
+
+function leafViolation(source: string, node: SpanNode): string | null {
+  const slice = source.slice(node.span.start, node.span.end);
   switch (node.type) {
     case 'text':
-      expect(slice).toBe(node.value);
-      expect(node.value).not.toMatch(/[\r\n]/);
-      break;
+      if (slice !== node.value) return 'value differs from its source slice';
+      return /[\r\n]/.test(node.value) ? 'text contains a line ending' : null;
     case 'escape':
-      expect(slice).toBe(`\\${node.value}`);
-      break;
+      return slice === `\\${node.value}` ? null : 'does not cover "\\" and its character';
     case 'softBreak':
-      expect(['\n', '\r\n', '\r']).toContain(slice);
-      break;
+      return LINE_ENDINGS.includes(slice) ? null : 'does not cover exactly one line ending';
+    case 'hardBreak':
+      return HARD_BREAK.test(slice) ? null : 'does not cover spaces or "\\" plus a line ending';
     case 'inlineCode':
-      expect(slice.startsWith('`') && slice.endsWith('`')).toBe(true);
-      break;
+      return wrapped(slice, '`', '`') ? null : 'is not delimited by backticks';
     case 'link':
-      expect(slice.startsWith('[') && slice.endsWith(')')).toBe(true);
-      break;
+      return wrapped(slice, '[', ')') ? null : 'is not "[…)"';
+    case 'image':
+      return wrapped(slice, '![', ')') ? null : 'is not "![…)"';
     case 'htmlInline':
-      expect(slice.startsWith('<') && slice.endsWith('>')).toBe(true);
-      break;
+      return wrapped(slice, '<', '>') ? null : 'is not "<…>"';
+    case 'emphasis':
+      return wrapped(slice, '*', '*') || wrapped(slice, '_', '_') ? null : 'lacks its delimiters';
+    case 'strong':
+      return wrapped(slice, '**', '**') || wrapped(slice, '__', '__')
+        ? null
+        : 'lacks its delimiters';
+    case 'strikethrough':
+      return wrapped(slice, '~~', '~~') ? null : 'lacks its delimiters';
+    case 'highlight':
+      return wrapped(slice, '==', '==') ? null : 'lacks its delimiters';
+    case 'wikiLink':
+      return wrapped(slice, '[[', ']]') ? null : 'is not "[[…]]"';
+    case 'comment':
+    case 'commentBlock':
+      if (!wrapped(slice, '%%', '%%')) return 'is not "%%…%%"';
+      return slice.slice(2, -2) === node.value ? null : 'value differs from the slice between %%';
+    case 'tableCell':
+      return SPACE_OR_TAB.test(slice) ? 'cell content is not trimmed' : null;
+    default:
+      return null;
   }
-  let previousEnd = start;
-  for (const child of childrenOf(node)) {
-    expect(child.span.start).toBeGreaterThanOrEqual(previousEnd);
-    expectWellFormedSpans(source, child, node.span);
-    previousEnd = child.span.end;
+}
+
+function zeroLengthViolation(source: string, node: SpanNode): string | null {
+  if (node.span.start !== node.span.end) return null;
+  if (node.type === 'document' && source === '') return null;
+  if (node.type === 'tableCell') {
+    return source[node.span.start - 1] === '|' ? null : 'empty cell not anchored after its "|"';
   }
+  return 'zero-length span';
+}
+
+function containmentViolations(node: SpanNode, insideLink: boolean): string[] {
+  const violations: string[] = [];
+  if (node.type === 'link' && insideLink) violations.push('link inside a link');
+  if (node.type === 'wikiLink') {
+    let covered = node.span.start + 2;
+    for (const child of node.children as SpanNode[]) {
+      if (child.type !== 'text' && child.type !== 'escape') {
+        violations.push(`wiki link contains ${child.type}`);
+      } else if (child.type === 'text' && /[[\]]/.test(child.value)) {
+        violations.push('wiki link text contains an unescaped bracket');
+      }
+      if (child.span.start !== covered) violations.push('wiki link children leave a gap');
+      covered = child.span.end;
+    }
+    if (covered !== node.span.end - 2) violations.push('wiki link children do not reach "]]"');
+  }
+  if ((node.type === 'comment' || node.type === 'commentBlock') && 'children' in node) {
+    violations.push('comment has children');
+  }
+  return violations;
+}
+
+export function spanViolations(source: string, root: SpanNode, parent: SourceSpan): string[] {
+  const violations: string[] = [];
+  const report = (node: SpanNode, message: string) => violations.push(`${label(node)}: ${message}`);
+  if (root.type === 'document' && (root.span.start !== 0 || root.span.end !== source.length)) {
+    report(root, 'document does not cover the whole input');
+  }
+  const pending: Visit[] = [{ node: root, parent, insideLink: false }];
+  for (let visit = pending.pop(); visit !== undefined; visit = pending.pop()) {
+    const { node } = visit;
+    if (!inside(node.span, visit.parent)) report(node, 'outside its parent or reversed');
+    for (const message of [
+      zeroLengthViolation(source, node),
+      leafViolation(source, node),
+      ...containmentViolations(node, visit.insideLink),
+    ]) {
+      if (message !== null) report(node, message);
+    }
+    const children = orderedChildren(node);
+    let previousEnd = node.span.start;
+    for (const child of children) {
+      if (child.span.start < previousEnd)
+        report(child, 'overlaps or precedes its previous sibling');
+      previousEnd = Math.max(previousEnd, child.span.end);
+    }
+    const sides = sideSpans(node);
+    for (const [name, span] of sides) {
+      if (!inside(span, node.span)) report(node, `${name} outside the node`);
+      if (children.some((child) => overlaps(child.span, span))) {
+        report(node, `${name} overlaps a child`);
+      }
+    }
+    if (node.type === 'listItem' && node.task !== undefined && node.task !== null) {
+      const marker = source.slice(node.task.span.start, node.task.span.end);
+      if (!TASK_MARKER.test(marker)) report(node, 'task span is not "[ ]", "[x]" or "[X]"');
+      if (children.some((child) => child.span.start < node.task!.span.end)) {
+        report(node, 'a child starts before the task marker ends');
+      }
+    }
+    const insideLink = visit.insideLink || node.type === 'link';
+    if (node.type === 'callout' && node.title !== undefined && node.title !== null) {
+      const titleSpan = node.titleSpan ?? null;
+      if (titleSpan === null) report(node, 'title without titleSpan');
+      let titleEnd = titleSpan?.start ?? node.span.start;
+      for (const inline of node.title) {
+        if (inline.span.start < titleEnd) report(inline, 'title inline out of order');
+        titleEnd = Math.max(titleEnd, inline.span.end);
+      }
+      for (let index = node.title.length - 1; index >= 0; index--) {
+        pending.push({
+          node: node.title[index] as InlineNode,
+          parent: titleSpan ?? node.span,
+          insideLink,
+        });
+      }
+    }
+    for (let index = children.length - 1; index >= 0; index--) {
+      pending.push({ node: children[index] as SpanNode, parent: node.span, insideLink });
+    }
+  }
+  return violations;
+}
+
+export function expectWellFormedSpans(source: string, node: SpanNode, parent: SourceSpan): void {
+  expect(spanViolations(source, node, parent)).toEqual([]);
 }

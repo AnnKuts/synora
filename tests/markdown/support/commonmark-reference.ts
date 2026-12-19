@@ -1,6 +1,15 @@
 import { createRequire } from 'node:module';
 import { Parser, type Node } from 'commonmark';
 import type { BlockNode, DocumentNode, InlineNode } from '../../../src/markdown/ast.js';
+import { BLOCK_ACCEPTED_DIFFERENCES, BLOCK_ADDED_REFERENCE_TYPES } from './differential-block.js';
+import { type AcceptedDifference, BASE_REFERENCE_TYPES } from './differential-config.js';
+import {
+  INLINE_ACCEPTED_WIKI_LINK_DIFFERENCES,
+  INLINE_ADDED_REFERENCE_TYPES,
+  inlineAcceptedDifferences,
+} from './differential-inline.js';
+
+export type { AcceptedDifference } from './differential-config.js';
 
 const require = createRequire(import.meta.url);
 const encodeUri = require('mdurl/encode') as (uri: string) => string;
@@ -9,9 +18,13 @@ export interface Shape {
   type: string;
   level?: number;
   ordered?: boolean;
+  start?: number | null;
+  tight?: boolean;
   fenced?: boolean;
+  info?: string | null;
   value?: string;
   destination?: string;
+  title?: string | null;
   children?: Shape[];
 }
 
@@ -22,20 +35,9 @@ export interface SpecExample {
 }
 
 const SUPPORTED_REFERENCE_TYPES = new Set([
-  'document',
-  'paragraph',
-  'heading',
-  'list',
-  'item',
-  'block_quote',
-  'thematic_break',
-  'code_block',
-  'html_block',
-  'html_inline',
-  'text',
-  'softbreak',
-  'code',
-  'link',
+  ...BASE_REFERENCE_TYPES,
+  ...BLOCK_ADDED_REFERENCE_TYPES,
+  ...INLINE_ADDED_REFERENCE_TYPES,
 ]);
 
 const SPEC_LINK_WHITESPACE = /^[ \t]*(?:\n[ \t]*)?/;
@@ -135,62 +137,9 @@ export function hasTabLinkDivergence(markdown: string): boolean {
   );
 }
 
-export interface AcceptedDifference {
-  name: string;
-  reason: string;
-  applies(markdown: string): boolean;
-}
-
-function matches(pattern: RegExp): (markdown: string) => boolean {
-  return (markdown) => pattern.test(markdown);
-}
-
 export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
-  {
-    name: 'link reference definition',
-    reason:
-      'outside the supported subset (syntax 3.2); synora keeps the definition and reference links as text',
-    applies: matches(/^ {0,3}\[[^\]]+\]:/m),
-  },
-  {
-    name: 'entity or numeric character reference',
-    reason: 'outside the subset; synora keeps references as text, commonmark.js decodes them',
-    applies: matches(/&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/),
-  },
-  {
-    name: 'URI autolink',
-    reason: 'outside the subset; commonmark.js turns <scheme:...> into a link',
-    applies: matches(/<[A-Za-z][A-Za-z0-9.+-]{1,31}:[^\s<>]*>/),
-  },
-  {
-    name: 'email autolink',
-    reason: 'outside the subset; commonmark.js turns <user@host> into a link',
-    applies: matches(/<[^\s<>@]+@[^\s<>]+>/),
-  },
-  {
-    name: 'NUL character',
-    reason:
-      'CommonMark 0.31.2 (section 2.3) replaces U+0000 with U+FFFD and commonmark.js does so; synora keeps U+0000 as text',
-    applies: matches(/\0/),
-  },
-  {
-    name: 'final lone CR',
-    reason:
-      'commonmark.js quirk: it strips only a final LF and starts an extra empty line after a final CR',
-    applies: matches(/\r$/),
-  },
-  {
-    name: 'tab around a link destination',
-    reason:
-      'the spec allows tabs around a link destination, commonmark.js only spaces; synora follows the spec',
-    applies: hasTabLinkDivergence,
-  },
-  {
-    name: 'self-closing pre, script, style or textarea tag',
-    reason:
-      'spec 0.31.2 HTML block condition 7 excludes open tags named pre, script, style and textarea, and condition 1 needs a space, tab, ">" or line end after the name, so a line "<pre/>" is no HTML block; commonmark.js 0.31.2 starts one. synora follows the spec',
-    applies: matches(/<(?:pre|script|style|textarea)\/>/i),
-  },
+  ...BLOCK_ACCEPTED_DIFFERENCES,
+  ...inlineAcceptedDifferences(hasTabLinkDivergence),
   {
     name: 'construct outside the supported subset',
     reason:
@@ -199,14 +148,8 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
   },
 ];
 
-export const ACCEPTED_WIKI_LINK_DIFFERENCES: readonly AcceptedDifference[] = [
-  {
-    name: 'backslash escape of a wiki-link delimiter',
-    reason:
-      'commonmark.js does not record which characters were escaped, so its text cannot tell \\[ from [; escapes inside wiki links are covered by the wiki-link example tests',
-    applies: matches(/\\[[\]|#]/),
-  },
-];
+export const ACCEPTED_WIKI_LINK_DIFFERENCES: readonly AcceptedDifference[] =
+  INLINE_ACCEPTED_WIKI_LINK_DIFFERENCES;
 
 export function acceptedDifference(
   markdown: string,
@@ -299,6 +242,31 @@ function inlineShapes(nodes: readonly InlineNode[]): Shape[] {
             destination: encodeUri(node.destination),
             children: inlineShapes(node.children),
           };
+        case 'image':
+          return {
+            type: 'image',
+            destination: encodeUri(node.destination),
+            children: inlineShapes(node.children),
+          };
+        case 'hardBreak':
+          return { type: 'linebreak' };
+        case 'emphasis':
+          return { type: 'emph', children: inlineShapes(node.children) };
+        case 'strong':
+        case 'strikethrough':
+        case 'highlight':
+          return { type: node.type, children: inlineShapes(node.children) };
+        case 'wikiLink':
+          return {
+            type: 'text',
+            value: `[[${node.children.map((child) => child.value).join('')}]]`,
+          };
+        case 'comment':
+          return { type: 'comment', value: node.value };
+        default: {
+          const unexpected: never = node;
+          throw new Error(`Unhandled inline node: ${JSON.stringify(unexpected)}`);
+        }
       }
     }),
   );
@@ -328,6 +296,23 @@ function blockShape(node: BlockNode): Shape {
       return { type: 'code_block', fenced: node.fenced, value: node.value };
     case 'htmlBlock':
       return { type: 'html_block', value: node.value };
+    case 'table':
+      return {
+        type: 'table',
+        children: [node.header, ...node.rows].map((row) => ({
+          type: 'table_row',
+          children: row.cells.map((cell) => ({
+            type: 'table_cell',
+            children: inlineShapes(cell.children),
+          })),
+        })),
+      };
+    case 'commentBlock':
+      return { type: 'comment_block', value: node.value };
+    default: {
+      const unexpected: never = node;
+      throw new Error(`Unhandled block node: ${JSON.stringify(unexpected)}`);
+    }
   }
 }
 

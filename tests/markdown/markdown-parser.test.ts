@@ -9,6 +9,7 @@ import type {
   ParagraphNode,
 } from '../../src/markdown/ast.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
+import { descendants } from './support/ast-walk.js';
 
 function blocks(source: string): BlockNode[] {
   return parseMarkdown(source).children;
@@ -25,29 +26,19 @@ function inlines(source: string): InlineNode[] {
 }
 
 function texts(nodes: readonly InlineNode[]): string[] {
-  return nodes.flatMap((node) => {
-    if (node.type === 'text') return [node.value];
-    if (node.type === 'link') return texts(node.children);
-    return [];
-  });
+  return descendants(nodes).flatMap((node) => (node.type === 'text' ? [node.value] : []));
 }
 
 function codeValues(source: string): string[] {
-  const collect = (nodes: readonly (BlockNode | ListItemNode | InlineNode)[]): string[] =>
-    nodes.flatMap((node) => {
-      if (node.type === 'codeBlock' || node.type === 'inlineCode') return [node.value];
-      return 'children' in node ? collect(node.children) : [];
-    });
-  return collect(parseMarkdown(source).children);
+  return descendants(parseMarkdown(source).children).flatMap((node) =>
+    node.type === 'codeBlock' || node.type === 'inlineCode' ? [node.value] : [],
+  );
 }
 
 function textValues(source: string): string[] {
-  const collect = (nodes: readonly (BlockNode | ListItemNode | InlineNode)[]): string[] =>
-    nodes.flatMap((node) => {
-      if (node.type === 'text') return [node.value];
-      return 'children' in node ? collect(node.children) : [];
-    });
-  return collect(parseMarkdown(source).children);
+  return descendants(parseMarkdown(source).children).flatMap((node) =>
+    node.type === 'text' ? [node.value] : [],
+  );
 }
 
 describe('Markdown Parser — paragraphs', () => {

@@ -39,6 +39,7 @@ export interface RenderedWikiLink {
 
 interface Context {
   noteId: string;
+  text: string;
   links: readonly RenderedWikiLink[];
   onOpen: ((id: string) => void) | undefined;
   onToggleTask?: ((text: string) => void) | undefined;
@@ -174,6 +175,91 @@ function addSlot(run: InlineRun, content: ReactNode): void {
   run.lastPlain = -1;
 }
 
+function appendSource(
+  value: string,
+  start: number,
+  context: Context,
+  from: number,
+  to: number,
+  run: InlineRun,
+): void {
+  for (let index = 0; index < value.length; index += 1) {
+    const offset = start + index;
+    if (offset < from || offset >= to) {
+      continue;
+    }
+    const link = linkAt(offset, context);
+    const char = value[index] ?? '';
+    if (link !== undefined) {
+      if (link.start === offset) {
+        addSlot(run, <WikiLink link={link} onOpen={context.onOpen} />);
+      }
+    } else if (isSlotCharacter(char)) {
+      addSlot(run, char);
+    } else {
+      run.text += char;
+      run.lastPlain = offset;
+    }
+  }
+}
+
+type AnchoredInline = Extract<
+  InlineNode,
+  { type: 'escape' | 'htmlInline' | 'softBreak' | 'inlineCode' | 'link' }
+>;
+
+function collectAnchored(
+  node: AnchoredInline,
+  context: Context,
+  from: number,
+  to: number,
+  run: InlineRun,
+): void {
+  if (node.span.start < from || node.span.start >= to) {
+    return;
+  }
+  switch (node.type) {
+    case 'escape':
+      if (linkAt(node.span.start, context) === undefined) {
+        addSlot(run, node.value);
+      }
+      break;
+    case 'htmlInline':
+      addSlot(run, node.value);
+      break;
+    case 'softBreak':
+      run.text += '\n';
+      break;
+    case 'inlineCode':
+      addSlot(run, <code>{node.value}</code>);
+      break;
+    case 'link':
+      if (run.lastPlain === node.span.start - 1 && run.text.endsWith('!')) {
+        run.text = run.text.slice(0, -1);
+        addSlot(
+          run,
+          <VaultImage
+            noteId={context.noteId}
+            destination={node.destination}
+            alt={node.children.map((child) => ('value' in child ? child.value : '')).join('')}
+          />,
+        );
+      } else {
+        addSlot(
+          run,
+          <span className="md-link" title={node.destination}>
+            {inlines(node.children, context)}
+          </span>,
+        );
+      }
+      break;
+    default: {
+      const unexpected: never = node;
+      return unexpected;
+    }
+  }
+}
+
 function collectRun(
   nodes: readonly InlineNode[],
   context: Context,
@@ -182,63 +268,33 @@ function collectRun(
   run: InlineRun,
 ): void {
   for (const node of nodes) {
-    if (node.type !== 'text' && (node.span.start < from || node.span.start >= to)) {
-      continue;
-    }
     switch (node.type) {
       case 'text':
-        for (let index = 0; index < node.value.length; index += 1) {
-          const offset = node.span.start + index;
-          if (offset < from || offset >= to) {
-            continue;
-          }
-          const link = linkAt(offset, context);
-          const char = node.value[index] ?? '';
-          if (link !== undefined) {
-            if (link.start === offset) {
-              addSlot(run, <WikiLink link={link} onOpen={context.onOpen} />);
-            }
-          } else if (isSlotCharacter(char)) {
-            addSlot(run, char);
-          } else {
-            run.text += char;
-            run.lastPlain = offset;
-          }
-        }
+        appendSource(node.value, node.span.start, context, from, to, run);
+        break;
+      case 'hardBreak':
+      case 'image':
+      case 'emphasis':
+      case 'strong':
+      case 'strikethrough':
+      case 'highlight':
+      case 'wikiLink':
+      case 'comment':
+        appendSource(
+          context.text.slice(node.span.start, node.span.end),
+          node.span.start,
+          context,
+          from,
+          to,
+          run,
+        );
         break;
       case 'escape':
-        if (linkAt(node.span.start, context) === undefined) {
-          addSlot(run, node.value);
-        }
-        break;
       case 'htmlInline':
-        addSlot(run, node.value);
-        break;
       case 'softBreak':
-        run.text += '\n';
-        break;
       case 'inlineCode':
-        addSlot(run, <code>{node.value}</code>);
-        break;
       case 'link':
-        if (run.lastPlain === node.span.start - 1 && run.text.endsWith('!')) {
-          run.text = run.text.slice(0, -1);
-          addSlot(
-            run,
-            <VaultImage
-              noteId={context.noteId}
-              destination={node.destination}
-              alt={node.children.map((child) => ('value' in child ? child.value : '')).join('')}
-            />,
-          );
-        } else {
-          addSlot(
-            run,
-            <span className="md-link" title={node.destination}>
-              {inlines(node.children, context)}
-            </span>,
-          );
-        }
+        collectAnchored(node, context, from, to, run);
         break;
       default: {
         const unexpected: never = node;
@@ -321,18 +377,32 @@ function table(node: ParagraphNode, context: Context, text: string): ReactNode {
 
 const TASK_MARKER = /^\[([ xX])\][ \t]/;
 
+function taskState(
+  item: ListItemNode,
+  first: ParagraphNode,
+  text: string,
+): { checked: boolean; from: number } | null {
+  if (item.task !== undefined) {
+    return item.task === null ? null : { checked: item.task.checked, from: first.span.start };
+  }
+  const marker = TASK_MARKER.exec(text.slice(first.span.start, first.span.start + 4));
+  return marker === null
+    ? null
+    : { checked: marker[1] !== ' ', from: first.span.start + marker[0].length };
+}
+
 function taskItem(item: ListItemNode, context: Context, text: string, depth: number): ReactNode {
   const first = item.children[0];
   if (first?.type !== 'paragraph') {
     return null;
   }
-  const marker = TASK_MARKER.exec(text.slice(first.span.start, first.span.start + 4));
-  if (marker === null) {
+  const state = taskState(item, first, text);
+  if (state === null) {
     return null;
   }
   const lineStart = text.lastIndexOf('\n', item.span.start - 1) + 1;
   const toggled = context.onToggleTask === undefined ? null : toggleTaskAt(text, lineStart);
-  const checked = marker[1] !== ' ';
+  const { checked } = state;
   return (
     <li className="task-item">
       <p>
@@ -348,7 +418,7 @@ function taskItem(item: ListItemNode, context: Context, text: string, depth: num
             }
           }}
         />
-        {inlines(first.children, context, first.span.start + marker[0].length)}
+        {inlines(first.children, context, state.from)}
       </p>
       {blocks(item.children.slice(1), context, text, depth + 2)}
     </li>
@@ -362,6 +432,19 @@ function calloutTitle(type: string): string {
 }
 
 function callout(node: CalloutNode, context: Context, text: string, depth: number): ReactNode {
+  if (node.title !== undefined) {
+    return (
+      <div className="md-callout" data-callout={node.calloutType}>
+        <p className="md-callout-title">
+          {node.title === null || node.title.length === 0
+            ? calloutTitle(node.calloutType)
+            : (inlines(node.title, context) ??
+              text.slice(node.titleSpan?.start ?? 0, node.titleSpan?.end ?? 0))}
+        </p>
+        {blocks(node.children, context, text, depth + 1)}
+      </div>
+    );
+  }
   const [first, ...rest] = node.children;
   const lineBreak = first === undefined ? -1 : text.indexOf('\n', first.span.start);
   const lineEnd =
@@ -452,6 +535,9 @@ function block(node: BlockNode, context: Context, text: string, depth: number): 
       );
     case 'htmlBlock':
       return <pre className="md-code">{node.value}</pre>;
+    case 'table':
+    case 'commentBlock':
+      return <pre className="md-code">{text.slice(node.span.start, node.span.end)}</pre>;
     default: {
       const unexpected: never = node;
       return unexpected;
@@ -477,6 +563,7 @@ export function MarkdownView({
   const document = parseMarkdown(text);
   const context: Context = {
     noteId: source,
+    text,
     links: renderedWikiLinks(document, text, source, links),
     onOpen,
     onToggleTask,
