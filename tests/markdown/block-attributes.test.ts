@@ -213,6 +213,31 @@ describe('MD-02a.3: task list items (GFM «Task list items»)', () => {
     expect(blocks('[ ] a')).toEqual([paragraph('[ ] a', 0)]);
   });
 
+  it('keeps the whole item text as one paragraph with one text node when the marker is not a task marker (exact trees)', () => {
+    for (const source of ['- [ ]a', '- a [ ] b', '- [y] a', '- [  ] a']) {
+      expect([source, blocks(source)]).toEqual([
+        source,
+        [
+          {
+            type: 'list',
+            ordered: false,
+            start: null,
+            tight: true,
+            span: { start: 0, end: source.length },
+            children: [
+              {
+                type: 'listItem',
+                task: null,
+                span: { start: 0, end: source.length },
+                children: [paragraph(source.slice(2), 2)],
+              },
+            ],
+          },
+        ],
+      ]);
+    }
+  });
+
   it('[proposed] keeps an item that holds only the marker as text, and starts the paragraph on the next line when the marker line has nothing else', () => {
     for (const source of ['- [ ]', '- [ ] ', '- [x]\t']) {
       const [list] = blocks(source) as [ListNode];
@@ -333,6 +358,27 @@ describe('MD-02a.3: task list items (GFM «Task list items»)', () => {
       ['A', 6, 11],
       ['B', 16, 23],
     ]);
+    expect(list).toEqual({
+      type: 'list',
+      ordered: false,
+      start: null,
+      tight: true,
+      span: { start: 0, end: 23 },
+      children: [
+        {
+          type: 'listItem',
+          task: { checked: true, span: { start: 2, end: 5 } },
+          span: { start: 0, end: 23 },
+          children: [
+            {
+              type: 'paragraph',
+              span: { start: 6, end: 23 },
+              children: [text('[[A]] and [[B|b]]', 6)],
+            },
+          ],
+        },
+      ],
+    });
   });
 
   it('toggling the character at task.span.start + 1 between " ", "x" and "X" flips only checked (property)', () => {
@@ -375,7 +421,7 @@ describe('MD-02a.3: task list items (GFM «Task list items»)', () => {
   });
 });
 
-describe('MD-02a.4: callout titles (D-073 Q-3)', () => {
+describe('MD-02a.4: callout titles (D-073 Q-3 as amended by D-084)', () => {
   it('takes the rest of the [!type] line as title inlines; formatting syntax stays inline structure of the title', () => {
     const source = '> [!tip] `c` <b>x</b> \\* end';
     const [callout] = blocks(source) as [CalloutNode];

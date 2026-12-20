@@ -542,7 +542,7 @@ describe('Markdown Parser — block quotes and callouts (EXT-01, CommonMark 0.31
     expect(codeValues('> ~~~\n> [[x]]\n> ~~~\n>     [[y]]')).toEqual(['[[x]]\n', '[[y]]\n']);
   });
 
-  it('reads an Obsidian callout as a callout node with its type, fold marker and title; the body starts on the next line (D-073 Q-3)', () => {
+  it('reads an Obsidian callout as a callout node with its type, fold marker and title; the body starts on the next line (D-084)', () => {
     const source = '> [!warning]- Careful [[A]]\n> body';
 
     expect(blocks(source)).toEqual([
