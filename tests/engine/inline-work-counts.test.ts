@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InlineNode, ParagraphNode } from '../../src/markdown/ast.js';
 import { HTML_INLINE } from '../../src/markdown/html.js';
+import { parseNote } from '../../src/knowledge/knowledge-parser.js';
+import { EmphasisResolver, TextMerger } from '../../src/markdown/inline-parser.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
 import type { WikiLinkCharacter, WikiLinkRange } from '../../src/markdown/wiki-link-syntax.js';
+import { referenceShapeOf, shapeOf } from '../markdown/support/commonmark-reference.js';
 import { spanViolations } from '../markdown/support/spans.js';
 
 const work = vi.hoisted(() => ({
@@ -242,6 +245,296 @@ describe('MD-01a.6 raw-HTML terminator guard: HTML_INLINE executions per unit do
 
       expect(large).toBe(small);
       expect(large).toBeLessThanOrEqual(1);
+    });
+  }
+});
+
+interface EmphasisWork {
+  searchSteps: number;
+  removals: number;
+  wraps: number;
+  total: number;
+  budgetExceeded: boolean;
+}
+
+class WorkBudgetExceeded extends Error {}
+
+type Method = (...args: never[]) => unknown;
+
+function countCalls<T extends object>(
+  prototype: T,
+  names: readonly string[],
+  budget: number,
+  run: () => void,
+): { counts: Record<string, number>; budgetExceeded: boolean } {
+  const counts: Record<string, number> = Object.fromEntries(names.map((name) => [name, 0]));
+  const target = prototype as unknown as Record<string, Method>;
+  const originals = names.map((name) => target[name] as Method);
+  let total = 0;
+  names.forEach((name, index) => {
+    const original = originals[index] as Method;
+    target[name] = function (this: unknown, ...args: never[]): unknown {
+      counts[name] = (counts[name] ?? 0) + 1;
+      total += 1;
+      if (total > budget) {
+        throw new WorkBudgetExceeded(`work budget of ${budget} calls exceeded in ${name}`);
+      }
+      return original.apply(this, args);
+    } as Method;
+  });
+  let budgetExceeded = false;
+  try {
+    run();
+  } catch (error) {
+    if (!(error instanceof WorkBudgetExceeded)) throw error;
+    budgetExceeded = true;
+  } finally {
+    names.forEach((name, index) => {
+      target[name] = originals[index] as Method;
+    });
+  }
+  return { counts, budgetExceeded };
+}
+
+function emphasisWork(source: string, budget = 8 * source.length + 64): EmphasisWork {
+  const { counts, budgetExceeded } = countCalls(
+    EmphasisResolver.prototype,
+    ['isOpenerFor', 'removeDelimiter', 'wrap'],
+    budget,
+    () => {
+      parseMarkdown(source);
+    },
+  );
+  const searchSteps = counts['isOpenerFor'] ?? 0;
+  const removals = counts['removeDelimiter'] ?? 0;
+  const wraps = counts['wrap'] ?? 0;
+  return { searchSteps, removals, wraps, total: searchSteps + removals + wraps, budgetExceeded };
+}
+
+function formattingDepth(nodes: readonly InlineNode[]): number {
+  let depth = 0;
+  const pending: Array<[InlineNode, number]> = nodes.map((node) => [node, 1]);
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    const [node, level] = entry;
+    if (
+      node.type === 'emphasis' ||
+      node.type === 'strong' ||
+      node.type === 'strikethrough' ||
+      node.type === 'highlight'
+    ) {
+      depth = Math.max(depth, level);
+      for (const child of node.children) pending.push([child, level + 1]);
+    }
+  }
+  return depth;
+}
+
+const EMPHASIS_PATTERNS: Array<[string, (n: number) => string]> = [
+  ['nested "*a " × N + "b" + " a*" × N', (n) => `${'*a '.repeat(n)}b${' a*'.repeat(n)}`],
+  ['"*" × N + "a" + "*" × N', (n) => `${'*'.repeat(n)}a${'*'.repeat(n)}`],
+  ['alternating "a" + "*_" × N + "a"', (n) => `a${'*_'.repeat(n)}a`],
+  ['mismatched openers and closers "*a_ " × N', (n) => '*a_ '.repeat(n)],
+  ['openers only "_a " × N', (n) => '_a '.repeat(n)],
+  ['closers only "a_ " × N', (n) => 'a_ '.repeat(n)],
+  ['rule of three "a**b" + "c* " × N', (n) => `a**b${'c* '.repeat(n)}`],
+  ['"~~a ==b " × N + "c== d~~" × N', (n) => `${'~~a ==b '.repeat(n)}${'c== d~~ '.repeat(n)}`],
+  ['link openers and closers "[ a_" × N', (n) => '[ a_'.repeat(n)],
+  ['longer tilde and equals runs "~~~a~~~ ===b=== " × N', (n) => '~~~a~~~ ===b=== '.repeat(n)],
+  ['single tilde and equals "~a~ =b= " × N', (n) => '~a~ =b= '.repeat(n)],
+];
+
+describe('MD-01b.5 emphasis work counts: opener searches, delimiter removals and wraps stay linear (openers_bottom)', () => {
+  for (const [name, make] of EMPHASIS_PATTERNS) {
+    it(`keeps emphasis work linear for ${name} at N = 1,000, 4,000 and 16,000`, () => {
+      const counts = [1000, 4000, 16000].map((n) => {
+        const work = emphasisWork(make(n));
+        return { n, work: work.total, budgetExceeded: work.budgetExceeded, length: make(n).length };
+      });
+      for (const count of counts) {
+        expect([
+          name,
+          count.n,
+          'work budget of 8·len calls exceeded',
+          count.budgetExceeded,
+        ]).toEqual([name, count.n, 'work budget of 8·len calls exceeded', false]);
+        expect(count.work).toBeLessThanOrEqual(4 * count.length);
+      }
+      for (let index = 1; index < counts.length; index++) {
+        const ratio = (counts[index]!.work + 1) / (counts[index - 1]!.work + 1);
+        expect([name, index, ratio <= 4.5]).toEqual([name, index, true]);
+      }
+    });
+  }
+
+  it('matches commonmark.js on every pattern at N = 60 (structure of the inputs whose work is counted)', () => {
+    for (const [, make] of EMPHASIS_PATTERNS.filter(([name]) => !/[~=]/.test(name))) {
+      const source = make(60);
+      expect(shapeOf(parseMarkdown(source))).toEqual(referenceShapeOf(source));
+    }
+  });
+
+  it('counts the search steps of a closer that walks back to its opener (positive control for the spies)', () => {
+    const work = emphasisWork(`*a${' a'.repeat(10)} b*`);
+    expect(work).toEqual({
+      searchSteps: 1,
+      removals: 2,
+      wraps: 1,
+      total: 4,
+      budgetExceeded: false,
+    });
+    const walk = emphasisWork(`_a ${'*b '.repeat(50)}c_`);
+    expect(walk.searchSteps).toBe(51);
+  });
+
+  it('stops a run that exceeds the work budget and reports it (positive control for the budget)', () => {
+    const source = `_a ${'*b '.repeat(50)}c_`;
+    expect(emphasisWork(source, 10)).toMatchObject({ budgetExceeded: true, total: 11 });
+  });
+});
+
+describe('MD-01b.5 pathological delimiter inputs: valid trees', () => {
+  it('nests 10,000 emphasis levels for "*a " × 10,000 + "b" + " a*" × 10,000 with valid spans', () => {
+    const n = 10_000;
+    const source = `${'*a '.repeat(n)}b${' a*'.repeat(n)}`;
+    const document = parseMarkdown(source);
+    const children = (document.children[0] as ParagraphNode).children;
+    expect(children).toHaveLength(1);
+    expect(children[0]?.span).toEqual({ start: 0, end: source.length });
+    expect(formattingDepth(children)).toBe(n);
+    expect(spanViolations(source, document, document.span)).toEqual([]);
+  });
+
+  it('nests 5,000 strong levels for "*" × 10,000 + "a" + "*" × 10,000 with valid spans', () => {
+    const source = `${'*'.repeat(10_000)}a${'*'.repeat(10_000)}`;
+    const document = parseMarkdown(source);
+    const children = (document.children[0] as ParagraphNode).children;
+    expect(children.map((node) => node.type)).toEqual(['strong']);
+    expect(formattingDepth(children)).toBe(5000);
+    expect(spanViolations(source, document, document.span)).toEqual([]);
+  });
+
+  for (const source of [
+    `${'*'.repeat(100_000)}a`,
+    `a${'*'.repeat(100_000)}`,
+    `a ${'_'.repeat(100_000)} b`,
+  ]) {
+    it(`keeps a 100,000-character unmatched run as one text node (${JSON.stringify(source.slice(0, 3))}…)`, () => {
+      const document = parseMarkdown(source);
+      expect(document.children).toEqual([
+        {
+          type: 'paragraph',
+          span: { start: 0, end: source.length },
+          children: [{ type: 'text', value: source, span: { start: 0, end: source.length } }],
+        },
+      ]);
+      expect(emphasisWork(source).total).toBeLessThanOrEqual(2);
+    });
+  }
+
+  it('parses alternating "*_" × 50,000 into a valid tree that matches commonmark.js at N = 500', () => {
+    const source = `a${'*_'.repeat(50_000)}a`;
+    const document = parseMarkdown(source);
+    expect(spanViolations(source, document, document.span)).toEqual([]);
+    const small = `a${'*_'.repeat(500)}a`;
+    expect(shapeOf(parseMarkdown(small))).toEqual(referenceShapeOf(small));
+  });
+});
+
+interface RangeWork {
+  resolves: number;
+  mergerPushes: number;
+  budgetExceeded: boolean;
+}
+
+function rangeWork(source: string): RangeWork {
+  const budget = 16 * source.length + 64;
+  let resolves = 0;
+  let mergerPushes = 0;
+  let budgetExceeded = false;
+  const pushes = countCalls(TextMerger.prototype, ['push'], budget, () => {
+    const resolved = countCalls(EmphasisResolver.prototype, ['resolve'], budget, () => {
+      parseMarkdown(source);
+    });
+    resolves = resolved.counts['resolve'] ?? 0;
+    budgetExceeded ||= resolved.budgetExceeded;
+  });
+  mergerPushes = pushes.counts['push'] ?? 0;
+  budgetExceeded ||= pushes.budgetExceeded;
+  return { resolves, mergerPushes, budgetExceeded };
+}
+
+function nestedImages(n: number): string {
+  return `${'![*a* '.repeat(n)}b${'](x)'.repeat(n)}`;
+}
+
+describe('MD-01b.8 (scope 6c) link and image ranges with delimiters: resolver constructions and merger pushes stay linear', () => {
+  const RANGE_PATTERNS: Array<[string, (n: number) => string, (n: number) => number]> = [
+    ['"[*a*](b)" × N', (n) => '[*a*](b)'.repeat(n), (n) => n],
+    ['nested "![*a* " × N + "b" + "](x)" × N', nestedImages, (n) => n + 1],
+  ];
+
+  for (const [name, make, ranges] of RANGE_PATTERNS) {
+    it(`constructs one resolver per range with delimiters and keeps merger pushes linear for ${name} at N = 2,000 and 8,000`, () => {
+      const counts = [2000, 8000].map((n) => ({
+        n,
+        length: make(n).length,
+        ...rangeWork(make(n)),
+      }));
+      for (const count of counts) {
+        expect([
+          name,
+          count.n,
+          'work budget of 16·len calls exceeded',
+          count.budgetExceeded,
+        ]).toEqual([name, count.n, 'work budget of 16·len calls exceeded', false]);
+        expect(count.resolves).toBeLessThanOrEqual(ranges(count.n));
+        expect(count.mergerPushes).toBeLessThanOrEqual(2 * count.length);
+      }
+      const [small, large] = counts as [(typeof counts)[0], (typeof counts)[0]];
+      expect(large.mergerPushes / small.mergerPushes).toBeLessThanOrEqual(4.5);
+      expect(large.resolves / small.resolves).toBeLessThanOrEqual(4.5);
+    });
+  }
+
+  it('builds the expected trees for both patterns at N = 3', () => {
+    const links = (parseMarkdown('[*a*](b)'.repeat(3)).children[0] as ParagraphNode).children;
+    expect(links.map((node) => node.type)).toEqual(['link', 'link', 'link']);
+    for (const link of links) {
+      expect(link.type === 'link' && link.children.map((child) => child.type)).toEqual([
+        'emphasis',
+      ]);
+    }
+    const images = (parseMarkdown(nestedImages(3)).children[0] as ParagraphNode).children;
+    expect(images.map((node) => node.type)).toEqual(['image']);
+    let depth = 0;
+    for (let node = images[0]; node?.type === 'image'; node = node.children.at(-1)) {
+      expect(node.children.map((child) => child.type).slice(0, 2)).toEqual(['emphasis', 'text']);
+      depth += 1;
+    }
+    expect(depth).toBe(3);
+  });
+});
+
+describe('MD-01b.8 (scope 6d) 10,000-level nesting through parseNote and the wiki-link collector', () => {
+  for (const [name, open, close] of [
+    ['emphasis', '*a ', ' a*'],
+    ['strong', '**a ', ' a**'],
+    ['strikethrough and highlight', '~~a ==b ', ' c== d~~'],
+  ] as const) {
+    it(`keeps the single occurrence of a wiki link inside 10,000 nested ${name} levels`, () => {
+      const prefix = open.repeat(10_000);
+      const content = `${prefix}[[Deep|label]]${close.repeat(10_000)}`;
+      const note = parseNote({ relativePath: 'N.md', fileName: 'N.md', content });
+      expect(note.wikiLinks).toEqual([
+        {
+          source: 'N.md',
+          raw: '[[Deep|label]]',
+          target: 'Deep',
+          heading: null,
+          label: 'label',
+          span: { start: prefix.length, end: prefix.length + 14 },
+        },
+      ]);
     });
   }
 });

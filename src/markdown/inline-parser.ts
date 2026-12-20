@@ -1,6 +1,12 @@
 // Links use the bracket stack of the CommonMark 0.31.2 appendix "An algorithm for parsing nested emphasis
 // and links", https://spec.commonmark.org/0.31.2/#phase-2-inline-structure
 import type { EscapeNode, InlineNode, SourceSpan, TextNode } from './ast.js';
+import {
+  codePointBefore,
+  codePointFrom,
+  isUnicodePunctuation,
+  isUnicodeWhitespace,
+} from './char-classes.js';
 import { backtickRunLength, codeSpanContent, matchCodeSpan } from './code-span-syntax.js';
 import { HTML_INLINE } from './html.js';
 import { findWikiLinkRanges, type WikiLinkCharacter } from './wiki-link-syntax.js';
@@ -26,6 +32,34 @@ interface LinkTail {
 interface RunCharacter extends WikiLinkCharacter {
   node: number;
   at: number;
+}
+
+export type DelimiterChar = '*' | '_' | '~' | '=';
+
+interface DelimiterRun {
+  char: DelimiterChar;
+  length: number;
+  canOpen: boolean;
+  canClose: boolean;
+}
+
+export interface Delimiter {
+  item: number;
+  char: DelimiterChar;
+  count: number;
+  original: number;
+  canOpen: boolean;
+  canClose: boolean;
+  previous: number;
+  next: number;
+  start: number;
+  end: number;
+}
+
+interface Wrapper {
+  type: 'emphasis' | 'strong' | 'strikethrough' | 'highlight';
+  span: SourceSpan;
+  first: number;
 }
 
 const ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/;
@@ -66,25 +100,69 @@ function decodeEscapes(value: string): string {
   return value.replace(ESCAPED_PUNCTUATION, '$1');
 }
 
-function mergeAdjacentText(nodes: readonly InlineNode[]): InlineNode[] {
+export class TextMerger {
+  private parts: string[] = [];
+  private start = 0;
+  private end = 0;
+
+  constructor(private readonly out: InlineNode[]) {}
+
+  push(node: InlineNode): void {
+    if (node.type === 'text') {
+      if (this.parts.length > 0 && this.end === node.span.start) {
+        this.parts.push(node.value);
+        this.end = node.span.end;
+        return;
+      }
+      this.flush();
+      this.parts.push(node.value);
+      this.start = node.span.start;
+      this.end = node.span.end;
+      return;
+    }
+    this.flush();
+    this.out.push(node);
+  }
+
+  flush(): void {
+    if (this.parts.length === 0) {
+      return;
+    }
+    this.out.push({
+      type: 'text',
+      value: this.parts.length === 1 ? (this.parts[0] as string) : this.parts.join(''),
+      span: { start: this.start, end: this.end },
+    });
+    this.parts = [];
+  }
+}
+
+function mergeAdjacentText(
+  nodes: readonly InlineNode[],
+  delimiters: ReadonlyMap<TextNode, DelimiterRun>,
+): InlineNode[] {
   const merged: InlineNode[] = [];
+  const merger = new TextMerger(merged);
   for (const node of nodes) {
-    const previous = merged.at(-1);
-    if (
-      node.type === 'text' &&
-      previous?.type === 'text' &&
-      previous.span.end === node.span.start
-    ) {
-      merged[merged.length - 1] = {
-        type: 'text',
-        value: previous.value + node.value,
-        span: { start: previous.span.start, end: node.span.end },
-      };
-    } else {
+    if (node.type === 'text' && delimiters.has(node)) {
+      merger.flush();
       merged.push(node);
+    } else {
+      merger.push(node);
     }
   }
+  merger.flush();
   return merged;
+}
+
+function mergedPieces(pieces: readonly (TextNode | EscapeNode)[]): (TextNode | EscapeNode)[] {
+  const merged: InlineNode[] = [];
+  const merger = new TextMerger(merged);
+  for (const piece of pieces) {
+    merger.push(piece);
+  }
+  merger.flush();
+  return merged as (TextNode | EscapeNode)[];
 }
 
 function runCharacters(run: readonly (TextNode | EscapeNode)[]): RunCharacter[] {
@@ -118,6 +196,11 @@ function pushRunSlice(
       continue;
     }
     const length = Math.min(to - index, node.value.length - character.at);
+    if (length === node.value.length) {
+      out.push(node);
+      index += length;
+      continue;
+    }
     const start = node.span.start + character.at;
     out.push({
       type: 'text',
@@ -152,17 +235,20 @@ function pushRunWithWikiLinks(run: readonly (TextNode | EscapeNode)[], out: Inli
         start: firstNode.span.start + first.at,
         end: lastNode.span.start + last.at + 1,
       },
-      children: pieces,
+      children: mergedPieces(pieces),
     });
     done = range.end;
   }
   pushRunSlice(run, characters, done, characters.length, out);
 }
 
-function finishRange(nodes: readonly InlineNode[]): InlineNode[] {
+function emitWikiLinks(
+  nodes: readonly InlineNode[],
+  delimiters: ReadonlyMap<TextNode, DelimiterRun>,
+): InlineNode[] {
   const finished: InlineNode[] = [];
   let run: (TextNode | EscapeNode)[] = [];
-  for (const node of mergeAdjacentText(nodes)) {
+  for (const node of mergeAdjacentText(nodes, delimiters)) {
     if (node.type === 'text' || node.type === 'escape') {
       run.push(node);
       continue;
@@ -179,6 +265,242 @@ function finishRange(nodes: readonly InlineNode[]): InlineNode[] {
   return finished;
 }
 
+export function delimiterFlanking(
+  char: DelimiterChar,
+  before: number | null,
+  after: number | null,
+): { canOpen: boolean; canClose: boolean } {
+  const beforeWhitespace = before === null || isUnicodeWhitespace(before);
+  const afterWhitespace = after === null || isUnicodeWhitespace(after);
+  const beforePunctuation = before !== null && isUnicodePunctuation(before);
+  const afterPunctuation = after !== null && isUnicodePunctuation(after);
+  const left = !afterWhitespace && (!afterPunctuation || beforeWhitespace || beforePunctuation);
+  const right = !beforeWhitespace && (!beforePunctuation || afterWhitespace || afterPunctuation);
+  if (char === '_') {
+    return {
+      canOpen: left && (!right || beforePunctuation),
+      canClose: right && (!left || afterPunctuation),
+    };
+  }
+  return { canOpen: left, canClose: right };
+}
+
+const FORMATTING_TYPE = {
+  '~': 'strikethrough',
+  '=': 'highlight',
+} as const;
+
+const BOTTOM_SLOT_BASE: Readonly<Record<DelimiterChar, number>> = {
+  '*': 0,
+  _: 6,
+  '~': 12,
+  '=': 13,
+};
+
+export class EmphasisResolver {
+  private readonly next: number[] = [];
+  private readonly previous: number[] = [];
+  private readonly nodes: (InlineNode | null)[] = [];
+  private readonly wrappers: (Wrapper | null)[] = [];
+  private readonly itemDelimiter: number[] = [];
+  private readonly delimiters: Delimiter[] = [];
+  private head: number;
+
+  constructor(nodes: readonly InlineNode[], runs: ReadonlyMap<TextNode, DelimiterRun>) {
+    nodes.forEach((node, index) => {
+      this.next.push(index + 1 < nodes.length ? index + 1 : -1);
+      this.previous.push(index - 1);
+      this.nodes.push(node);
+      this.wrappers.push(null);
+      const run = node.type === 'text' ? runs.get(node) : undefined;
+      if (run === undefined) {
+        this.itemDelimiter.push(-1);
+        return;
+      }
+      const id = this.delimiters.length;
+      this.itemDelimiter.push(id);
+      this.delimiters.push({
+        item: index,
+        char: run.char,
+        count: run.length,
+        original: run.length,
+        canOpen: run.canOpen,
+        canClose: run.canClose,
+        previous: id - 1,
+        next: -1,
+        start: node.span.start,
+        end: node.span.end,
+      });
+      if (id > 0) {
+        (this.delimiters[id - 1] as Delimiter).next = id;
+      }
+    });
+    this.head = 0;
+  }
+
+  resolve(): InlineNode[] {
+    const bottoms = new Array<number>(14).fill(-1);
+    let closer = 0;
+    while (closer !== -1) {
+      const closing = this.delimiters[closer] as Delimiter;
+      if (!closing.canClose) {
+        closer = closing.next;
+        continue;
+      }
+      const slot = this.bottomSlot(closing);
+      const bottom = bottoms[slot] as number;
+      let opener = closing.previous;
+      while (opener > bottom && !this.isOpenerFor(this.delimiters[opener] as Delimiter, closing)) {
+        opener = (this.delimiters[opener] as Delimiter).previous;
+      }
+      if (opener > bottom) {
+        this.wrap(opener, closer);
+        if (closing.count === 0) {
+          const following = closing.next;
+          this.unlinkItem(closing.item);
+          this.removeDelimiter(closer);
+          closer = following;
+        }
+        continue;
+      }
+      bottoms[slot] = closing.previous;
+      const following = closing.next;
+      if (!closing.canOpen) {
+        this.removeDelimiter(closer);
+      }
+      closer = following;
+    }
+    return this.toNodes();
+  }
+
+  isOpenerFor(opener: Delimiter, closer: Delimiter): boolean {
+    if (opener.char !== closer.char || !opener.canOpen) {
+      return false;
+    }
+    if (closer.char === '~' || closer.char === '=') {
+      return true;
+    }
+    const oddMatch =
+      (closer.canOpen || opener.canClose) &&
+      closer.original % 3 !== 0 &&
+      (opener.original + closer.original) % 3 === 0;
+    return !oddMatch;
+  }
+
+  removeDelimiter(id: number): void {
+    const delimiter = this.delimiters[id] as Delimiter;
+    if (delimiter.previous !== -1) {
+      (this.delimiters[delimiter.previous] as Delimiter).next = delimiter.next;
+    }
+    if (delimiter.next !== -1) {
+      (this.delimiters[delimiter.next] as Delimiter).previous = delimiter.previous;
+    }
+  }
+
+  private bottomSlot(closer: Delimiter): number {
+    const base = BOTTOM_SLOT_BASE[closer.char];
+    if (closer.char === '~' || closer.char === '=') {
+      return base;
+    }
+    return base + (closer.canOpen ? 3 : 0) + (closer.original % 3);
+  }
+
+  private wrap(openerId: number, closerId: number): void {
+    const opener = this.delimiters[openerId] as Delimiter;
+    const closer = this.delimiters[closerId] as Delimiter;
+    const strong = closer.count >= 2 && opener.count >= 2;
+    const used = closer.char === '~' || closer.char === '=' || strong ? 2 : 1;
+    const type: Wrapper['type'] =
+      closer.char === '~' || closer.char === '='
+        ? FORMATTING_TYPE[closer.char]
+        : used === 2
+          ? 'strong'
+          : 'emphasis';
+    opener.count -= used;
+    opener.end -= used;
+    closer.count -= used;
+    closer.start += used;
+    const first = this.next[opener.item] as number;
+    const last = this.previous[closer.item] as number;
+    const item = this.nodes.length;
+    this.nodes.push(null);
+    this.itemDelimiter.push(-1);
+    this.wrappers.push({
+      type,
+      span: { start: opener.end, end: closer.start },
+      first,
+    });
+    this.previous[first] = -1;
+    this.next[last] = -1;
+    this.next[opener.item] = item;
+    this.previous.push(opener.item);
+    this.next.push(closer.item);
+    this.previous[closer.item] = item;
+    let between = opener.next;
+    while (between !== closerId) {
+      const following = (this.delimiters[between] as Delimiter).next;
+      this.removeDelimiter(between);
+      between = following;
+    }
+    if (opener.count === 0) {
+      this.unlinkItem(opener.item);
+      this.removeDelimiter(openerId);
+    }
+  }
+
+  private unlinkItem(item: number): void {
+    const before = this.previous[item] as number;
+    const after = this.next[item] as number;
+    if (before === -1) {
+      this.head = after;
+    } else {
+      this.next[before] = after;
+    }
+    if (after !== -1) {
+      this.previous[after] = before;
+    }
+  }
+
+  private nodeOf(item: number): InlineNode {
+    const id = this.itemDelimiter[item] as number;
+    if (id === -1) {
+      return this.nodes[item] as InlineNode;
+    }
+    const delimiter = this.delimiters[id] as Delimiter;
+    return {
+      type: 'text',
+      value: delimiter.char.repeat(delimiter.count),
+      span: { start: delimiter.start, end: delimiter.end },
+    };
+  }
+
+  private toNodes(): InlineNode[] {
+    const root: InlineNode[] = [];
+    const frames: { merger: TextMerger; item: number }[] = [
+      { merger: new TextMerger(root), item: this.head },
+    ];
+    while (frames.length > 0) {
+      const frame = frames[frames.length - 1] as { merger: TextMerger; item: number };
+      if (frame.item === -1) {
+        frame.merger.flush();
+        frames.pop();
+        continue;
+      }
+      const item = frame.item;
+      frame.item = this.next[item] as number;
+      const wrapper = this.wrappers[item];
+      if (wrapper === null || wrapper === undefined) {
+        frame.merger.push(this.nodeOf(item));
+        continue;
+      }
+      const children: InlineNode[] = [];
+      frame.merger.push({ type: wrapper.type, span: wrapper.span, children });
+      frames.push({ merger: new TextMerger(children), item: wrapper.first });
+    }
+    return root;
+  }
+}
+
 class InlineParser {
   private readonly nodes: InlineNode[] = [];
   private readonly brackets: Bracket[] = [];
@@ -186,6 +508,7 @@ class InlineParser {
   private position = 0;
   private textStart = 0;
   private readonly lastTerminator = new Map<string, number>();
+  private readonly delimiterRuns = new Map<TextNode, DelimiterRun>();
 
   constructor(private readonly text: SegmentedText) {}
 
@@ -218,12 +541,52 @@ class InlineParser {
         case '<':
           this.rawHtml();
           break;
+        case '*':
+        case '_':
+        case '~':
+        case '=':
+          this.delimiterRun(value[this.position] as DelimiterChar);
+          break;
         default:
           this.position += 1;
       }
     }
     this.flushText(this.position);
-    return finishRange(this.nodes);
+    return this.finishRange(this.nodes);
+  }
+
+  private finishRange(nodes: readonly InlineNode[]): InlineNode[] {
+    const withWikiLinks = emitWikiLinks(nodes, this.delimiterRuns);
+    if (!withWikiLinks.some((node) => node.type === 'text' && this.delimiterRuns.has(node))) {
+      return withWikiLinks;
+    }
+    return new EmphasisResolver(withWikiLinks, this.delimiterRuns).resolve();
+  }
+
+  private delimiterRun(char: DelimiterChar): void {
+    const value = this.text.value;
+    const start = this.position;
+    let end = start + 1;
+    while (value[end] === char) {
+      end += 1;
+    }
+    this.position = end;
+    if ((char === '~' || char === '=') && end - start !== 2) {
+      return;
+    }
+    const { canOpen, canClose } = delimiterFlanking(
+      char,
+      codePointBefore(value, start),
+      codePointFrom(value, end),
+    );
+    if (!canOpen && !canClose) {
+      return;
+    }
+    this.flushText(start);
+    const node = this.textNode(start, end);
+    this.nodes.push(node);
+    this.delimiterRuns.set(node, { char, length: end - start, canOpen, canClose });
+    this.continueAfter(end);
   }
 
   private flushText(end: number): void {
@@ -358,7 +721,7 @@ class InlineParser {
       this.continueAfter(this.position + 1);
       return;
     }
-    const children = finishRange(this.nodes.slice(opener.nodeIndex + 1));
+    const children = this.finishRange(this.nodes.slice(opener.nodeIndex + 1));
     this.nodes.length = opener.nodeIndex;
     this.nodes.push({
       type: opener.image ? 'image' : 'link',

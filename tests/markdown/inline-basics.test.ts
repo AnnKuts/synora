@@ -541,19 +541,18 @@ describe('MD-01a.1 differential scope of images and hard line breaks (independen
     expect(INLINE_IN_SCOPE_DELTA.Images).toBe(8);
   });
 
-  it('compares 13 of 15 "Hard line breaks" examples; #638 and #639 wait for emphasis (MD-01b)', () => {
+  it('compares all 15 "Hard line breaks" examples; #638 and #639 joined with emphasis (MD-01b)', () => {
     expect(inScopeNumbers('Hard line breaks')).toEqual([
-      633, 634, 635, 636, 637, 640, 641, 642, 643, 644, 645, 646, 647,
+      633, 634, 635, 636, 637, 638, 639, 640, 641, 642, 643, 644, 645, 646, 647,
     ]);
     for (const number of [638, 639]) {
       const example = specExamples(new Set(['Hard line breaks'])).find(
         (candidate) => candidate.number === number,
       );
-      expect(acceptedDifference(example?.markdown ?? '')).toBe(
-        'construct outside the supported subset',
-      );
+      expect(acceptedDifference(example?.markdown ?? '')).toBeNull();
+      expect(JSON.stringify(referenceShapeOf(example?.markdown ?? ''))).toContain('"emph"');
     }
-    expect(INLINE_IN_SCOPE_DELTA['Hard line breaks']).toBe(13);
+    expect(INLINE_IN_SCOPE_DELTA['Hard line breaks']).toBe(15);
   });
 
   it('admits the image and hard-break examples of other sections: Backslash escapes #16, Paragraphs #226, Links #517, #520', () => {
