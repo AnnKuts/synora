@@ -110,6 +110,46 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
     );
   });
 
+  it('MD-01a-r.3: draws a pre-track "!" text followed by a link node as one VaultImage with its destination and alt text (legacy branch, D-085)', () => {
+    const pretrack = (marker: string): [string, DocumentNode] => {
+      const source = `p ${marker}[a\`c\`\nb](sub/i.png) q`;
+      const linkStart = source.indexOf('[');
+      const codeStart = source.indexOf('`');
+      const breakStart = source.indexOf('\n');
+      const linkEnd = source.indexOf(')') + 1;
+      return [
+        source,
+        single(source, [
+          text(source, `p ${marker}`),
+          {
+            type: 'link',
+            destination: 'sub/i.png',
+            span: { start: linkStart, end: linkEnd },
+            children: [
+              text(source, 'a', linkStart),
+              { type: 'inlineCode', value: 'c', span: { start: codeStart, end: codeStart + 3 } },
+              { type: 'softBreak', span: { start: breakStart, end: breakStart + 1 } },
+              text(source, 'b', breakStart),
+            ],
+          },
+          text(source, ' q', linkEnd),
+        ]),
+      ];
+    };
+
+    const [imageSource, imageTree] = pretrack('!');
+    const html = render(imageSource, imageTree);
+    expect(html).toBe(
+      '<div class="markdown"><p>p <img class="md-image" src="/vault/sub/i.png" alt="acb" loading="lazy"/> q</p></div>',
+    );
+    expect(html.match(/<img /g)).toHaveLength(1);
+
+    const [linkSource, linkTree] = pretrack('?');
+    const control = render(linkSource, linkTree);
+    expect(control).not.toContain('<img');
+    expect(control).toContain('<p>p ?<span class="md-link" title="sub/i.png">a<code>c</code>');
+  });
+
   it('renders table and comment block nodes as escaped raw text', () => {
     const source = '| <b>a</b> |\n|---|\n\n%%\nx\n%%';
     const tableEnd = source.indexOf('\n\n');

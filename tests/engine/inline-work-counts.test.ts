@@ -1,11 +1,28 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ParagraphNode } from '../../src/markdown/ast.js';
+import type { InlineNode, ParagraphNode } from '../../src/markdown/ast.js';
 import { HTML_INLINE } from '../../src/markdown/html.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
 import type { WikiLinkCharacter, WikiLinkRange } from '../../src/markdown/wiki-link-syntax.js';
 import { spanViolations } from '../markdown/support/spans.js';
 
-const work = vi.hoisted(() => ({ calls: 0, runCharacters: 0, reads: 0 }));
+const work = vi.hoisted(() => ({
+  calls: 0,
+  runCharacters: 0,
+  reads: 0,
+  countEntries: false,
+  entryReads: 0,
+}));
+
+function countEntryReads(run: WikiLinkCharacter[]): void {
+  for (let index = 0; index < run.length; index++) {
+    run[index] = new Proxy(run[index] as WikiLinkCharacter, {
+      get(target, property, receiver) {
+        work.entryReads += 1;
+        return Reflect.get(target, property, receiver);
+      },
+    });
+  }
+}
 
 function countingRun(run: readonly WikiLinkCharacter[]): readonly WikiLinkCharacter[] {
   return new Proxy(run, {
@@ -25,7 +42,11 @@ vi.mock('../../src/markdown/wiki-link-syntax.js', async (importOriginal) => {
     findWikiLinkRanges: (run: readonly WikiLinkCharacter[]): WikiLinkRange[] => {
       work.calls += 1;
       work.runCharacters += run.length;
-      return actual.findWikiLinkRanges(countingRun(run));
+      const ranges = actual.findWikiLinkRanges(countingRun(run));
+      if (work.countEntries) {
+        countEntryReads(run as WikiLinkCharacter[]);
+      }
+      return ranges;
     },
   };
 });
@@ -42,6 +63,7 @@ function resetWork(): void {
   work.calls = 0;
   work.runCharacters = 0;
   work.reads = 0;
+  work.entryReads = 0;
 }
 
 function characters(source: string): WikiLinkCharacter[] {
@@ -99,6 +121,79 @@ describe('MD-01a.7 wiki-link recognizer and wikiLink emission work counts (CP1 r
 
     expect(accepted.filter((node) => node.type === 'wikiLink')).toHaveLength(1);
     expect(rejected.map((node) => node.type)).toEqual(['text']);
+  });
+});
+
+interface EmissionCount {
+  children: InlineNode[];
+  pieces: number;
+  entryReads: number;
+  copiedCharacters: number;
+}
+
+function countEmission(source: string): EmissionCount {
+  resetWork();
+  const slice = String.prototype.slice;
+  let copiedCharacters = 0;
+  String.prototype.slice = function (this: string, start?: number, end?: number): string {
+    const result = slice.call(this, start, end);
+    copiedCharacters += result.length;
+    return result;
+  };
+  work.countEntries = true;
+  let children: InlineNode[];
+  try {
+    children = (parseMarkdown(source).children[0] as ParagraphNode).children;
+  } finally {
+    String.prototype.slice = slice;
+    work.countEntries = false;
+  }
+  let pieces = 0;
+  for (const node of children) {
+    if (node.type === 'text' || node.type === 'escape') {
+      pieces += 1;
+    } else if (node.type === 'wikiLink') {
+      pieces += node.children.length;
+    }
+  }
+  return { children, pieces, entryReads: work.entryReads, copiedCharacters };
+}
+
+function acceptedRanges(n: number): InlineNode[] {
+  const expected: InlineNode[] = [];
+  for (let index = 0; index < n; index++) {
+    const start = 6 * index;
+    expected.push({
+      type: 'wikiLink',
+      span: { start, end: start + 5 },
+      children: [{ type: 'text', value: 'a', span: { start: start + 2, end: start + 3 } }],
+    });
+    if (index < n - 1) {
+      expected.push({ type: 'text', value: ' ', span: { start: start + 5, end: start + 6 } });
+    }
+  }
+  return expected;
+}
+
+describe('MD-01a-r.1 wikiLink emission work for many accepted ranges in one run (review F2)', () => {
+  it('emits N wikiLink nodes for "[[a]] " × N and keeps pieces, character-entry reads and copied characters linear at N = 2,000 and 8,000', () => {
+    const counts = [2000, 8000].map((n) => {
+      const source = '[[a]] '.repeat(n);
+      const count = countEmission(source);
+      expect(count.children).toEqual(acceptedRanges(n));
+      expect(count.children.filter((node) => node.type === 'wikiLink')).toHaveLength(n);
+      expect(count.pieces).toBe(2 * n - 1);
+      expect(count.entryReads).toBeLessThanOrEqual(3 * source.length);
+      expect(count.copiedCharacters).toBeLessThanOrEqual(3 * source.length);
+      return {
+        emission: count.pieces + count.entryReads + count.copiedCharacters,
+        length: source.length,
+      };
+    });
+    const [small, large] = counts as [(typeof counts)[0], (typeof counts)[0]];
+
+    expect(large.emission / small.emission).toBeLessThanOrEqual(4.5);
+    expect(large.emission).toBeLessThanOrEqual(8 * large.length);
   });
 });
 

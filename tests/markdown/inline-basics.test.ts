@@ -194,6 +194,98 @@ describe('MD-01a link and image titles (CommonMark 0.31.2 §6.3)', () => {
     }
   });
 
+  const exactTitleTrees: Array<[string, string, InlineNode]> = [
+    [
+      'link, double quotes',
+      '[ab](d/e "t \\" q")',
+      {
+        type: 'link',
+        destination: 'd/e',
+        title: 't " q',
+        span: { start: 0, end: 18 },
+        children: [text('ab', 1)],
+      },
+    ],
+    [
+      'link, single quotes',
+      "[ab](<d e> 't \\' q')",
+      {
+        type: 'link',
+        destination: 'd e',
+        title: "t ' q",
+        span: { start: 0, end: 20 },
+        children: [text('ab', 1)],
+      },
+    ],
+    [
+      'link, parentheses',
+      '[a\\*b](d\\(e (t \\) q))',
+      {
+        type: 'link',
+        destination: 'd(e',
+        title: 't ) q',
+        span: { start: 0, end: 21 },
+        children: [
+          text('a', 1),
+          { type: 'escape', value: '*', span: { start: 2, end: 4 } },
+          text('b', 4),
+        ],
+      },
+    ],
+    [
+      'image, double quotes',
+      '![al t](i.png "t \\" q")',
+      {
+        type: 'image',
+        destination: 'i.png',
+        title: 't " q',
+        span: { start: 0, end: 23 },
+        children: [text('al t', 2)],
+      },
+    ],
+    [
+      'image, single quotes',
+      "![x\\]y](<d/i j.png> 't \\' q')",
+      {
+        type: 'image',
+        destination: 'd/i j.png',
+        title: "t ' q",
+        span: { start: 0, end: 29 },
+        children: [
+          text('x', 2),
+          { type: 'escape', value: ']', span: { start: 3, end: 5 } },
+          text('y', 5),
+        ],
+      },
+    ],
+    [
+      'image, parentheses',
+      '![[a](b)](i.png (t \\) q))',
+      {
+        type: 'image',
+        destination: 'i.png',
+        title: 't ) q',
+        span: { start: 0, end: 25 },
+        children: [
+          {
+            type: 'link',
+            destination: 'b',
+            title: null,
+            span: { start: 2, end: 8 },
+            children: [text('a', 3)],
+          },
+        ],
+      },
+    ],
+  ];
+
+  for (const [name, source, node] of exactTitleTrees) {
+    it(`MD-01a-r.2: builds the exact ${name} title tree for ${source}`, () => {
+      expect(source.length).toBe(node.span.end);
+      expect(inlines(source)).toEqual([node]);
+    });
+  }
+
   it('sets title to null without a title and keeps a line ending inside a title', () => {
     expect(inlines('[a](b) [c](<d>) [e]()')).toMatchObject([
       { type: 'link', destination: 'b', title: null },
