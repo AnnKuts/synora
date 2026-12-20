@@ -391,3 +391,40 @@ describe('AST invariant helper (contract «Span and containment rules»)', () =>
     ).toEqual(['callout@0-14: first child starts on the [!type] line']);
   });
 });
+
+describe('inlineCode value rule (D-090 item 1, GFM example 200)', () => {
+  it('decodes "\\|" only inside a table cell and reports a value that does not follow that rule', () => {
+    const inCell = '| `x\\|y` |\n|-|';
+    const cellDocument = parseMarkdown(inCell);
+    expect(spanViolations(inCell, cellDocument, cellDocument.span)).toEqual([]);
+    const tableNode = cellDocument.children[0] as TableNode;
+    const firstCell = tableNode.header.cells[0] as TableCellNode;
+    const kept: TableNode = {
+      ...tableNode,
+      header: {
+        ...tableNode.header,
+        cells: [
+          {
+            ...firstCell,
+            children: [{ type: 'inlineCode', value: 'x\\|y', span: { start: 2, end: 8 } }],
+          },
+        ],
+      },
+    };
+    expect(check(inCell, [kept])).toEqual([
+      'inlineCode@2-8: value differs from its slice with "\\|" decoded (GFM table cell)',
+    ]);
+
+    const outside = '`x\\|y`';
+    expect(
+      check(outside, [
+        para(0, 6, [{ type: 'inlineCode', value: 'x\\|y', span: { start: 0, end: 6 } }]),
+      ]),
+    ).toEqual([]);
+    expect(
+      check(outside, [
+        para(0, 6, [{ type: 'inlineCode', value: 'x|y', span: { start: 0, end: 6 } }]),
+      ]),
+    ).toEqual(['inlineCode@0-6: value differs from its slice']);
+  });
+});

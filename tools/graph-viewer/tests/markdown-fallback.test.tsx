@@ -95,7 +95,7 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
     );
   });
 
-  it('renders table and comment block nodes as escaped raw text', () => {
+  it('renders a table node from its cells (D-089 replaces the raw-text fallback) and a comment block node as escaped raw text', () => {
     const source = '| <b>a</b> |\n|---|\n\n%%\nx\n%%';
     const tableEnd = source.indexOf('\n\n');
     const document: DocumentNode = {
@@ -110,7 +110,13 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
           header: {
             type: 'tableRow',
             span: { start: 0, end: 12 },
-            cells: [{ type: 'tableCell', span: { start: 2, end: 10 }, children: [] }],
+            cells: [
+              {
+                type: 'tableCell',
+                span: { start: 2, end: 10 },
+                children: [{ type: 'text', value: '<b>a</b>', span: { start: 2, end: 10 } }],
+              },
+            ],
           },
           rows: [],
         },
@@ -119,7 +125,7 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
     };
 
     expect(render(source, document)).toBe(
-      '<div class="markdown"><pre class="md-code">| &lt;b&gt;a&lt;/b&gt; |\n|---|</pre><pre class="md-code">%%\nx\n%%</pre></div>',
+      '<div class="markdown"><div class="md-table"><table><thead><tr><th>&lt;b&gt;a&lt;/b&gt;</th></tr></thead><tbody></tbody></table></div><pre class="md-code">%%\nx\n%%</pre></div>',
     );
   });
 

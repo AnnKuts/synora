@@ -36,17 +36,11 @@ function bySource(resolutions: readonly LinkResolution[]): Map<NoteId, LinkResol
   return grouped;
 }
 
-function targetEnd(raw: string): number {
+function targetEnd(occurrence: WikiLinkOccurrence): number {
+  const raw = occurrence.raw;
   let index = 2;
-  while (index < raw.length) {
-    const char = raw.charAt(index);
-    if (char === '\\' && ASCII_PUNCTUATION.test(raw.charAt(index + 1))) {
-      index += 2;
-    } else if (char === '#' || char === '|' || char === ']') {
-      return index;
-    } else {
-      index += 1;
-    }
+  for (let decoded = 0; decoded < occurrence.target.length; decoded++) {
+    index += raw.charAt(index) === '\\' && ASCII_PUNCTUATION.test(raw.charAt(index + 1)) ? 2 : 1;
   }
   return index;
 }
@@ -124,7 +118,7 @@ export class NoteRename {
       }
       this.chosen.set(JSON.stringify([file.relativePath, index]), target);
       if (target !== occurrence.target) {
-        const after = `[[${target.replace(INLINE_SYNTAX, '\\$&')}${occurrence.raw.slice(targetEnd(occurrence.raw))}`;
+        const after = `[[${target.replace(INLINE_SYNTAX, '\\$&')}${occurrence.raw.slice(targetEnd(occurrence))}`;
         const { start, end } = occurrence.span;
         content = content.slice(0, start) + after + content.slice(end);
         edits.unshift({ source: this.moved(file.relativePath), before: occurrence.raw, after });

@@ -61,7 +61,7 @@ function expectModelled(content: string, own: Found[], old: Found[], q3Changes: 
   expect([content, legacyModelProblems(compared)]).toEqual([content, []]);
   expect([content, modelChanges(compared)]).toEqual([
     content,
-    { comments: 0, q4Cells: 0, q3Changes },
+    { comments: 0, q4Cells: 0, q3Changes, tableChanges: 0 },
   ]);
 }
 

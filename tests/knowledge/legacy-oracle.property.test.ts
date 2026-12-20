@@ -151,7 +151,7 @@ describe('legacy oracle (D-079, regression oracle): occurrences equal the frozen
         }
         if (
           JSON.stringify(compared.current) !== JSON.stringify(compared.legacy) &&
-          changes.comments + changes.q4Cells + changes.q3Changes === 0
+          changes.comments + changes.q4Cells + changes.q3Changes + changes.tableChanges === 0
         ) {
           failures.push(`#${example.number}: differs from legacy without a Q-1/Q-4 construct`);
         }
@@ -175,13 +175,13 @@ describe('legacy oracle (D-079, regression oracle): occurrences equal the frozen
         if (changes.comments + changes.q4Cells > 0) modelled += 1;
         if (input.legacy.length > 0) withLinks += 1;
         expect(legacyModelProblems(input)).toEqual([]);
-        if (changes.comments + changes.q4Cells + changes.q3Changes === 0)
+        if (changes.comments + changes.q4Cells + changes.q3Changes + changes.tableChanges === 0)
           expect(input.current).toEqual(input.legacy);
       }),
       runs(20261219, 1500),
     );
 
-    expect(modelled).toBe(0);
+    expect(modelled).toBeGreaterThan(0);
     expect(withLinks / compared).toBeGreaterThan(0.5);
   });
 });
@@ -294,7 +294,7 @@ describe('legacy oracle model of the deliberate changes (Q-1, Q-4): checked per 
   });
 
   it('Q-4: re-splits only escaped-pipe links inside table cells and drops an empty target', () => {
-    const content = '| [[T\\|label]] | [[\\|x]] | [[A|b]] |\n[[T\\|label]]';
+    const content = '| [[T\\|label]] | [[\\|x]] | [[A|b]] |\n|---|---|---|\n\n[[T\\|label]]';
     const cellOf = (raw: string) => {
       const start = content.indexOf(raw);
       return { type: 'tableCell' as const, span: span(start, start + raw.length), children: [] };
@@ -302,8 +302,8 @@ describe('legacy oracle model of the deliberate changes (Q-1, Q-4): checked per 
     const table: BlockNode = {
       type: 'table',
       align: [null, null, null],
-      span: span(0, content.indexOf('\n')),
-      delimiterSpan: span(0, 1),
+      span: span(0, content.indexOf('\n\n')),
+      delimiterSpan: span(content.indexOf('|---'), content.indexOf('\n\n')),
       header: {
         type: 'tableRow',
         span: span(0, content.indexOf('\n')),
@@ -341,7 +341,7 @@ describe('legacy oracle model of the deliberate changes (Q-1, Q-4): checked per 
   it('keeps an unclosed "%%" (Q-1b) identical to legacy on the real pipelines', () => {
     const content = 'a %% [[A]]\n\nb';
     const input = comparison(content);
-    expect(modelChanges(input)).toEqual({ comments: 0, q4Cells: 0, q3Changes: 0 });
+    expect(modelChanges(input)).toEqual({ comments: 0, q4Cells: 0, q3Changes: 0, tableChanges: 0 });
     expect(input.current).toEqual(input.legacy);
     expect(input.current.map((link) => link.target)).toEqual(['A']);
   });

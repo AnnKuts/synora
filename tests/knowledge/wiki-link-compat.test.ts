@@ -68,7 +68,7 @@ describe('wiki-link compatibility fixtures (testing «Wiki-link compatibility ca
     ]);
   });
 
-  it('[Q-4] links in table cells, excess cells included; an escaped pipe is still part of the target', () => {
+  it('[Q-4] links in table cells, excess cells included; inside a cell an escaped pipe in a link is the label separator (D-073 Q-4)', () => {
     const content =
       '| h [[H]] | h2 |\n|---|---|\n| [[A]] | [[B|b]] | [[Excess]] |\n| [[T\\|label]] | `[[K]]` |';
     expect(links(content)).toEqual([
@@ -76,7 +76,15 @@ describe('wiki-link compatibility fixtures (testing «Wiki-link compatibility ca
       link(content, '[[A]]', { target: 'A' }),
       link(content, '[[B|b]]', { target: 'B', label: 'b' }),
       link(content, '[[Excess]]', { target: 'Excess' }),
+      link(content, '[[T\\|label]]', { target: 'T', label: 'label' }),
+    ]);
+  });
+
+  it('[Q-4] outside a table the same escaped pipe stays part of the target', () => {
+    const content = '[[T\\|label]] and [[Graph\\|graph]]';
+    expect(links(content)).toEqual([
       link(content, '[[T\\|label]]', { target: 'T|label' }),
+      link(content, '[[Graph\\|graph]]', { target: 'Graph|graph' }),
     ]);
   });
 
@@ -191,8 +199,8 @@ describe('wiki-link compatibility fixtures — renameNote rewrites only the targ
     expect(rename('**[[T#h|label]]** and [[T]]')).toBe('**[[U#h|label]]** and [[U]]');
   });
 
-  it('[Q-4] leaves [[T\\|label]] in a cell untouched today (target "T|label" is unresolved); Q-4 rewrites only "T"', () => {
+  it('[Q-4] rewrites only "T" of [[T\\|label]] in a cell and keeps "\\|label" byte-identical', () => {
     const content = '| a |\n|---|\n| [[T\\|label]] |\n| [[T|x]] |';
-    expect(rename(content)).toBe('| a |\n|---|\n| [[T\\|label]] |\n| [[U|x]] |');
+    expect(rename(content)).toBe('| a |\n|---|\n| [[U\\|label]] |\n| [[U|x]] |');
   });
 });

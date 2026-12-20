@@ -6,13 +6,19 @@ import type {
   BlockNode,
   CalloutNode,
   DocumentNode,
+  InlineNode,
   ListItemNode,
   SourceSpan,
+  TableCellNode,
+  TableNode,
+  TableRowNode,
   TaskMarker,
 } from './ast.js';
-import { HTML_BLOCK_END, HTML_BLOCK_START, LAST_CONDITION_WITH_END } from './html.js';
+import { backtickRunLength, matchCodeSpan } from './code-span-syntax.js';
+import { HTML_BLOCK_END, HTML_BLOCK_START, HTML_INLINE, LAST_CONDITION_WITH_END } from './html.js';
 import { type InlineSegment, parseInlines } from './inline-parser.js';
 import { CODE_INDENT, isSpaceOrTab, LineCursor } from './line-cursor.js';
+import { findWikiLinkRanges, type WikiLinkCharacter } from './wiki-link-syntax.js';
 
 interface ListMarker {
   ordered: boolean;
@@ -97,9 +103,33 @@ interface IndentedCodeBuilder extends BuilderBase {
   lines: Array<{ text: string; end: number }>;
 }
 
+type TableAlign = TableNode['align'][number];
+
+interface TableRowBuilder {
+  start: number;
+  end: number;
+  cells: SourceSpan[];
+}
+
+interface TableBuilder extends BuilderBase {
+  kind: 'table';
+  align: TableAlign[];
+  delimiterSpan: SourceSpan;
+  delimiterLine: number;
+  header: TableRowBuilder;
+  rows: TableRowBuilder[];
+}
+
+export interface TableRowScan {
+  pipes: number[];
+  codeSpans: SourceSpan[];
+  wikiLinks: SourceSpan[];
+}
+
 type ContainerBuilder = DocumentBuilder | ListBuilder | ItemBuilder | BlockQuoteBuilder;
 type NestedBuilder = Exclude<ContainerBuilder, DocumentBuilder>;
-type LineBuilder = ParagraphBuilder | FencedCodeBuilder | IndentedCodeBuilder | HtmlBlockBuilder;
+type LineBuilder =
+  ParagraphBuilder | FencedCodeBuilder | IndentedCodeBuilder | HtmlBlockBuilder | TableBuilder;
 type Builder = ContainerBuilder | LineBuilder | HeadingBuilder | ThematicBreakBuilder;
 type ChildBuilder = Exclude<Builder, DocumentBuilder>;
 type LeafBuilder = Exclude<ChildBuilder, NestedBuilder>;
@@ -139,7 +169,7 @@ const enum BlockStart {
   Leaf,
 }
 
-const MAYBE_SPECIAL = /^[#`~*+_=<>\-0-9]/;
+const MAYBE_SPECIAL = /^[#`~*+_=<>\-0-9|:]/;
 const ATX_HEADING = /^#{1,6}(?:[ \t]+|$)/;
 const OPENING_FENCE = /^`{3,}(?!.*`)|^~{3,}/;
 const CLOSING_FENCE = /^(?:`{3,}|~{3,})(?=[ \t]*$)/;
@@ -152,6 +182,8 @@ const LINE_ENDING = /\r\n|\n|\r/g;
 const TASK_MARKER = /^\[([ xX])\][ \t]/;
 const ESCAPED_PUNCTUATION = /\\([!-/:-@[-`{-~])/g;
 const FIRST_WORD = /^[^ \t]+/;
+const ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/;
+const ESCAPED_PIPE = /\\\|/g;
 
 function isContainer(block: Builder): block is ContainerBuilder {
   return (
@@ -167,7 +199,8 @@ function acceptsLines(block: Builder): block is LineBuilder {
     block.kind === 'paragraph' ||
     block.kind === 'fencedCode' ||
     block.kind === 'indentedCode' ||
-    block.kind === 'htmlBlock'
+    block.kind === 'htmlBlock' ||
+    block.kind === 'table'
   );
 }
 
@@ -195,6 +228,169 @@ function skipSpaces(source: string, start: number, end: number): number {
     position += 1;
   }
   return position;
+}
+
+export function scanTableRow(source: string, start: number, end: number): TableRowScan {
+  const text = source.slice(start, end);
+  const scan: TableRowScan = { pipes: [], codeSpans: [], wikiLinks: [] };
+  let run: WikiLinkCharacter[] = [];
+  let runStarts: number[] = [];
+  let runEnds: number[] = [];
+  const flushRun = (): void => {
+    for (const range of findWikiLinkRanges(run)) {
+      scan.wikiLinks.push({
+        start: start + (runStarts[range.start] as number),
+        end: start + (runEnds[range.end - 1] as number),
+      });
+    }
+    run = [];
+    runStarts = [];
+    runEnds = [];
+  };
+  let htmlEnd = 0;
+  const push = (char: string, escaped: boolean, from: number, to: number): void => {
+    if (from < htmlEnd) {
+      return;
+    }
+    run.push({ char, escaped });
+    runStarts.push(from);
+    runEnds.push(to);
+  };
+  const lastTerminator = new Map<string, number>();
+  let position = 0;
+  while (position < text.length) {
+    const char = text[position] as string;
+    if (char === '<' && position >= htmlEnd) {
+      htmlEnd = rawHtmlEnd(text, position, lastTerminator);
+      if (htmlEnd > position) {
+        flushRun();
+      }
+    }
+    if (char === '\\' && ASCII_PUNCTUATION.test(text[position + 1] ?? '')) {
+      push(text[position + 1] as string, true, position, position + 2);
+      position += 2;
+    } else if (char === '`' && position >= htmlEnd) {
+      const code = matchCodeSpan(text, position);
+      if (code === null) {
+        const length = backtickRunLength(text, position);
+        for (let index = position; index < position + length; index++) {
+          push('`', false, index, index + 1);
+        }
+        position += length;
+      } else {
+        flushRun();
+        scan.codeSpans.push({ start: start + position, end: start + code.end });
+        position = code.end;
+      }
+    } else {
+      if (char === '|') {
+        scan.pipes.push(start + position);
+      }
+      push(char, false, position, position + 1);
+      position += 1;
+    }
+  }
+  flushRun();
+  scan.pipes = unprotected(scan.pipes, scan.wikiLinks);
+  return scan;
+}
+
+function rawHtmlEnd(text: string, start: number, lastTerminator: Map<string, number>): number {
+  const terminator = text.startsWith('<!--', start)
+    ? '-->'
+    : text.startsWith('<?', start)
+      ? '?>'
+      : text.startsWith('<![CDATA[', start)
+        ? ']]>'
+        : '>';
+  let last = lastTerminator.get(terminator);
+  if (last === undefined) {
+    last = text.lastIndexOf(terminator);
+    lastTerminator.set(terminator, last);
+  }
+  if (last <= start) {
+    return 0;
+  }
+  HTML_INLINE.lastIndex = start;
+  const match = HTML_INLINE.exec(text);
+  return match === null ? 0 : start + match[0].length;
+}
+
+function unescapeCodePipes(nodes: InlineNode[]): InlineNode[] {
+  const pending: InlineNode[][] = [nodes];
+  for (let list = pending.pop(); list !== undefined; list = pending.pop()) {
+    list.forEach((node, index) => {
+      if (node.type === 'inlineCode') {
+        list[index] = { ...node, value: node.value.replace(ESCAPED_PIPE, '|') };
+      } else if ('children' in node) {
+        pending.push(node.children as InlineNode[]);
+      }
+    });
+  }
+  return nodes;
+}
+
+function unprotected(pipes: readonly number[], ranges: readonly SourceSpan[]): number[] {
+  const kept: number[] = [];
+  let range = 0;
+  for (const pipe of pipes) {
+    while (range < ranges.length && (ranges[range] as SourceSpan).end <= pipe) {
+      range += 1;
+    }
+    const current = ranges[range];
+    if (current === undefined || pipe < current.start) {
+      kept.push(pipe);
+    }
+  }
+  return kept;
+}
+
+function tableRow(source: string, start: number, end: number): TableRowBuilder {
+  const pipes = scanTableRow(source, start, end).pipes;
+  const cells: SourceSpan[] = [];
+  let index = pipes[0] === start ? 1 : 0;
+  let cellStart = index === 1 ? start + 1 : start;
+  for (; index < pipes.length; index++) {
+    const pipe = pipes[index] as number;
+    cells.push(cellSpan(source, cellStart, pipe));
+    cellStart = pipe + 1;
+  }
+  if (cellStart < end) {
+    cells.push(cellSpan(source, cellStart, end));
+  }
+  return { start, end, cells };
+}
+
+function cellSpan(source: string, from: number, to: number): SourceSpan {
+  const start = skipSpaces(source, from, to);
+  return start === to ? { start: from, end: from } : { start, end: trimEnd(source, start, to) };
+}
+
+function delimiterRow(source: string, start: number, end: number): TableAlign[] | null {
+  const align: TableAlign[] = [];
+  let position = source[start] === '|' ? start + 1 : start;
+  while (position < end) {
+    position = skipSpaces(source, position, end);
+    const left = source[position] === ':';
+    position += left ? 1 : 0;
+    const dashes = position;
+    while (position < end && source[position] === '-') {
+      position += 1;
+    }
+    if (position === dashes) {
+      return null;
+    }
+    const right = position < end && source[position] === ':';
+    position = skipSpaces(source, position + (right ? 1 : 0), end);
+    align.push(left && right ? 'center' : right ? 'right' : left ? 'left' : null);
+    if (position < end) {
+      if (source[position] !== '|') {
+        return null;
+      }
+      position += 1;
+    }
+  }
+  return align.length === 0 ? null : align;
 }
 
 export class BlockParser {
@@ -316,6 +512,8 @@ export class BlockParser {
         return Continuation.NotMatched;
       case 'paragraph':
         return cursor.blank ? Continuation.NotMatched : Continuation.Matched;
+      case 'table':
+        return cursor.blank || this.isLonePipe() ? Continuation.NotMatched : Continuation.Matched;
       case 'heading':
       case 'thematicBreak':
         return Continuation.NotMatched;
@@ -360,7 +558,8 @@ export class BlockParser {
 
   private openNewBlocks(start: Builder): Builder {
     let container = start;
-    let matchedLeaf = container.kind !== 'paragraph' && acceptsLines(container);
+    let matchedLeaf =
+      container.kind !== 'paragraph' && container.kind !== 'table' && acceptsLines(container);
     while (!matchedLeaf) {
       this.cursor.findNextNonspace();
       if (!this.cursor.indented && !MAYBE_SPECIAL.test(this.cursor.restFromNextNonspace())) {
@@ -388,6 +587,7 @@ export class BlockParser {
       () => this.startThematicBreak(),
       () => this.startListItem(container),
       () => this.startIndentedCode(),
+      () => this.startTable(container),
     ]) {
       const result = start();
       if (result !== BlockStart.None) {
@@ -589,6 +789,65 @@ export class BlockParser {
     return BlockStart.Leaf;
   }
 
+  private startTable(container: Builder): BlockStart {
+    const cursor = this.cursor;
+    if (container.kind !== 'paragraph' || container.parent === null || cursor.indented) {
+      return BlockStart.None;
+    }
+    const delimiterEnd = trimEnd(this.source, cursor.nextNonspace, cursor.lineEnd);
+    const align = delimiterRow(this.source, cursor.nextNonspace, delimiterEnd);
+    const line = container.segments.at(-1) as InlineSegment;
+    if (align === null || this.isCalloutMarkerLine(container, line)) {
+      return BlockStart.None;
+    }
+    const header = tableRow(this.source, line.start, trimEnd(this.source, line.start, line.end));
+    if (header.cells.length !== align.length) {
+      return BlockStart.None;
+    }
+    this.closeUnmatchedBlocks();
+    container.segments.pop();
+    const previous = container.segments.at(-1);
+    if (previous === undefined) {
+      this.finalize(container, this.lineNumber - 1);
+      container.parent.children.pop();
+    } else {
+      container.end = trimEnd(this.source, previous.start, previous.end);
+      this.finalize(container, this.lineNumber - 2);
+    }
+    this.addChild<TableBuilder>({
+      kind: 'table',
+      align,
+      delimiterSpan: { start: cursor.nextNonspace, end: delimiterEnd },
+      delimiterLine: this.lineNumber,
+      header,
+      rows: [],
+      start: header.start,
+      startLine: this.lineNumber - 1,
+      end: delimiterEnd,
+    });
+    cursor.advanceCharacters(cursor.lineEnd - cursor.offset);
+    return BlockStart.Leaf;
+  }
+
+  private isLonePipe(): boolean {
+    const cursor = this.cursor;
+    return (
+      cursor.charAt(cursor.nextNonspace) === '|' &&
+      trimEnd(this.source, cursor.nextNonspace, cursor.lineEnd) === cursor.nextNonspace + 1
+    );
+  }
+
+  private isCalloutMarkerLine(paragraph: ParagraphBuilder, line: InlineSegment): boolean {
+    const quote = paragraph.parent;
+    return (
+      quote?.kind === 'blockQuote' &&
+      quote.children[0] === paragraph &&
+      paragraph.segments[0] === line &&
+      !/[\r\n]/.test(this.source.slice(quote.start, line.start)) &&
+      CALLOUT_MARKER.test(this.source.slice(line.start, line.end))
+    );
+  }
+
   private startListItem(container: Builder): BlockStart {
     const cursor = this.cursor;
     if (cursor.indented && container.kind !== 'list') {
@@ -728,6 +987,20 @@ export class BlockParser {
         block.lines.push(cursor.restOfLineForCode());
         block.end = cursor.lineEnd;
         break;
+      case 'table': {
+        if (this.lineNumber === block.delimiterLine) {
+          break;
+        }
+        cursor.findNextNonspace();
+        const row = tableRow(
+          this.source,
+          cursor.nextNonspace,
+          trimEnd(this.source, cursor.nextNonspace, cursor.lineEnd),
+        );
+        block.rows.push(row);
+        block.end = row.end;
+        break;
+      }
     }
   }
 
@@ -917,7 +1190,35 @@ export class BlockParser {
           language: null,
           span: spanOf(block),
         };
+      case 'table':
+        return {
+          type: 'table',
+          align: block.align,
+          delimiterSpan: block.delimiterSpan,
+          header: this.tableRowNode(block.header),
+          rows: block.rows.map((row) => this.tableRowNode(row)),
+          span: spanOf(block),
+        };
     }
+  }
+
+  private tableRowNode(row: TableRowBuilder): TableRowNode {
+    return {
+      type: 'tableRow',
+      span: { start: row.start, end: row.end },
+      cells: row.cells.map((span): TableCellNode => ({
+        type: 'tableCell',
+        span,
+        children:
+          span.end > span.start
+            ? unescapeCodePipes(
+                parseInlines(this.source, [
+                  { start: span.start, end: span.end, lineEndingEnd: span.end },
+                ]),
+              )
+            : [],
+      })),
+    };
   }
 
   private containerNode(block: NestedBuilder, children: ConvertedNode[]): ConvertedNode {
