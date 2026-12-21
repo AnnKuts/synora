@@ -103,6 +103,17 @@ interface IndentedCodeBuilder extends BuilderBase {
   lines: Array<{ text: string; end: number }>;
 }
 
+interface CommentBlockBuilder extends BuilderBase {
+  kind: 'commentBlock';
+  closerLine: number;
+  closer: number;
+}
+
+interface CommentCloser {
+  line: number;
+  position: number;
+}
+
 type TableAlign = TableNode['align'][number];
 
 interface TableRowBuilder {
@@ -129,7 +140,12 @@ export interface TableRowScan {
 type ContainerBuilder = DocumentBuilder | ListBuilder | ItemBuilder | BlockQuoteBuilder;
 type NestedBuilder = Exclude<ContainerBuilder, DocumentBuilder>;
 type LineBuilder =
-  ParagraphBuilder | FencedCodeBuilder | IndentedCodeBuilder | HtmlBlockBuilder | TableBuilder;
+  | ParagraphBuilder
+  | FencedCodeBuilder
+  | IndentedCodeBuilder
+  | HtmlBlockBuilder
+  | TableBuilder
+  | CommentBlockBuilder;
 type Builder = ContainerBuilder | LineBuilder | HeadingBuilder | ThematicBreakBuilder;
 type ChildBuilder = Exclude<Builder, DocumentBuilder>;
 type LeafBuilder = Exclude<ChildBuilder, NestedBuilder>;
@@ -169,7 +185,7 @@ const enum BlockStart {
   Leaf,
 }
 
-const MAYBE_SPECIAL = /^[#`~*+_=<>\-0-9|:]/;
+const MAYBE_SPECIAL = /^[#`~*+_=<>\-0-9|:%]/;
 const ATX_HEADING = /^#{1,6}(?:[ \t]+|$)/;
 const OPENING_FENCE = /^`{3,}(?!.*`)|^~{3,}/;
 const CLOSING_FENCE = /^(?:`{3,}|~{3,})(?=[ \t]*$)/;
@@ -179,6 +195,7 @@ const CALLOUT_MARKER = /^\[!([^\]\s]+)\]([+-])?(?![^ \t])/;
 const BULLET_MARKER = /^[*+-]/;
 const ORDERED_MARKER = /^(\d{1,9})([.)])/;
 const LINE_ENDING = /\r\n|\n|\r/g;
+const NEXT_LINE_ENDING = /\r\n|\n|\r/g;
 const TASK_MARKER = /^\[([ xX])\][ \t]/;
 const ESCAPED_PUNCTUATION = /\\([!-/:-@[-`{-~])/g;
 const FIRST_WORD = /^[^ \t]+/;
@@ -200,7 +217,8 @@ function acceptsLines(block: Builder): block is LineBuilder {
     block.kind === 'fencedCode' ||
     block.kind === 'indentedCode' ||
     block.kind === 'htmlBlock' ||
-    block.kind === 'table'
+    block.kind === 'table' ||
+    block.kind === 'commentBlock'
   );
 }
 
@@ -395,6 +413,7 @@ function delimiterRow(source: string, start: number, end: number): TableAlign[] 
 
 export class BlockParser {
   private readonly cursor: LineCursor;
+  private readonly scout: LineCursor;
   private readonly document: DocumentBuilder;
   private tip: Builder;
   private oldTip: Builder;
@@ -406,6 +425,7 @@ export class BlockParser {
 
   constructor(private readonly source: string) {
     this.cursor = new LineCursor(source);
+    this.scout = new LineCursor(source);
     this.document = {
       kind: 'document',
       parent: null,
@@ -448,6 +468,20 @@ export class BlockParser {
     if (lineStart < this.source.length) {
       visit(lineStart, this.source.length, this.source.length);
     }
+  }
+
+  private startScoutLine(lineStart: number): boolean {
+    if (lineStart >= this.source.length) {
+      return false;
+    }
+    NEXT_LINE_ENDING.lastIndex = lineStart;
+    const ending = NEXT_LINE_ENDING.exec(this.source);
+    if (ending === null) {
+      this.scout.startLine(lineStart, this.source.length, this.source.length);
+    } else {
+      this.scout.startLine(lineStart, ending.index, ending.index + ending[0].length);
+    }
+    return true;
   }
 
   private incorporateLine(): void {
@@ -496,20 +530,11 @@ export class BlockParser {
       case 'list':
         return Continuation.Matched;
       case 'blockQuote':
-        return this.consumeQuoteMarker() ? Continuation.Matched : Continuation.NotMatched;
+        return consumeQuoteMarker(cursor) ? Continuation.Matched : Continuation.NotMatched;
       case 'item':
-        if (cursor.blank) {
-          if (block.children.length === 0) {
-            return Continuation.NotMatched;
-          }
-          cursor.advanceNextNonspace();
-          return Continuation.Matched;
-        }
-        if (cursor.indent >= block.marker.markerColumn + block.marker.padding) {
-          cursor.advanceColumns(block.marker.markerColumn + block.marker.padding);
-          return Continuation.Matched;
-        }
-        return Continuation.NotMatched;
+        return continueItem(cursor, block, block.children.length > 0)
+          ? Continuation.Matched
+          : Continuation.NotMatched;
       case 'paragraph':
         return cursor.blank ? Continuation.NotMatched : Continuation.Matched;
       case 'table':
@@ -532,7 +557,31 @@ export class BlockParser {
           return Continuation.NotMatched;
         }
         return Continuation.Matched;
+      case 'commentBlock':
+        if (this.lineNumber !== block.closerLine) {
+          return Continuation.Matched;
+        }
+        this.closeCommentBlock(block);
+        return Continuation.LineConsumed;
     }
+  }
+
+  private closeCommentBlock(block: CommentBlockBuilder): void {
+    const cursor = this.cursor;
+    this.finalize(block, this.lineNumber);
+    cursor.advanceCharacters(block.end - cursor.offset);
+    cursor.findNextNonspace();
+    if (cursor.blank) {
+      return;
+    }
+    cursor.advanceNextNonspace();
+    const paragraph = this.addChild<ParagraphBuilder>({
+      kind: 'paragraph',
+      segments: [],
+      start: cursor.offset,
+      end: cursor.offset,
+    });
+    this.addLine(paragraph);
   }
 
   private continueFencedCode(block: FencedCodeBuilder): Continuation {
@@ -583,6 +632,7 @@ export class BlockParser {
       () => this.startAtxHeading(),
       () => this.startFencedCode(),
       () => this.startHtmlBlock(container),
+      () => this.startCommentBlock(container),
       () => this.startSetextHeading(container),
       () => this.startThematicBreak(),
       () => this.startListItem(container),
@@ -597,22 +647,9 @@ export class BlockParser {
     return BlockStart.None;
   }
 
-  private consumeQuoteMarker(): boolean {
-    const cursor = this.cursor;
-    if (cursor.indented || cursor.charAt(cursor.nextNonspace) !== '>') {
-      return false;
-    }
-    cursor.advanceNextNonspace();
-    cursor.advanceCharacters(1);
-    if (isSpaceOrTab(cursor.charAt(cursor.offset))) {
-      cursor.advanceColumns(1);
-    }
-    return true;
-  }
-
   private startBlockQuote(): BlockStart {
     const start = this.cursor.nextNonspace;
-    if (!this.consumeQuoteMarker()) {
+    if (!consumeQuoteMarker(this.cursor)) {
       return BlockStart.None;
     }
     this.closeUnmatchedBlocks();
@@ -775,6 +812,56 @@ export class BlockParser {
       end: cursor.lineEnd,
     });
     return BlockStart.Leaf;
+  }
+
+  private startCommentBlock(container: Builder): BlockStart {
+    const cursor = this.cursor;
+    const opener = cursor.nextNonspace;
+    if (
+      cursor.indented ||
+      cursor.charAt(opener) !== '%' ||
+      cursor.charAt(opener + 1) !== '%' ||
+      pairAt(cursor, opener + 2) !== -1
+    ) {
+      return BlockStart.None;
+    }
+    const closer = this.commentCloser(commentHost(container));
+    if (closer === null) {
+      return BlockStart.None;
+    }
+    this.closeUnmatchedBlocks();
+    this.addChild<CommentBlockBuilder>({
+      kind: 'commentBlock',
+      closerLine: closer.line,
+      closer: closer.position,
+      start: opener,
+      end: closer.position + 2,
+    });
+    cursor.advanceCharacters(cursor.lineEnd - cursor.offset);
+    return BlockStart.Leaf;
+  }
+
+  private commentCloser(host: ContainerBuilder): CommentCloser | null {
+    const chain: NestedBuilder[] = [];
+    for (let block: ContainerBuilder = host; block.kind !== 'document';) {
+      chain.push(block);
+      block = block.parent as ContainerBuilder;
+    }
+    const scout = this.scout;
+    for (
+      let line = this.lineNumber + 1, lineStart = this.cursor.lineEndingEnd;
+      this.startScoutLine(lineStart);
+      line++, lineStart = scout.lineEndingEnd
+    ) {
+      if (!continuesChain(scout, chain)) {
+        return null;
+      }
+      const position = pairAt(scout, scout.offset);
+      if (position !== -1) {
+        return { line, position };
+      }
+    }
+    return null;
   }
 
   private startIndentedCode(): BlockStart {
@@ -987,6 +1074,8 @@ export class BlockParser {
         block.lines.push(cursor.restOfLineForCode());
         block.end = cursor.lineEnd;
         break;
+      case 'commentBlock':
+        break;
       case 'table': {
         if (this.lineNumber === block.delimiterLine) {
           break;
@@ -1190,6 +1279,12 @@ export class BlockParser {
           language: null,
           span: spanOf(block),
         };
+      case 'commentBlock':
+        return {
+          type: 'commentBlock',
+          value: this.source.slice(block.start + 2, block.closer),
+          span: spanOf(block),
+        };
       case 'table':
         return {
           type: 'table',
@@ -1261,7 +1356,67 @@ export class BlockParser {
 }
 
 function endsWithBlankLine(block: ChildBuilder, next: ChildBuilder | undefined): boolean {
-  return next !== undefined && block.endLine !== next.startLine - 1;
+  return next !== undefined && next.startLine - block.endLine > 1;
+}
+
+function consumeQuoteMarker(cursor: LineCursor): boolean {
+  if (cursor.indented || cursor.charAt(cursor.nextNonspace) !== '>') {
+    return false;
+  }
+  cursor.advanceNextNonspace();
+  cursor.advanceCharacters(1);
+  if (isSpaceOrTab(cursor.charAt(cursor.offset))) {
+    cursor.advanceColumns(1);
+  }
+  return true;
+}
+
+function continueItem(cursor: LineCursor, item: ItemBuilder, hasChildren: boolean): boolean {
+  if (cursor.blank) {
+    if (!hasChildren) {
+      return false;
+    }
+    cursor.advanceNextNonspace();
+    return true;
+  }
+  const width = item.marker.markerColumn + item.marker.padding;
+  if (cursor.indent < width) {
+    return false;
+  }
+  cursor.advanceColumns(width);
+  return true;
+}
+
+function continuesChain(cursor: LineCursor, chain: readonly NestedBuilder[]): boolean {
+  for (let index = chain.length - 1; index >= 0; index--) {
+    const block = chain[index] as NestedBuilder;
+    cursor.findNextNonspace();
+    if (
+      block.kind === 'blockQuote'
+        ? !consumeQuoteMarker(cursor)
+        : block.kind === 'item' && !continueItem(cursor, block, true)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function pairAt(cursor: LineCursor, from: number): number {
+  for (let position = from; position + 1 < cursor.lineEnd; position++) {
+    if (cursor.charAt(position) === '%' && cursor.charAt(position + 1) === '%') {
+      return position;
+    }
+  }
+  return -1;
+}
+
+function commentHost(container: Builder): ContainerBuilder {
+  let host = container;
+  while (!canContain(host, 'commentBlock')) {
+    host = host.parent as ContainerBuilder;
+  }
+  return host as ContainerBuilder;
 }
 
 function isTight(list: ListBuilder): boolean {
