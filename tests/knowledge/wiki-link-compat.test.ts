@@ -113,11 +113,14 @@ describe('wiki-link compatibility fixtures (testing «Wiki-link compatibility ca
     expect(links(content)).toEqual([]);
   });
 
-  it('[Q-1] a closed comment still yields its link today; Q-1 removes it', () => {
+  it('[Q-1] a closed inline or block comment yields no occurrence; links around it stay (D-073 Q-1, MD-03 replaces the pre-track expectation)', () => {
     const content = 'a %% [[C]] %% b\n\n%%\n[[D]]\n%%';
-    expect(links(content)).toEqual([
-      link(content, '[[C]]', { target: 'C' }),
-      link(content, '[[D]]', { target: 'D' }),
+    expect(links(content)).toEqual([]);
+    const around = '[[A]] %% [[C]] %% [[B]]\n\n%%\n[[D]]\n%% [[E]]';
+    expect(links(around)).toEqual([
+      link(around, '[[A]]', { target: 'A' }),
+      link(around, '[[B]]', { target: 'B' }),
+      link(around, '[[E]]', { target: 'E' }),
     ]);
   });
 

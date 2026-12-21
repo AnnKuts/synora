@@ -25,6 +25,8 @@ export interface LegacyComparison {
 
 interface Regions {
   comments: SourceSpan[];
+  inlineComments: SourceSpan[];
+  blockComments: SourceSpan[];
   cells: SourceSpan[];
 }
 
@@ -43,13 +45,14 @@ function within(inner: SourceSpan, outer: SourceSpan): boolean {
 }
 
 function currentRegions(document: DocumentNode, offset: number): Regions {
-  const regions: Regions = { comments: [], cells: [] };
+  const regions: Regions = { comments: [], inlineComments: [], blockComments: [], cells: [] };
   const inlines: InlineNode[] = [];
   const blocks: BlockNode[] = [...document.children];
   for (let block = blocks.pop(); block !== undefined; block = blocks.pop()) {
     switch (block.type) {
       case 'commentBlock':
         regions.comments.push(shift(block.span, offset));
+        regions.blockComments.push(shift(block.span, offset));
         break;
       case 'paragraph':
       case 'heading':
@@ -87,6 +90,7 @@ function currentRegions(document: DocumentNode, offset: number): Regions {
     switch (node.type) {
       case 'comment':
         regions.comments.push(shift(node.span, offset));
+        regions.inlineComments.push(shift(node.span, offset));
         break;
       case 'link':
       case 'image':
@@ -271,7 +275,11 @@ export function legacyModelProblems(
   for (const occurrence of comparison.current) {
     const span = key(occurrence.span);
     if (expectedSpans.has(span)) continue;
-    if (legacySpans.has(span)) {
+    if (
+      legacySpans.has(span) ||
+      (preTrackSpans.has(span) &&
+        regions.comments.some((comment) => overlaps(comment, occurrence.span)))
+    ) {
       problems.push(`${occurrence.raw}@${span}: kept although Q-1/Q-4 removes it`);
     } else if (afterTableSpans.has(span)) {
       problems.push(`${occurrence.raw}@${span}: kept although Q-3 removes it`);
@@ -279,6 +287,7 @@ export function legacyModelProblems(
       problems.push(`${occurrence.raw}@${span}: kept although D-090 removes it`);
     } else if (
       regions.comments.length === 0 ||
+      options.commentRules !== false ||
       regions.comments.some((comment) => overlaps(comment, occurrence.span)) ||
       !model.code.some((hidden) => within(occurrence.span, hidden))
     ) {
@@ -557,6 +566,14 @@ export function q3Model(comparison: LegacyComparison): Q3Model {
     }
     const title = regionInlines(body, split.title);
     const rest = regionInlines(body, split.body);
+    for (const comment of commentSpans(currentDocument).inline) {
+      if (
+        within(comment, paragraph.span) &&
+        (straddles(title, comment) || straddles(rest, comment))
+      ) {
+        problems.push(`(g) comment@${comment.start}: a legacy construct crosses it in a callout`);
+      }
+    }
     const paragraphs: LegacyBlockNode[] = [title, rest].map((children) => ({
       type: 'paragraph',
       span: paragraph.span,
@@ -605,6 +622,8 @@ export interface TableModelOptions {
   terminationRules?: boolean;
   itemNineRegions?: boolean;
   masked?: ReadonlySet<string>;
+  trim?: string;
+  commentRules?: boolean;
 }
 
 type LegacyUnit = LegacyParagraphNode | (LegacyBlockNode & { type: 'heading' });
@@ -896,8 +915,10 @@ function recognize(
     if (!DELIMITER_ROW.test(delimiter) || (entry.calloutFirst && index === 1)) continue;
     const header = segments[index - 1] as InlineSegment;
     const headerEnd = trimmedEnd(body, header.start, header.end);
+    const trim = options.trim ?? body;
     if (
-      splitTableRow(body, header.start, headerEnd).length !== (delimiter.match(/-+/g) ?? []).length
+      splitTableRow(trim, rowStart(options, header.start, headerEnd), headerEnd).length !==
+      (delimiter.match(/-+/g) ?? []).length
     ) {
       continue;
     }
@@ -982,8 +1003,9 @@ export function tableModel(original: string, options: TableModelOptions = {}): T
       return { body, tables, regions: [...regions, ...htmlRegions(body, htmlStops)], problems };
     }
     const { entry, table } = found;
+    const trim = options.trim ?? body;
     const rows = table.lines.map(({ start, end }) => ({
-      start,
+      start: rowStart(options, start, end),
       end: trimmedEnd(body, start, end),
     }));
     const last = rows[rows.length - 1] as SourceSpan;
@@ -994,7 +1016,7 @@ export function tableModel(original: string, options: TableModelOptions = {}): T
         end: rows.length > 1 ? last.end : delimiterEnd,
       },
       rows,
-      cells: rows.map(({ start, end }) => splitTableRow(body, start, end)),
+      cells: rows.map(({ start, end }) => splitTableRow(trim, start, end)),
     });
     regions.push(entry.unit.span);
     if (options.itemNineRegions !== false) {
@@ -1082,12 +1104,15 @@ export function tablePairingProblems(
 interface TableOccurrences {
   occurrences: WikiLinkOccurrence[];
   code: SourceSpan[];
+  problems: string[];
 }
 
 function cellOccurrences(
   comparison: LegacyComparison,
   tables: readonly ModelTable[],
+  comments: readonly SourceSpan[] = [],
 ): TableOccurrences {
+  const problems: string[] = [];
   const { content, bodyStart } = comparison;
   const body = content.slice(bodyStart);
   const source = comparison.current[0]?.source ?? comparison.legacy[0]?.source ?? '';
@@ -1097,6 +1122,11 @@ function cellOccurrences(
     for (const cell of table.cells.flat()) {
       if (cell.end === cell.start) continue;
       const children = legacyParseInlines(body, [{ ...cell, lineEndingEnd: cell.end }]);
+      for (const comment of comments) {
+        if (within(comment, cell) && straddles(children, comment)) {
+          problems.push(`(g) comment@${comment.start}: a legacy construct crosses it in its cell`);
+        }
+      }
       paragraphs.push({ type: 'paragraph', span: cell, children });
       code.push(...hiddenSpans(children, bodyStart));
     }
@@ -1107,7 +1137,7 @@ function cellOccurrences(
     bodyStart,
     source,
   );
-  return { occurrences, code };
+  return { occurrences, code, problems };
 }
 
 export interface CombinedModel {
@@ -1148,12 +1178,54 @@ export function combinedModel(
   return model;
 }
 
-function buildCombinedModel(
+function buildCombinedModel(original: LegacyComparison, options: TableModelOptions): CombinedModel {
+  const comments = commentSpans(original.currentDocument);
+  if (options.commentRules === false || comments.inline.length + comments.blocks.length === 0) {
+    return tableAndCalloutModel(original, options, null);
+  }
+  const body = original.content.slice(original.bodyStart);
+  const prefix = original.content.slice(0, original.bodyStart);
+  const blocks = blockPlaceholders(body, comments.blocks);
+  const contexts = commentContexts(original.currentDocument);
+  const inline = inlinePlaceholders(blocks.body, comments.inline, contexts);
+  const legacyDocument = legacyParseMarkdown(inline.body);
+  const content = prefix + inline.body;
+  const source = original.current[0]?.source ?? original.legacy[0]?.source ?? '';
+  const base: LegacyComparison = {
+    ...original,
+    content,
+    legacyDocument,
+    legacy: legacyExtractWikiLinks(legacyDocument, content, original.bodyStart, source),
+  };
+  const model = tableAndCalloutModel(
+    base,
+    { ...options, trim: blocks.trim },
+    { tableBody: blocks.body, inline: comments.inline, contexts },
+  );
+  return {
+    ...model,
+    problems: [
+      ...blocks.problems,
+      ...inline.problems,
+      ...commentDifferenceProblems(original, base.legacy, comments, legacyDocument),
+      ...model.problems,
+    ],
+  };
+}
+
+interface CommentBodies {
+  tableBody: string;
+  inline: readonly SourceSpan[];
+  contexts: ReadonlyMap<number, InlineContext>;
+}
+
+function tableAndCalloutModel(
   comparison: LegacyComparison,
   options: TableModelOptions,
+  comments: CommentBodies | null,
 ): CombinedModel {
   const { content, bodyStart } = comparison;
-  const body = content.slice(bodyStart);
+  const body = comments?.tableBody ?? content.slice(bodyStart);
   const tables: TableModel = DELIMITER_CANDIDATE.test(body)
     ? tableModel(body, options)
     : { body, tables: [], regions: [], problems: [] };
@@ -1173,8 +1245,18 @@ function buildCombinedModel(
       problems: [...problems, ...q3.problems],
     };
   }
-  const placeholderContent = content.slice(0, bodyStart) + tables.body;
-  const placeholderDocument = legacyParseMarkdown(tables.body);
+  const outsideBody =
+    comments === null
+      ? tables.body
+      : inlinePlaceholders(
+          tables.body,
+          comments.inline.filter(
+            (span) => !tables.tables.some((table) => overlaps(span, table.span)),
+          ),
+          comments.contexts,
+        ).body;
+  const placeholderContent = content.slice(0, bodyStart) + outsideBody;
+  const placeholderDocument = legacyParseMarkdown(outsideBody);
   const source = comparison.current[0]?.source ?? comparison.legacy[0]?.source ?? '';
   const outside = legacyExtractWikiLinks(
     placeholderDocument,
@@ -1182,7 +1264,7 @@ function buildCombinedModel(
     bodyStart,
     source,
   );
-  const cells = cellOccurrences(comparison, tables.tables);
+  const cells = cellOccurrences(comparison, tables.tables, comments?.inline ?? []);
   const byStart = (a: WikiLinkOccurrence, b: WikiLinkOccurrence) => a.span.start - b.span.start;
   const afterTables = [...outside, ...cells.occurrences].sort(byStart);
   const q3 = q3Model({
@@ -1200,6 +1282,7 @@ function buildCombinedModel(
     tables: tables.tables,
     problems: [
       ...problems,
+      ...cells.problems,
       ...regionProblems(
         comparison.legacy,
         afterTables,
@@ -1208,4 +1291,390 @@ function buildCombinedModel(
       ...q3.problems,
     ],
   };
+}
+
+export interface CommentSpans {
+  inline: SourceSpan[];
+  blocks: SourceSpan[];
+}
+
+export interface InlineContext {
+  span: SourceSpan;
+  separate: boolean;
+}
+
+export function commentContexts(document: DocumentNode): Map<number, InlineContext> {
+  const contexts = new Map<number, InlineContext>();
+  const groups: Array<{ nodes: readonly InlineNode[]; context: InlineContext }> = [];
+  const blocks: BlockNode[] = [...document.children];
+  for (let block = blocks.pop(); block !== undefined; block = blocks.pop()) {
+    switch (block.type) {
+      case 'paragraph':
+      case 'heading':
+        groups.push({ nodes: block.children, context: { span: block.span, separate: false } });
+        break;
+      case 'list':
+        for (const item of block.children) blocks.push(...item.children);
+        break;
+      case 'blockQuote':
+        blocks.push(...block.children);
+        break;
+      case 'callout':
+        if (block.title !== null && block.titleSpan !== null) {
+          groups.push({ nodes: block.title, context: { span: block.titleSpan, separate: true } });
+        }
+        blocks.push(...block.children);
+        break;
+      case 'table':
+        for (const row of [block.header, ...block.rows]) {
+          for (const cell of row.cells) {
+            groups.push({ nodes: cell.children, context: { span: cell.span, separate: true } });
+          }
+        }
+        break;
+      case 'thematicBreak':
+      case 'codeBlock':
+      case 'htmlBlock':
+      case 'commentBlock':
+        break;
+      default: {
+        const unexpected: never = block;
+        throw new Error(`Unhandled block node: ${JSON.stringify(unexpected)}`);
+      }
+    }
+  }
+  for (const { nodes, context } of groups) {
+    const pending = [...nodes];
+    for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+      if (node.type === 'comment') contexts.set(node.span.start, context);
+      if ('children' in node) pending.push(...node.children);
+    }
+  }
+  return contexts;
+}
+
+export function commentSpans(document: DocumentNode): CommentSpans {
+  const regions = currentRegions(document, 0);
+  const byStart = (a: SourceSpan, b: SourceSpan) => a.start - b.start;
+  return {
+    inline: regions.inlineComments.sort(byStart),
+    blocks: regions.blockComments.sort(byStart),
+  };
+}
+
+function rowStart(options: TableModelOptions, start: number, end: number): number {
+  return options.trim === undefined ? start : skipBlanks(options.trim, start, end);
+}
+
+function skipBlanks(body: string, start: number, end: number): number {
+  let position = start;
+  while (position < end && (body[position] === ' ' || body[position] === '\t')) position += 1;
+  return position;
+}
+
+function lineEndAt(body: string, position: number): number {
+  let end = position;
+  while (end < body.length && body[end] !== '\n' && body[end] !== '\r') end += 1;
+  return end;
+}
+
+function nextLineStart(body: string, lineEnd: number): number {
+  return body.startsWith('\r\n', lineEnd) ? lineEnd + 2 : lineEnd + 1;
+}
+
+export function contentStart(body: string, lineStart: number, quotes: number): number {
+  const lineEnd = lineEndAt(body, lineStart);
+  let position = skipBlanks(body, lineStart, lineEnd);
+  for (let quote = 0; quote < quotes && body[position] === '>'; quote++) {
+    position = skipBlanks(body, position + 1, lineEnd);
+  }
+  return position;
+}
+
+function replaced(body: string, start: number, end: number, fill: (index: number) => string) {
+  let middle = '';
+  for (let index = start; index < end; index++) middle += fill(index);
+  return body.slice(0, start) + middle + body.slice(end);
+}
+
+function legacyPaths(document: LegacyDocumentNode): Array<[LegacyBlockNode, string]> {
+  const found: Array<[LegacyBlockNode, string]> = [];
+  const pending: Array<[LegacyBlockNode, string]> = [...document.children]
+    .reverse()
+    .map((block) => [block, '']);
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    const [block, path] = entry;
+    found.push(entry);
+    const inner: Array<[LegacyBlockNode, string]> = [];
+    if (block.type === 'list') {
+      for (const item of block.children) {
+        const itemPath = `${path}/list@${block.span.start}/item@${item.span.start}`;
+        for (const child of item.children) inner.push([child, itemPath]);
+      }
+    } else if (block.type === 'blockQuote' || block.type === 'callout') {
+      for (const child of block.children) inner.push([child, `${path}/quote@${block.span.start}`]);
+    }
+    for (let index = inner.length - 1; index >= 0; index--) {
+      pending.push(inner[index] as [LegacyBlockNode, string]);
+    }
+  }
+  return found;
+}
+
+function quoteDepth(path: string): number {
+  return path.split('/quote@').length - 1;
+}
+
+function blockPathAt(
+  body: string,
+  start: number,
+  types: ReadonlyArray<LegacyBlockNode['type']>,
+): string | null {
+  const entry = legacyPaths(legacyParseMarkdown(body)).find(
+    ([block]) => types.includes(block.type) && block.span.start === start,
+  );
+  return entry === undefined ? null : entry[1];
+}
+
+export interface CommentPlaceholders {
+  body: string;
+  trim: string;
+  problems: string[];
+}
+
+export function blockPlaceholders(
+  original: string,
+  spans: readonly SourceSpan[],
+): CommentPlaceholders {
+  let body = original;
+  let trim = original;
+  const problems: string[] = [];
+  for (const { start, end } of spans) {
+    const where = `commentBlock@${start}`;
+    const openerEnd = lineEndAt(body, start);
+    const heading = (index: number) => (index === start ? '#' : ' ');
+    body = replaced(body, start, openerEnd, heading);
+    trim = replaced(trim, start, openerEnd, heading);
+    const path = blockPathAt(body, start, ['heading']);
+    if (path === null) {
+      problems.push(`(f) ${where}: the opener placeholder is not a heading`);
+      continue;
+    }
+    const quotes = quoteDepth(path);
+    const closer = end - 2;
+    let line = nextLineStart(body, openerEnd);
+    while (lineEndAt(body, line) < closer) {
+      const first = contentStart(body, line, quotes);
+      body = replaced(body, first, lineEndAt(body, line), () => ' ');
+      trim = replaced(trim, first, lineEndAt(trim, line), () => ' ');
+      line = nextLineStart(body, lineEndAt(body, line));
+    }
+    const lineEnd = lineEndAt(body, line);
+    const first = contentStart(body, line, quotes);
+    if (skipBlanks(body, end, lineEnd) === lineEnd) {
+      body = replaced(body, first, lineEnd, () => ' ');
+      trim = replaced(trim, first, lineEnd, () => ' ');
+      if (blockPathAt(body, start, ['heading']) !== path) {
+        problems.push(`(f) ${where}: the closer line changes the opener container`);
+      }
+      continue;
+    }
+    let placed = false;
+    for (let from = first; from >= line && !placed; from--) {
+      if (from < first && body[from] !== ' ' && body[from] !== '\t') break;
+      const candidate = replaced(body, from, end, () => 'a');
+      if (
+        blockPathAt(candidate, from, ['paragraph', 'heading']) === path &&
+        blockPathAt(candidate, start, ['heading']) === path
+      ) {
+        body = candidate;
+        trim = replaced(trim, from, end, () => ' ');
+        placed = true;
+      }
+    }
+    if (!placed) problems.push(`(f) ${where}: no paragraph start for the closer-line remainder`);
+  }
+  return { body, trim, problems };
+}
+
+function clip(segments: readonly InlineSegment[], span: SourceSpan): InlineSegment[] {
+  return segments.flatMap((segment) => {
+    const start = Math.max(segment.start, span.start);
+    const end = Math.min(segment.end, span.end);
+    if (start >= end) return [];
+    return [{ start, end, lineEndingEnd: end === segment.end ? segment.lineEndingEnd : end }];
+  });
+}
+
+function unitSegmentsAt(body: string, position: number): InlineSegment[] | string {
+  const units = legacyPaths(legacyParseMarkdown(body)).filter(
+    ([block]) =>
+      (block.type === 'paragraph' || block.type === 'heading') &&
+      block.span.start <= position &&
+      position < block.span.end,
+  );
+  const unit = units.at(-1)?.[0] as LegacyUnit | undefined;
+  if (unit === undefined) return 'not inside a legacy paragraph or heading';
+  const masked = replaced(body, unit.span.start, unit.span.end, (index) =>
+    Q3_MASKED_CHARACTERS.has(body[index] as string) ? MASK : (body[index] as string),
+  );
+  const twin = legacyPaths(legacyParseMarkdown(masked)).find(
+    ([block]) => block.type === unit.type && block.span.start === unit.span.start,
+  )?.[0] as LegacyUnit | undefined;
+  if (twin === undefined) return 'masking changes the legacy unit';
+  const breaks = unitSoftBreakProblems(body, twin);
+  return breaks.length > 0 ? breaks.join('; ') : unitSegments(twin);
+}
+
+const KILL_SEQUENCES: readonly string[] = ['<(\x01"<\'<(', '<(\x01\'<"<(', ''];
+
+function legacyInlines(document: LegacyDocumentNode): LegacyInlineNode[] {
+  const nodes: LegacyInlineNode[] = [];
+  for (const [block] of legacyPaths(document)) {
+    if (block.type === 'paragraph' || block.type === 'heading') nodes.push(...block.children);
+  }
+  return nodes;
+}
+
+export function straddles(nodes: readonly LegacyInlineNode[], span: SourceSpan): boolean {
+  const pending = [...nodes];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const { start, end } = node.span;
+    const inside = start >= span.start && start < span.end;
+    if (inside && node.type !== 'text' && node.type !== 'softBreak') return true;
+    if (node.type === 'inlineCode' || node.type === 'htmlInline') {
+      if (start < span.start && end > span.start) return true;
+    }
+    if (node.type === 'link') {
+      const tail = node.children.at(-1)?.span.end ?? start + 1;
+      if (start < span.start && tail < span.end && end > span.start) return true;
+      pending.push(...node.children);
+    }
+  }
+  return false;
+}
+
+export function inlinePlaceholders(
+  original: string,
+  spans: readonly SourceSpan[],
+  contexts: ReadonlyMap<number, InlineContext> = new Map(),
+): { body: string; problems: string[] } {
+  let body = original;
+  const problems: string[] = [];
+  for (const span of spans) {
+    const segments = unitSegmentsAt(body, span.start);
+    if (typeof segments === 'string') {
+      problems.push(`(g) comment@${span.start}: ${segments}`);
+      continue;
+    }
+    const parts = clip(segments, span);
+    let accepted: string | null = null;
+    const shape = JSON.stringify(skeleton(legacyParseMarkdown(body)));
+    const length = parts.reduce((sum, part) => sum + part.end - part.start, 0);
+    const runs = new Set((body.match(/`+/g) ?? []).map((run) => run.length));
+    let unused = 1;
+    while (runs.has(unused)) unused += 1;
+    const tick = '`'.repeat(unused);
+    const kill = KILL_SEQUENCES[0] as string;
+    const padded = (sequence: string) => (sequence + 'a'.repeat(length)).slice(0, length);
+    const candidates = [...KILL_SEQUENCES, `<${tick}${kill.slice(1)}`, `${tick}${kill}`].map(
+      padded,
+    );
+    for (const sequence of candidates) {
+      let candidate = body;
+      let index = 0;
+      for (const part of parts) {
+        candidate = replaced(candidate, part.start, part.end, () => sequence[index++] as string);
+      }
+      const document = legacyParseMarkdown(candidate);
+      if (JSON.stringify(skeleton(document)) !== shape) continue;
+      const context = contexts.get(span.start);
+      const nodes =
+        context === undefined
+          ? legacyInlines(document)
+          : legacyParseInlines(
+              candidate,
+              context.separate
+                ? [{ ...context.span, lineEndingEnd: context.span.end }]
+                : clip(segments, context.span),
+            );
+      if (!straddles(nodes, span)) {
+        accepted = candidate;
+        break;
+      }
+    }
+    if (accepted === null) {
+      problems.push(
+        `(g) comment@${span.start}: every placeholder lets a legacy construct cross it`,
+      );
+    } else {
+      body = accepted;
+    }
+  }
+  return { body, problems };
+}
+
+function legacyHiddenSpans(document: LegacyDocumentNode, offset: number): SourceSpan[] {
+  const spans = legacyCodeSpans(document, offset);
+  const inlines: LegacyInlineNode[] = [];
+  for (const [block] of legacyPaths(document)) {
+    if (block.type === 'paragraph' || block.type === 'heading') inlines.push(...block.children);
+  }
+  for (let node = inlines.pop(); node !== undefined; node = inlines.pop()) {
+    if (node.type !== 'link') continue;
+    const tail = node.children.at(-1)?.span.end ?? node.span.start + 1;
+    spans.push(shift({ start: tail, end: node.span.end }, offset));
+    inlines.push(...node.children);
+  }
+  return spans;
+}
+
+function legacyUnitSpans(document: LegacyDocumentNode, offset: number): SourceSpan[] {
+  return legacyPaths(document)
+    .filter(([block]) => block.type === 'paragraph' || block.type === 'heading')
+    .map(([block]) => shift(block.span, offset));
+}
+
+export function commentDifferenceProblems(
+  comparison: LegacyComparison,
+  revealed: readonly WikiLinkOccurrence[],
+  comments: CommentSpans,
+  revealedDocument: LegacyDocumentNode = comparison.legacyDocument,
+): string[] {
+  const { bodyStart, legacyDocument } = comparison;
+  const all = [...comments.inline, ...comments.blocks].map((span) => shift(span, bodyStart));
+  const blocks = comments.blocks.map((span) => shift(span, bodyStart));
+  const units = legacyUnitSpans(legacyDocument, bodyStart);
+  const hidden = legacyHiddenSpans(legacyDocument, bodyStart);
+  const starts = new Set(revealedDocument.children.map((block) => block.span.start + bodyStart));
+  const tops = legacyDocument.children.map((block) => block.span.start + bodyStart);
+  const end = comparison.content.length;
+  const influence = blocks.map((comment) => ({
+    start: comment.start,
+    end: tops.find((top) => top >= comment.end && starts.has(top)) ?? end,
+  }));
+  const reread = (span: SourceSpan, from: readonly SourceSpan[]) =>
+    units.some((unit) => within(span, unit) && from.some((comment) => overlaps(comment, unit))) ||
+    influence.some((region) => within(span, region));
+  const old = new Set(comparison.legacy.map(occurrenceKey));
+  const next = new Set(revealed.map(occurrenceKey));
+  const problems: string[] = [];
+  for (const occurrence of revealed) {
+    if (old.has(occurrenceKey(occurrence))) continue;
+    if (all.some((comment) => overlaps(comment, occurrence.span))) continue;
+    if (hidden.some((span) => overlaps(occurrence.span, span)) || reread(occurrence.span, blocks)) {
+      continue;
+    }
+    problems.push(`${occurrence.raw}@${key(occurrence.span)}: new occurrence not explained by Q-1`);
+  }
+  for (const occurrence of comparison.legacy) {
+    if (next.has(occurrenceKey(occurrence))) continue;
+    if (all.some((comment) => overlaps(comment, occurrence.span)) || reread(occurrence.span, all)) {
+      continue;
+    }
+    problems.push(
+      `${occurrence.raw}@${key(occurrence.span)}: disappears outside every comment region (Q-1)`,
+    );
+  }
+  return problems;
 }

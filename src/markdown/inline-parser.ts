@@ -74,7 +74,10 @@ class SegmentedText {
   private readonly sourceStart: number[] = [];
   private readonly sourceEnd: number[] = [];
 
-  constructor(source: string, segments: readonly InlineSegment[]) {
+  constructor(
+    readonly source: string,
+    segments: readonly InlineSegment[],
+  ) {
     let value = '';
     segments.forEach((segment, index) => {
       for (let position = segment.start; position < segment.end; position++) {
@@ -657,6 +660,9 @@ class InlineParser {
         case '<':
           this.rawHtml();
           break;
+        case '%':
+          this.percent();
+          break;
         case '*':
         case '_':
         case '~':
@@ -772,6 +778,26 @@ class InlineParser {
       span: this.text.span(this.position, match.end),
     });
     this.continueAfter(match.end);
+  }
+
+  private percent(): void {
+    if (this.text.value[this.position + 1] !== '%') {
+      this.position += 1;
+      return;
+    }
+    const closer = this.text.value.indexOf('%%', this.position + 2);
+    if (closer === -1) {
+      this.position += 2;
+      return;
+    }
+    const span = this.text.span(this.position, closer + 2);
+    this.flushText(this.position);
+    this.nodes.push({
+      type: 'comment',
+      value: this.text.source.slice(span.start + 2, span.end - 2),
+      span,
+    });
+    this.continueAfter(closer + 2);
   }
 
   private rawHtml(): void {
