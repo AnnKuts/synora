@@ -13,6 +13,7 @@ import type {
 } from '../../src/markdown/ast.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
 import { runs } from '../support/property.js';
+import { reach, share, shareOf } from '../support/reach.js';
 import { descendants } from './support/ast-walk.js';
 import {
   allSpecExamples,
@@ -93,6 +94,37 @@ describe('MD-02a.1: list start and tight (CommonMark 0.31.2 §5.2–5.3; referen
     const [second] = blocks('- a\n  - b\n\n    c') as [ListNode];
     const nested = second.children[0]?.children[1] as ListNode;
     expect([second.tight, nested.tight]).toEqual([true, false]);
+  });
+
+  it('F-W3-1: blank lines after an indented code block that ends an item separate the items, so the list is loose (commonmark.js listTight false)', () => {
+    const tight = (source: string) => (blocks(source)[0] as ListNode).tight;
+    const sources = [
+      '-     a\n\n-',
+      '-     a\n\r\n-\t',
+      '-     a\r\r-',
+      '-     a\n\n\n- c',
+      '1.     a\n    \n2. b',
+    ];
+
+    expect(sources.map(tight)).toEqual([false, false, false, false, false]);
+    expect(sources.map((source) => referenceNodes(source, 'list')[0]?.listTight)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(tight('-     a\n  b\n- c')).toBe(true);
+    expect(tight('-     a\n\n      b\n- c')).toBe(true);
+    const [list] = blocks('-     a\n\n-') as [ListNode];
+    expect(list.children[0]?.children[0]).toEqual({
+      type: 'codeBlock',
+      fenced: false,
+      info: null,
+      language: null,
+      value: 'a\n',
+      span: { start: 2, end: 7 },
+    });
   });
 
   it('matches commonmark.js start and tight for every list of every in-scope spec example (independent oracle)', () => {
@@ -393,20 +425,20 @@ describe('MD-02a.3: task list items (GFM «Task list items»)', () => {
     });
   });
 
+  const taskContent = fc
+    .array(fc.constantFrom('a', ' ', '\t', '[', ']', '[[A]]', '`', 'x', '\n  b', '\n\n  c'), {
+      maxLength: 8,
+    })
+    .map((parts) => parts.join(''));
+  const taskPrefix = fc.constantFrom('- ', '1. ', '> - ', '* a\n* ', '- a\n  - ', '> [!n]\n> - ');
   it('toggling the character at task.span.start + 1 between " ", "x" and "X" flips only checked (property)', () => {
-    const content = fc
-      .array(fc.constantFrom('a', ' ', '\t', '[', ']', '[[A]]', '`', 'x', '\n  b', '\n\n  c'), {
-        maxLength: 8,
-      })
-      .map((parts) => parts.join(''));
-    const prefix = fc.constantFrom('- ', '1. ', '> - ', '* a\n* ', '- a\n  - ', '> [!n]\n> - ');
     const normalized = (source: string) =>
       JSON.stringify(parseMarkdown(source), (key, value: unknown) =>
         key === 'checked' ? 'toggled' : value,
       );
 
     fc.assert(
-      fc.property(prefix, fc.constantFrom(' ', 'x', 'X'), content, (start, mark, rest) => {
+      fc.property(taskPrefix, fc.constantFrom(' ', 'x', 'X'), taskContent, (start, mark, rest) => {
         const source = `${start}[${mark}] ${rest}`;
         const tasks = nodesOfType<ListItemNode>(source, 'listItem').filter(
           (item) => item.task !== null && item.task !== undefined,
@@ -430,6 +462,25 @@ describe('MD-02a.3: task list items (GFM «Task list items»)', () => {
       }),
       runs(20261220, 400),
     );
+  });
+
+  it('MD-F.3 reach (fc.statistics): the fc.pre filter of the task property keeps most inputs', () => {
+    const shares = reach(
+      fc.tuple(taskPrefix, fc.constantFrom(' ', 'x', 'X'), taskContent),
+      ([start, mark, rest]) => {
+        const source = `${start}[${mark}] ${rest}`;
+        const tasks = nodesOfType<ListItemNode>(source, 'listItem').filter(
+          (item) => item.task !== null && item.task !== undefined,
+        );
+        return [
+          `tasks: ${Math.min(tasks.length, 2)}${tasks.length >= 2 ? '+' : ''}`,
+          `prefix: ${start.replace(/\n/g, '\\n')}`,
+        ];
+      },
+      runs(20261220, 400),
+    );
+    expect(share(shares, 'tasks: 1')).toBeGreaterThan(60);
+    expect(shareOf(shares, 'prefix: ')).toBeGreaterThan(99);
   });
 });
 

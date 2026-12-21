@@ -1130,6 +1130,7 @@ export class BlockParser {
         block.lines.pop();
       }
       block.end = block.lines.at(-1)?.end ?? block.start;
+      block.endLine = block.startLine + block.lines.length - 1;
     }
     if (block.kind === 'paragraph') {
       const last = block.segments.at(-1);
