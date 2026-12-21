@@ -85,6 +85,25 @@ describe('cursor work guard (test infrastructure before CP2 Stryker)', () => {
     expect(takeCursorWorkViolations()).toEqual([]);
   });
 
+  it('after an inner-budget error on a line, the next outer calls of that line start a fresh inner count (depth restored)', () => {
+    const source = ' '.repeat(40);
+    const cursor = new LineCursor(source);
+    cursor.startLine(0, 40, 40);
+    const charAt = LineCursor.prototype.charAt;
+    cursor.charAt = function (this: LineCursor, position: number): string {
+      charAt.call(this, position);
+      charAt.call(this, position);
+      return charAt.call(this, position);
+    };
+    expect(caught(() => cursor.findNextNonspace())).toBeInstanceOf(CursorWorkBudgetError);
+    expect(takeCursorWorkViolations()).toHaveLength(1);
+    Reflect.deleteProperty(cursor, 'charAt');
+    cursor.findNextNonspace();
+    cursor.findNextNonspace();
+    expect([cursor.nextNonspace, cursor.blank]).toEqual([40, true]);
+    expect(takeCursorWorkViolations()).toEqual([]);
+  });
+
   it('records a violation even when the caller swallows the error, so the test still fails in afterEach', () => {
     const cursor = new LineCursor('a');
     cursor.startLine(0, 1, 1);
