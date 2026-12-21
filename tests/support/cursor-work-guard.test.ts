@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { LineCursor } from '../../src/markdown/line-cursor.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
 import {
-  CURSOR_CALLS_PER_LINE_CONSTANT,
-  CURSOR_CALLS_PER_SOURCE_CHARACTER,
   CursorWorkBudgetError,
+  INNER_CALLS_PER_CALL_CONSTANT,
+  INNER_CALLS_PER_LINE_CHARACTER,
+  OUTER_CALLS_PER_LINE_CONSTANT,
+  OUTER_CALLS_PER_SOURCE_CHARACTER,
+  innerBudget,
   installCursorWorkGuard,
-  lineBudget,
+  outerBudget,
   takeCursorWorkViolations,
 } from './cursor-work-guard.js';
 
@@ -18,50 +21,90 @@ function spin(cursor: LineCursor, calls: number): void {
   }
 }
 
+function caught(run: () => void): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
+const nestedLists = Array.from({ length: 40 }, (_, depth) => `${'  '.repeat(depth)}- i\n`).join('');
+
 describe('cursor work guard (test infrastructure before CP2 Stryker)', () => {
-  it('budgets each line by the source length: 32 calls per source character plus 256', () => {
-    expect([CURSOR_CALLS_PER_SOURCE_CHARACTER, CURSOR_CALLS_PER_LINE_CONSTANT]).toEqual([32, 256]);
-    expect(lineBudget(0)).toBe(288);
-    expect(lineBudget(9)).toBe(576);
+  it('budgets outer calls per line by the source length and inner calls per outer call by the line length', () => {
+    expect([OUTER_CALLS_PER_SOURCE_CHARACTER, OUTER_CALLS_PER_LINE_CONSTANT]).toEqual([16, 256]);
+    expect([INNER_CALLS_PER_LINE_CHARACTER, INNER_CALLS_PER_CALL_CONSTANT]).toEqual([2, 16]);
+    expect([outerBudget(0), outerBudget(9)]).toEqual([272, 416]);
+    expect([innerBudget(0), innerBudget(9)]).toEqual([18, 36]);
   });
 
-  it('throws a named error at the first call over the budget and records it for the afterEach check', () => {
+  it('throws a named outer-budget error at the first outer call over the budget and records it', () => {
     const cursor = new LineCursor('abc');
     cursor.startLine(0, 3, 3);
-    spin(cursor, lineBudget(3));
-    let caught: unknown;
-    try {
-      cursor.charAt(0);
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(CursorWorkBudgetError);
-    expect(caught).toMatchObject({ calls: lineBudget(3) + 1, budget: lineBudget(3), lineStart: 0 });
+    spin(cursor, outerBudget(3));
+    const error = caught(() => cursor.charAt(0));
+    expect(error).toBeInstanceOf(CursorWorkBudgetError);
+    expect(error).toMatchObject({
+      kind: 'outer',
+      calls: outerBudget(3) + 1,
+      budget: outerBudget(3),
+    });
     expect(takeCursorWorkViolations()).toEqual([
-      `cursor work budget exceeded: ${lineBudget(3) + 1} LineCursor calls on the line at 0 of a 3-character source, budget ${lineBudget(3)}`,
+      `cursor work budget exceeded: ${outerBudget(3) + 1} outer LineCursor calls on the line at 0 (line length 3, source length 3), budget ${outerBudget(3)}`,
     ]);
+  });
+
+  it('throws a named inner-budget error when one outer call reads its line more than twice', () => {
+    const source = ' '.repeat(40);
+    const cursor = new LineCursor(source);
+    cursor.startLine(0, 40, 40);
+    const charAt = LineCursor.prototype.charAt;
+    cursor.charAt = function (this: LineCursor, position: number): string {
+      charAt.call(this, position);
+      charAt.call(this, position);
+      return charAt.call(this, position);
+    };
+    const error = caught(() => cursor.findNextNonspace());
+    expect(error).toBeInstanceOf(CursorWorkBudgetError);
+    expect(error).toMatchObject({
+      kind: 'inner',
+      calls: innerBudget(40) + 1,
+      budget: innerBudget(40),
+    });
+    expect(takeCursorWorkViolations()).toHaveLength(1);
+  });
+
+  it('lets one outer call read its whole line once, the most a correct scan does', () => {
+    const source = ' '.repeat(40);
+    const cursor = new LineCursor(source);
+    cursor.startLine(0, 40, 40);
+    cursor.findNextNonspace();
+    expect([cursor.nextNonspace, cursor.blank]).toEqual([40, true]);
+    expect(takeCursorWorkViolations()).toEqual([]);
   });
 
   it('records a violation even when the caller swallows the error, so the test still fails in afterEach', () => {
     const cursor = new LineCursor('a');
     cursor.startLine(0, 1, 1);
     try {
-      spin(cursor, lineBudget(1) + 1);
+      spin(cursor, outerBudget(1) + 1);
     } catch {
       /* swallowed on purpose */
     }
     expect(takeCursorWorkViolations()).toHaveLength(1);
   });
 
-  it('resets the count at every startLine and keeps separate counts per cursor', () => {
+  it('resets the counts at every startLine and keeps separate counts per cursor', () => {
     const first = new LineCursor('ab\ncd');
     const second = new LineCursor('ab\ncd');
     first.startLine(0, 2, 3);
     second.startLine(0, 2, 3);
-    spin(first, lineBudget(5) - 1);
+    spin(first, outerBudget(5) - 1);
     first.startLine(3, 5, 5);
-    spin(first, lineBudget(5) - 1);
-    spin(second, lineBudget(5) - 1);
+    spin(first, outerBudget(5) - 1);
+    spin(second, outerBudget(5) - 1);
     expect(takeCursorWorkViolations()).toEqual([]);
   });
 
@@ -76,6 +119,18 @@ describe('cursor work guard (test infrastructure before CP2 Stryker)', () => {
     ],
     ['a 100,000-character table cell', `| a |\n| - |\n| ${'x `|` [[c|d]] '.repeat(7000)} |\n`],
     ['50,000 short lines with tabs and markers', '\t- [ ] a\n> b\n# c\n'.repeat(12_500)],
+    [
+      'a 1,200-space line under 40 nested list items (review counterexample)',
+      `${nestedLists}${' '.repeat(1200)}x\n`,
+    ],
+    [
+      'a 100,000-space line under 40 nested list items (review counterexample)',
+      `${nestedLists}${' '.repeat(100_000)}x\n`,
+    ],
+    [
+      'tabs and spaces mixed in a long indent under nested lists',
+      `${nestedLists}${' \t'.repeat(20_000)}x\n`,
+    ],
   ])('parses %s within the budget', (_name, source) => {
     expect(parseMarkdown(source).span).toEqual({ start: 0, end: source.length });
     expect(takeCursorWorkViolations()).toEqual([]);

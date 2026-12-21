@@ -7,12 +7,18 @@ import {
 
 installCursorWorkGuard();
 
+const message = 'LineCursor work budget (cursor-work-guard)';
+
 beforeEach(() => {
-  takeCursorWorkViolations();
+  expect(takeCursorWorkViolations(), `${message}, before this test`).toEqual([]);
 });
 
 afterEach(() => {
-  expect(takeCursorWorkViolations(), 'LineCursor work budget (cursor-work-guard)').toEqual([]);
+  expect(takeCursorWorkViolations(), message).toEqual([]);
+});
+
+afterAll(() => {
+  expect(takeCursorWorkViolations(), `${message}, outside tests`).toEqual([]);
 });
 
 const statsFile = process.env['SYNORA_CURSOR_GUARD_STATS'];
