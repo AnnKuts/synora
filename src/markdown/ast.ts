@@ -47,16 +47,12 @@ export interface HeadingNode {
   children: InlineNode[];
 }
 
-/**
- * `start` and `tight` are optional only until CP2: MD-02a makes the parser set them on every list
- * and the orchestrator then makes them required (D-081, D-083); `undefined` means a pre-track tree.
- */
 export interface ListNode {
   type: 'list';
   ordered: boolean;
   /** Number of the first ordered item; `null` for bullet lists. */
-  start?: number | null;
-  tight?: boolean;
+  start: number | null;
+  tight: boolean;
   span: SourceSpan;
   children: ListItemNode[];
 }
@@ -68,13 +64,10 @@ export interface TaskMarker {
   span: SourceSpan;
 }
 
-/**
- * A task item's first paragraph starts at its first content character after the marker.
- * `task` is optional only until CP2 (see {@link ListNode}).
- */
+/** A task item's first paragraph starts at its first content character after the marker. */
 export interface ListItemNode {
   type: 'listItem';
-  task?: TaskMarker | null;
+  task: TaskMarker | null;
   span: SourceSpan;
   children: BlockNode[];
 }
@@ -88,15 +81,13 @@ export interface BlockQuoteNode {
 /**
  * Obsidian callout. `title` holds the inlines of the rest of the `[!type]` line (or `null`) and
  * lies inside `titleSpan`; the first child paragraph starts on the line after that line.
- * Until the parser sets `title` and `titleSpan` (MD-02a; required from CP2), the marker line
- * stays text of the first paragraph.
  */
 export interface CalloutNode {
   type: 'callout';
   calloutType: string;
   fold: '+' | '-' | null;
-  title?: InlineNode[] | null;
-  titleSpan?: SourceSpan | null;
+  title: InlineNode[] | null;
+  titleSpan: SourceSpan | null;
   span: SourceSpan;
   children: BlockNode[];
 }
@@ -106,15 +97,14 @@ export interface ThematicBreakNode {
   span: SourceSpan;
 }
 
-/** `info` and `language` are optional only until CP2 (see {@link ListNode}). */
 export interface CodeBlockNode {
   type: 'codeBlock';
   fenced: boolean;
   value: string;
   /** Trimmed info string with escapes decoded; `null` for indented code. */
-  info?: string | null;
+  info: string | null;
   /** First word of `info`; `null` when there is none. */
-  language?: string | null;
+  language: string | null;
   span: SourceSpan;
 }
 
@@ -209,11 +199,11 @@ export interface InlineCodeNode {
   span: SourceSpan;
 }
 
-/** Never contains another link. `title` is optional only until CP2 (set by MD-01a, D-083). */
+/** Never contains another link. */
 export interface LinkNode {
   type: 'link';
   destination: string;
-  title?: string | null;
+  title: string | null;
   span: SourceSpan;
   children: InlineNode[];
 }

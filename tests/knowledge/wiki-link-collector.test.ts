@@ -389,6 +389,7 @@ describe('wiki-link collector — visits every contract node (contract «Wiki-li
     const link: InlineNode = {
       type: 'link',
       destination: 'u',
+      title: null,
       span: { start: 16, end: 26 },
       children: [wiki(body, '[[L]]')],
     };
@@ -533,7 +534,14 @@ describe('wiki-link collector — visits every contract node (contract «Wiki-li
           { type: 'comment', value: '[[D]]', span: { start: 39, end: 48 } },
         ],
       },
-      { type: 'codeBlock', fenced: true, value: '[[E]]\n', span: { start: 50, end: 63 } },
+      {
+        type: 'codeBlock',
+        fenced: true,
+        value: '[[E]]\n',
+        info: '',
+        language: null,
+        span: { start: 50, end: 63 },
+      },
       { type: 'htmlBlock', value: '<div>[[F]]</div>', span: { start: 65, end: body.length } },
       { type: 'thematicBreak', span: { start: 0, end: 1 } },
     ]);

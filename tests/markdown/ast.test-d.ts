@@ -81,17 +81,33 @@ describe('Markdown AST contract (D-074): tables, wiki links and inline/block sep
   });
 
   it('types the block attributes, side spans and callout title of the contract', () => {
-    expectTypeOf<ListNode['start']>().toEqualTypeOf<number | null | undefined>();
-    expectTypeOf<ListNode['tight']>().toEqualTypeOf<boolean | undefined>();
-    expectTypeOf<ListItemNode['task']>().toEqualTypeOf<TaskMarker | null | undefined>();
+    expectTypeOf<ListNode['start']>().toEqualTypeOf<number | null>();
+    expectTypeOf<ListNode['tight']>().toEqualTypeOf<boolean>();
+    expectTypeOf<ListItemNode['task']>().toEqualTypeOf<TaskMarker | null>();
     expectTypeOf<TaskMarker>().toEqualTypeOf<{ checked: boolean; span: SourceSpan }>();
-    expectTypeOf<CodeBlockNode['info']>().toEqualTypeOf<string | null | undefined>();
-    expectTypeOf<CodeBlockNode['language']>().toEqualTypeOf<string | null | undefined>();
-    expectTypeOf<CalloutNode['title']>().toEqualTypeOf<InlineNode[] | null | undefined>();
-    expectTypeOf<CalloutNode['titleSpan']>().toEqualTypeOf<SourceSpan | null | undefined>();
-    expectTypeOf<LinkNode['title']>().toEqualTypeOf<string | null | undefined>();
+    expectTypeOf<CodeBlockNode['info']>().toEqualTypeOf<string | null>();
+    expectTypeOf<CodeBlockNode['language']>().toEqualTypeOf<string | null>();
+    expectTypeOf<CalloutNode['title']>().toEqualTypeOf<InlineNode[] | null>();
+    expectTypeOf<CalloutNode['titleSpan']>().toEqualTypeOf<SourceSpan | null>();
+    expectTypeOf<LinkNode['title']>().toEqualTypeOf<string | null>();
     expectTypeOf<ImageNode['title']>().toEqualTypeOf<string | null>();
     expectTypeOf<TableNode['align'][number]>().toEqualTypeOf<'left' | 'center' | 'right' | null>();
     expectTypeOf<TableNode['delimiterSpan']>().toEqualTypeOf<SourceSpan>();
+  });
+
+  it('requires the block attributes, callout title and link title from CP2 on (D-081, D-083)', () => {
+    expectTypeOf<Omit<ListNode, 'start'>>().not.toExtend<ListNode>();
+    expectTypeOf<Omit<ListNode, 'tight'>>().not.toExtend<ListNode>();
+    expectTypeOf<Omit<ListItemNode, 'task'>>().not.toExtend<ListItemNode>();
+    expectTypeOf<Omit<CodeBlockNode, 'info'>>().not.toExtend<CodeBlockNode>();
+    expectTypeOf<Omit<CodeBlockNode, 'language'>>().not.toExtend<CodeBlockNode>();
+    expectTypeOf<Omit<CalloutNode, 'title'>>().not.toExtend<CalloutNode>();
+    expectTypeOf<Omit<CalloutNode, 'titleSpan'>>().not.toExtend<CalloutNode>();
+    expectTypeOf<Omit<LinkNode, 'title'>>().not.toExtend<LinkNode>();
+    expectTypeOf<ListNode>().toHaveProperty('start');
+    expectTypeOf<Pick<ListNode, 'start' | 'tight'>>().toEqualTypeOf<{
+      start: number | null;
+      tight: boolean;
+    }>();
   });
 });

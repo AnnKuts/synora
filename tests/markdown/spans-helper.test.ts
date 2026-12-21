@@ -198,6 +198,7 @@ describe('AST invariant helper (contract «Span and containment rules»)', () =>
     const inner: InlineNode = {
       type: 'link',
       destination: 'b',
+      title: null,
       span: { start: 1, end: 7 },
       children: [text(source, 2, 3)],
     };
@@ -210,7 +211,13 @@ describe('AST invariant helper (contract «Span and containment rules»)', () =>
     expect(
       check(source, [
         para(0, source.length, [
-          { type: 'link', destination: 'c', span: { start: 0, end: 11 }, children: [inner] },
+          {
+            type: 'link',
+            destination: 'c',
+            title: null,
+            span: { start: 0, end: 11 },
+            children: [inner],
+          },
           text(source, 11, 12),
           wiki,
         ]),
@@ -249,7 +256,7 @@ describe('AST invariant helper (contract «Span and containment rules»)', () =>
 
   it('reports MD-02a fields left undefined and inconsistent list, code and callout attributes (MD-02a.6)', () => {
     const source = '- a\n\n    b\n\n> [!n]';
-    const bare: BlockNode[] = [
+    const bare = [
       {
         type: 'list',
         ordered: false,
@@ -264,7 +271,7 @@ describe('AST invariant helper (contract «Span and containment rules»)', () =>
       },
       { type: 'codeBlock', fenced: false, value: 'b\n', span: { start: 5, end: 10 } },
       { type: 'callout', calloutType: 'n', fold: null, span: { start: 12, end: 18 }, children: [] },
-    ];
+    ] as unknown as BlockNode[];
     expect(check(source, bare)).toEqual([
       'list@0-3: start is undefined',
       'list@0-3: tight is undefined',

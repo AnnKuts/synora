@@ -124,6 +124,7 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
           {
             type: 'link',
             destination: 'sub/i.png',
+            title: null,
             span: { start: linkStart, end: linkEnd },
             children: [
               text(source, 'a', linkStart),
