@@ -205,8 +205,25 @@ function appendSource(
 
 type AnchoredInline = Extract<
   InlineNode,
-  { type: 'escape' | 'htmlInline' | 'softBreak' | 'inlineCode' | 'link' }
+  { type: 'escape' | 'htmlInline' | 'softBreak' | 'inlineCode' | 'link' | 'image' }
 >;
+
+function altText(nodes: readonly InlineNode[], text: string): string {
+  let alt = '';
+  const pending = [...nodes].reverse();
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if ('value' in node) {
+      alt += node.value;
+    } else if (node.type === 'wikiLink') {
+      alt += text.slice(node.span.start, node.span.end);
+    } else if ('children' in node) {
+      for (let index = node.children.length - 1; index >= 0; index--) {
+        pending.push(node.children[index] as InlineNode);
+      }
+    }
+  }
+  return alt;
+}
 
 function collectAnchored(
   node: AnchoredInline,
@@ -214,6 +231,7 @@ function collectAnchored(
   from: number,
   to: number,
   run: InlineRun,
+  depth: number,
 ): void {
   if (node.span.start < from || node.span.start >= to) {
     return;
@@ -248,10 +266,20 @@ function collectAnchored(
         addSlot(
           run,
           <span className="md-link" title={node.destination}>
-            {inlines(node.children, context)}
+            {inlines(node.children, context, -1, Number.POSITIVE_INFINITY, depth + 1)}
           </span>,
         );
       }
+      break;
+    case 'image':
+      addSlot(
+        run,
+        <VaultImage
+          noteId={context.noteId}
+          destination={node.destination}
+          alt={altText(node.children, context.text)}
+        />,
+      );
       break;
     default: {
       const unexpected: never = node;
@@ -260,24 +288,72 @@ function collectAnchored(
   }
 }
 
+type FormattingInline = Extract<
+  InlineNode,
+  { type: 'emphasis' | 'strong' | 'strikethrough' | 'highlight' }
+>;
+
+const FORMATTING_TAG = {
+  emphasis: 'em',
+  strong: 'strong',
+  strikethrough: 's',
+  highlight: 'mark',
+} as const;
+
+function collectFormatting(
+  node: FormattingInline,
+  context: Context,
+  from: number,
+  to: number,
+  run: InlineRun,
+  depth: number,
+): void {
+  if (node.span.end <= from || node.span.start >= to) {
+    return;
+  }
+  const source = context.text.slice(node.span.start, node.span.end);
+  if (node.span.start < from || node.span.end > to) {
+    const first = node.children[0];
+    const last = node.children.at(-1);
+    if (first === undefined || last === undefined || depth >= MAX_DEPTH) {
+      appendSource(source, node.span.start, context, from, to, run);
+      return;
+    }
+    const opener = context.text.slice(node.span.start, first.span.start);
+    const closer = context.text.slice(last.span.end, node.span.end);
+    appendSource(opener, node.span.start, context, from, to, run);
+    collectRun(node.children, context, from, to, run, depth + 1);
+    appendSource(closer, last.span.end, context, from, to, run);
+    return;
+  }
+  if (depth >= MAX_DEPTH) {
+    addSlot(run, source);
+    return;
+  }
+  const Tag = FORMATTING_TAG[node.type];
+  addSlot(run, <Tag>{inlines(node.children, context, from, to, depth + 1) ?? source}</Tag>);
+}
+
 function collectRun(
   nodes: readonly InlineNode[],
   context: Context,
   from: number,
   to: number,
   run: InlineRun,
+  depth: number,
 ): void {
   for (const node of nodes) {
     switch (node.type) {
       case 'text':
         appendSource(node.value, node.span.start, context, from, to, run);
         break;
-      case 'hardBreak':
-      case 'image':
       case 'emphasis':
       case 'strong':
       case 'strikethrough':
       case 'highlight':
+        collectFormatting(node, context, from, to, run, depth);
+        break;
+      case 'hardBreak':
       case 'wikiLink':
       case 'comment':
         appendSource(
@@ -294,7 +370,8 @@ function collectRun(
       case 'softBreak':
       case 'inlineCode':
       case 'link':
-        collectAnchored(node, context, from, to, run);
+      case 'image':
+        collectAnchored(node, context, from, to, run, depth);
         break;
       default: {
         const unexpected: never = node;
@@ -324,9 +401,10 @@ function inlines(
   context: Context,
   from = -1,
   to = Number.POSITIVE_INFINITY,
+  depth = 0,
 ): ReactNode | null {
   const run: InlineRun = { text: '', lastPlain: -1, slots: [], complete: true };
-  collectRun(nodes, context, from, to, run);
+  collectRun(nodes, context, from, to, run, depth);
   return run.complete ? renderFormatted(formatInline(run.text), run.slots) : null;
 }
 

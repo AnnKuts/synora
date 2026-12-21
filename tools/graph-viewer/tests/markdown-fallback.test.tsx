@@ -31,6 +31,21 @@ function text(source: string, value: string, from = 0): InlineNode {
   return { type: 'text', value, span: { start, end: start + value.length } };
 }
 
+function wikiLink(source: string, raw: string, from = 0): InlineNode {
+  const start = source.indexOf(raw, from);
+  return {
+    type: 'wikiLink',
+    span: { start, end: start + raw.length },
+    children: [
+      {
+        type: 'text',
+        value: raw.slice(2, -2),
+        span: { start: start + 2, end: start + raw.length - 2 },
+      },
+    ],
+  };
+}
+
 function single(source: string, children: InlineNode[]): DocumentNode {
   const paragraph: BlockNode = {
     type: 'paragraph',
@@ -70,7 +85,7 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
     );
   });
 
-  it('shows images, comments and hard breaks as their raw source text (known interim degradation)', () => {
+  it('draws image nodes through VaultImage and shows comments and hard breaks as their raw source text (known interim degradation)', () => {
     const source = 'p ![alt](i.png) %%c%%\\\nq';
     const imageStart = source.indexOf('![');
     const commentStart = source.indexOf('%%');
@@ -91,8 +106,48 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
     ]);
 
     expect(render(source, document)).toBe(
-      '<div class="markdown"><p>p ![alt](i.png) %%c%%\\\nq</p></div>',
+      '<div class="markdown"><p>p <img class="md-image" src="/vault/i.png" alt="alt" loading="lazy"/> %%c%%\\\nq</p></div>',
     );
+  });
+
+  it('MD-01a-r.3: draws a pre-track "!" text followed by a link node as one VaultImage with its destination and alt text (legacy branch, D-085)', () => {
+    const pretrack = (marker: string): [string, DocumentNode] => {
+      const source = `p ${marker}[a\`c\`\nb](sub/i.png) q`;
+      const linkStart = source.indexOf('[');
+      const codeStart = source.indexOf('`');
+      const breakStart = source.indexOf('\n');
+      const linkEnd = source.indexOf(')') + 1;
+      return [
+        source,
+        single(source, [
+          text(source, `p ${marker}`),
+          {
+            type: 'link',
+            destination: 'sub/i.png',
+            span: { start: linkStart, end: linkEnd },
+            children: [
+              text(source, 'a', linkStart),
+              { type: 'inlineCode', value: 'c', span: { start: codeStart, end: codeStart + 3 } },
+              { type: 'softBreak', span: { start: breakStart, end: breakStart + 1 } },
+              text(source, 'b', breakStart),
+            ],
+          },
+          text(source, ' q', linkEnd),
+        ]),
+      ];
+    };
+
+    const [imageSource, imageTree] = pretrack('!');
+    const html = render(imageSource, imageTree);
+    expect(html).toBe(
+      '<div class="markdown"><p>p <img class="md-image" src="/vault/sub/i.png" alt="acb" loading="lazy"/> q</p></div>',
+    );
+    expect(html.match(/<img /g)).toHaveLength(1);
+
+    const [linkSource, linkTree] = pretrack('?');
+    const control = render(linkSource, linkTree);
+    expect(control).not.toContain('<img');
+    expect(control).toContain('<p>p ?<span class="md-link" title="sub/i.png">a<code>c</code>');
   });
 
   it('renders table and comment block nodes as escaped raw text', () => {
@@ -136,7 +191,7 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
           type: 'callout',
           calloutType: 'note',
           fold: '-',
-          title: [text(source, 'Title '), text(source, '[[A]]')],
+          title: [text(source, 'Title '), wikiLink(source, '[[A]]')],
           titleSpan: { start: titleStart, end: linkStart + 5 },
           span: { start: 0, end: source.length },
           children: [
@@ -199,7 +254,7 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
       const contentStart = source.indexOf(content);
       const children: InlineNode[] =
         content === 'done [[A]]'
-          ? [text(source, 'done '), text(source, '[[A]]')]
+          ? [text(source, 'done '), wikiLink(source, '[[A]]')]
           : [text(source, content)];
       return {
         type: 'listItem',

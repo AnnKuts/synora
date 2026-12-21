@@ -1,8 +1,24 @@
 import { type AcceptedDifference, matches } from './differential-config.js';
 
-export const INLINE_ADDED_REFERENCE_TYPES: readonly string[] = [];
+export const INLINE_ADDED_REFERENCE_TYPES: readonly string[] = [
+  'image',
+  'linebreak',
+  'emph',
+  'strong',
+];
 
-export const INLINE_IN_SCOPE_DELTA: Readonly<Record<string, number>> = {};
+export const INLINE_IN_SCOPE_DELTA: Readonly<Record<string, number>> = {
+  'Backslash escapes': 2,
+  'Thematic breaks': 1,
+  'ATX headings': 1,
+  'Setext headings': 3,
+  'HTML blocks': 8,
+  Paragraphs: 1,
+  'Emphasis and strong emphasis': 130,
+  Links: 5,
+  Images: 8,
+  'Hard line breaks': 15,
+};
 
 export function inlineAcceptedDifferences(
   hasTabLinkDivergence: (markdown: string) => boolean,
@@ -28,6 +44,14 @@ export function inlineAcceptedDifferences(
       reason:
         'CommonMark 0.31.2 (section 2.3) replaces U+0000 with U+FFFD and commonmark.js does so; synora keeps U+0000 as text',
       applies: matches(/\0/),
+    },
+    {
+      name: 'non-BMP punctuation next to an emphasis delimiter',
+      reason:
+        'CommonMark 0.31.2 classifies the character before and after a delimiter run, synora by code point (D-074 Q-13); commonmark.js reads one UTF-16 code unit, so a surrogate half of a non-BMP \\p{P}/\\p{S} character is neither punctuation nor whitespace there',
+      applies: matches(
+        /[*_](?=[\p{P}\p{S}])[\u{10000}-\u{10FFFF}]|(?=[\p{P}\p{S}])[\u{10000}-\u{10FFFF}][*_]/u,
+      ),
     },
     {
       name: 'tab around a link destination',

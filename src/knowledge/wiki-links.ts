@@ -5,12 +5,8 @@ import type {
   TableRowNode,
   WikiLinkNode,
 } from '../markdown/ast.js';
-import { findWikiLinkRanges, type WikiLinkCharacter } from '../markdown/wiki-link-syntax.js';
+import type { WikiLinkCharacter } from '../markdown/wiki-link-syntax.js';
 import type { WikiLinkOccurrence } from './types.js';
-
-interface RunCharacter extends WikiLinkCharacter {
-  offset: number;
-}
 
 interface LinkParts {
   target: string;
@@ -149,32 +145,15 @@ class WikiLinkCollector {
 
   private visitInlines(nodes: readonly InlineNode[], inTableCell: boolean): void {
     const frames: InlineFrame[] = [{ nodes, index: 0 }];
-    let run: RunCharacter[] = [];
     for (let frame = frames.at(-1); frame !== undefined; frame = frames.at(-1)) {
       const node = frame.nodes[frame.index];
       if (node === undefined) {
-        this.collectFromRun(run, inTableCell);
-        run = [];
         frames.pop();
         continue;
       }
       frame.index += 1;
       switch (node.type) {
-        case 'text':
-          for (let index = 0; index < node.value.length; index++) {
-            run.push({
-              char: node.value[index] as string,
-              offset: node.span.start + index,
-              escaped: false,
-            });
-          }
-          break;
-        case 'escape':
-          run.push({ char: node.value, offset: node.span.start + 1, escaped: true });
-          break;
         case 'wikiLink':
-          this.collectFromRun(run, inTableCell);
-          run = [];
           this.recordNode(node, inTableCell);
           break;
         case 'link':
@@ -183,33 +162,18 @@ class WikiLinkCollector {
         case 'strong':
         case 'strikethrough':
         case 'highlight':
-          this.collectFromRun(run, inTableCell);
-          run = [];
           frames.push({ nodes: node.children, index: 0 });
           break;
+        case 'text':
+        case 'escape':
         case 'softBreak':
         case 'hardBreak':
         case 'inlineCode':
         case 'htmlInline':
         case 'comment':
-          this.collectFromRun(run, inTableCell);
-          run = [];
           break;
         default:
           unreachable(node);
-      }
-    }
-  }
-
-  private collectFromRun(run: readonly RunCharacter[], inTableCell: boolean): void {
-    for (const range of findWikiLinkRanges(run)) {
-      const parts = splitWikiLink(run, range.start + 2, range.end - 2, inTableCell);
-      if (parts !== null) {
-        this.record(
-          parts,
-          (run[range.start] as RunCharacter).offset,
-          (run[range.end - 1] as RunCharacter).offset + 1,
-        );
       }
     }
   }
