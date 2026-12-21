@@ -23,7 +23,14 @@ describe('Markdown Parser — named block rules (syntax 3.2, AC-02.5; expected r
 
     expect(quote.type).toBe('blockQuote');
     expect(quote.children).toEqual([
-      { type: 'codeBlock', fenced: false, value: '  foo\n', span: expect.any(Object) },
+      {
+        type: 'codeBlock',
+        fenced: false,
+        value: '  foo\n',
+        info: null,
+        language: null,
+        span: expect.any(Object),
+      },
     ] satisfies Partial<CodeBlockNode>[]);
     expect(
       (parseMarkdown('>\tfoo').children[0] as BlockQuoteNode).children.map((block) => block.type),

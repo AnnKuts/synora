@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { Parser, type Node } from 'commonmark';
+import { Node, Parser } from 'commonmark';
 import type { BlockNode, DocumentNode, InlineNode } from '../../../src/markdown/ast.js';
 import { BLOCK_ACCEPTED_DIFFERENCES, BLOCK_ADDED_REFERENCE_TYPES } from './differential-block.js';
 import { type AcceptedDifference, BASE_REFERENCE_TYPES } from './differential-config.js';
@@ -46,8 +46,74 @@ interface InlineParserInternals {
   inlineParser: { spnl: (this: { match(pattern: RegExp): string | null }) => boolean };
 }
 
+const REFERENCE_CALLOUT_MARKER = /^[ \t]*\[![^\]\s]+\][+-]?(?=[ \t\n]|$)/;
+
+interface CalloutParts {
+  _string_content: string | null;
+  _calloutTitle?: Node;
+  _calloutBodyEmpty?: boolean;
+  _isCalloutTitle?: boolean;
+}
+
+function parts(node: Node): CalloutParts {
+  return node as unknown as CalloutParts;
+}
+
+function startsCallout(block: Node): boolean {
+  const quote = block.parent;
+  return (
+    block.type === 'paragraph' &&
+    quote?.type === 'block_quote' &&
+    block.prev === null &&
+    block.sourcepos[0][0] === quote.sourcepos[0][0]
+  );
+}
+
+function parseCalloutTitlesSeparately(parser: Parser): void {
+  const inline = (parser as unknown as { inlineParser: { parse(block: Node): void } }).inlineParser;
+  const parse = inline.parse.bind(inline);
+  inline.parse = (block: Node) => {
+    const raw = parts(block)._string_content ?? '';
+    const lineEnd = raw.indexOf('\n');
+    const firstLine = lineEnd === -1 ? raw : raw.slice(0, lineEnd);
+    const marker = startsCallout(block) ? REFERENCE_CALLOUT_MARKER.exec(firstLine) : null;
+    if (marker === null) {
+      parse(block);
+      return;
+    }
+    const title = new Node('paragraph', block.sourcepos);
+    parts(title)._string_content = firstLine
+      .slice(marker[0].length)
+      .replace(/^[ \t]+|[ \t]+$/g, '');
+    parse(title);
+    parts(title)._isCalloutTitle = true;
+    const body = lineEnd === -1 ? '' : raw.slice(lineEnd + 1);
+    parts(block)._string_content = body;
+    parse(block);
+    parts(block)._calloutTitle = title;
+    parts(block)._calloutBodyEmpty = body.trim() === '';
+  };
+}
+
+function separateCalloutTitles(document: Node): Node {
+  const paragraphs: Node[] = [];
+  const walker = document.walker();
+  for (let event = walker.next(); event !== null; event = walker.next()) {
+    if (event.entering && parts(event.node)._calloutTitle !== undefined) {
+      paragraphs.push(event.node);
+    }
+  }
+  for (const paragraph of paragraphs) {
+    paragraph.insertBefore(parts(paragraph)._calloutTitle as Node);
+    if (parts(paragraph)._calloutBodyEmpty === true) paragraph.unlink();
+  }
+  return document;
+}
+
 const referenceParser = new Parser();
+parseCalloutTitlesSeparately(referenceParser);
 const specLinkWhitespaceParser = new Parser();
+parseCalloutTitlesSeparately(specLinkWhitespaceParser);
 (specLinkWhitespaceParser as unknown as InlineParserInternals).inlineParser.spnl = function () {
   this.match(SPEC_LINK_WHITESPACE);
   return true;
@@ -89,10 +155,17 @@ function referenceShape(node: Node): Shape {
       return {
         type: 'list',
         ordered: node.listType === 'ordered',
+        start: node.listStart,
+        tight: node.listTight,
         children: referenceChildren(node),
       };
     case 'code_block':
-      return { type: 'code_block', fenced: node.info !== null, value: node.literal ?? '' };
+      return {
+        type: 'code_block',
+        fenced: node.info !== null,
+        info: node.info,
+        value: node.literal ?? '',
+      };
     case 'text':
     case 'code':
       return { type: node.type, value: node.literal ?? '' };
@@ -112,6 +185,20 @@ function referenceShape(node: Node): Shape {
       return { type: 'html_block', value: node.literal ?? '' };
     case 'html_inline':
       return { type: 'html_inline', value: htmlValue(node.literal ?? '') };
+    case 'block_quote': {
+      const first = node.firstChild;
+      if (first === null || parts(first)._isCalloutTitle !== true) {
+        return { type: 'block_quote', children: referenceChildren(node) };
+      }
+      const rest: Shape[] = [];
+      for (let child = first.next; child !== null; child = child.next) {
+        rest.push(referenceShape(child));
+      }
+      return {
+        type: 'callout',
+        children: [{ type: 'callout_title', children: referenceChildren(first) }, ...rest],
+      };
+    }
     default:
       return { type: node.type, children: referenceChildren(node) };
   }
@@ -130,14 +217,16 @@ function usesOnlySupportedTypes(node: Node): boolean {
 }
 
 export function referenceDocument(markdown: string): Node {
-  return referenceParser.parse(markdown);
+  return separateCalloutTitles(referenceParser.parse(markdown));
 }
 
 export function hasTabLinkDivergence(markdown: string): boolean {
   return (
     markdown.includes('\t') &&
-    JSON.stringify(referenceShape(referenceParser.parse(markdown))) !==
-      JSON.stringify(referenceShape(specLinkWhitespaceParser.parse(markdown)))
+    JSON.stringify(referenceShape(referenceDocument(markdown))) !==
+      JSON.stringify(
+        referenceShape(separateCalloutTitles(specLinkWhitespaceParser.parse(markdown))),
+      )
   );
 }
 
@@ -282,18 +371,34 @@ function blockShape(node: BlockNode): Shape {
       return {
         type: 'list',
         ordered: node.ordered,
+        ...(node.start === undefined ? {} : { start: node.start }),
+        ...(node.tight === undefined ? {} : { tight: node.tight }),
         children: node.children.map((item) => ({
           type: 'item',
           children: item.children.map(blockShape),
         })),
       };
     case 'blockQuote':
-    case 'callout':
       return { type: 'block_quote', children: node.children.map(blockShape) };
+    case 'callout':
+      return {
+        type: 'callout',
+        children: [
+          ...(node.title === undefined
+            ? []
+            : [{ type: 'callout_title', children: inlineShapes(node.title ?? []) }]),
+          ...node.children.map(blockShape),
+        ],
+      };
     case 'thematicBreak':
       return { type: 'thematic_break', children: [] };
     case 'codeBlock':
-      return { type: 'code_block', fenced: node.fenced, value: node.value };
+      return {
+        type: 'code_block',
+        fenced: node.fenced,
+        ...(node.info === undefined ? {} : { info: node.info }),
+        value: node.value,
+      };
     case 'htmlBlock':
       return { type: 'html_block', value: node.value };
     case 'table':

@@ -16,12 +16,16 @@ interface Visit {
   node: SpanNode;
   parent: SourceSpan;
   insideLink: boolean;
+  insideCell?: boolean;
 }
 
 const LINE_ENDINGS = ['\n', '\r\n', '\r'];
 const HARD_BREAK = /^(?: {2,}|\\)(?:\r\n|\n|\r)$/;
 const TASK_MARKER = /^\[[ xX]\]$/;
 const SPACE_OR_TAB = /^[ \t]|[ \t]$/;
+const AFTER_TASK_MARKER = /^[ \t]+(?:(?:\r\n|\n|\r)[ \t>]*)?$/;
+const LINE_ENDING = /[\r\n]/;
+const FIRST_WORD = /^[^ \t]+/;
 
 function label(node: SpanNode): string {
   return `${node.type}@${node.span.start}-${node.span.end}`;
@@ -97,7 +101,13 @@ function sideSpans(node: SpanNode): [string, SourceSpan][] {
   }
 }
 
-function leafViolation(source: string, node: SpanNode): string | null {
+function codeValue(slice: string, insideCell: boolean): string {
+  const inner = slice.replace(/^(`+)([\s\S]*)\1$/, '$2');
+  const stripped = /^ [\s\S]* $/.test(inner) && /[^ ]/.test(inner) ? inner.slice(1, -1) : inner;
+  return insideCell ? stripped.replace(/\\\|/g, '|') : stripped;
+}
+
+function leafViolation(source: string, node: SpanNode, insideCell = false): string | null {
   const slice = source.slice(node.span.start, node.span.end);
   switch (node.type) {
     case 'text':
@@ -110,7 +120,12 @@ function leafViolation(source: string, node: SpanNode): string | null {
     case 'hardBreak':
       return HARD_BREAK.test(slice) ? null : 'does not cover spaces or "\\" plus a line ending';
     case 'inlineCode':
-      return wrapped(slice, '`', '`') ? null : 'is not delimited by backticks';
+      if (!wrapped(slice, '`', '`')) return 'is not delimited by backticks';
+      return LINE_ENDING.test(slice) || node.value === codeValue(slice, insideCell)
+        ? null
+        : insideCell
+          ? 'value differs from its slice with "\\|" decoded (GFM table cell)'
+          : 'value differs from its slice';
     case 'link':
       return wrapped(slice, '[', ')') ? null : 'is not "[…)"';
     case 'image':
@@ -149,6 +164,97 @@ function zeroLengthViolation(source: string, node: SpanNode): string | null {
   return 'zero-length span';
 }
 
+function fieldViolations(source: string, node: SpanNode): string[] {
+  switch (node.type) {
+    case 'list':
+      return [
+        ...(node.start === undefined ? ['start is undefined'] : []),
+        ...(node.tight === undefined ? ['tight is undefined'] : []),
+        ...(node.start !== undefined && node.ordered !== (node.start !== null)
+          ? ['start must be a number exactly for ordered lists']
+          : []),
+      ];
+    case 'listItem':
+      return node.task === undefined ? ['task is undefined'] : [];
+    case 'codeBlock': {
+      const violations = [
+        ...(node.info === undefined ? ['info is undefined'] : []),
+        ...(node.language === undefined ? ['language is undefined'] : []),
+      ];
+      if (node.info === undefined || node.language === undefined) return violations;
+      if (!node.fenced && node.info !== null) violations.push('indented code has an info string');
+      if (node.fenced && node.info === null) violations.push('fenced code has a null info string');
+      if (node.info !== null && SPACE_OR_TAB.test(node.info)) {
+        violations.push('info string is not trimmed');
+      }
+      if (node.language !== (FIRST_WORD.exec(node.info ?? '')?.[0] ?? null)) {
+        violations.push('language is not the first word of the info string');
+      }
+      return violations;
+    }
+    case 'callout':
+      return calloutViolations(source, node);
+    case 'table':
+      return tableViolations(node);
+    case 'tableRow':
+      return LINE_ENDING.test(source.slice(node.span.start, node.span.end))
+        ? ['row contains a line ending']
+        : [];
+    case 'tableCell': {
+      const slice = source.slice(node.span.start, node.span.end);
+      return slice.startsWith('|') || (slice.endsWith('|') && !slice.endsWith('\\|'))
+        ? ['cell span includes a splitting "|"']
+        : [];
+    }
+    default:
+      return [];
+  }
+}
+
+function tableViolations(node: SpanNode & { type: 'table' }): string[] {
+  const violations: string[] = [];
+  if (node.header.span.start !== node.span.start)
+    violations.push('header does not start the table');
+  if (node.delimiterSpan.start < node.header.span.end) {
+    violations.push('delimiterSpan starts before the header ends');
+  }
+  const first = node.rows[0];
+  if (first !== undefined && node.delimiterSpan.end > first.span.start) {
+    violations.push('delimiterSpan ends after the first body row starts');
+  }
+  const last = node.rows.at(-1)?.span.end ?? node.delimiterSpan.end;
+  if (last !== node.span.end) violations.push('table span does not end at its last row');
+  return violations;
+}
+
+function calloutViolations(source: string, node: SpanNode & { type: 'callout' }): string[] {
+  const violations = [
+    ...(node.title === undefined ? ['title is undefined'] : []),
+    ...(node.titleSpan === undefined ? ['titleSpan is undefined'] : []),
+  ];
+  const title = node.title ?? null;
+  const titleSpan = node.titleSpan ?? null;
+  if (title === null && titleSpan !== null) violations.push('titleSpan without title');
+  if (title !== null && titleSpan !== null) {
+    const [first, last] = [title[0], title.at(-1)];
+    if (first?.span.start !== titleSpan.start || last?.span.end !== titleSpan.end) {
+      violations.push('titleSpan does not cover exactly the title inlines');
+    }
+    if (LINE_ENDING.test(source.slice(node.span.start, titleSpan.end))) {
+      violations.push('title is not on the [!type] line');
+    }
+  }
+  const firstChild = node.children[0];
+  if (
+    node.title !== undefined &&
+    firstChild !== undefined &&
+    !LINE_ENDING.test(source.slice(node.span.start, firstChild.span.start))
+  ) {
+    violations.push('first child starts on the [!type] line');
+  }
+  return violations;
+}
+
 function containmentViolations(node: SpanNode, insideLink: boolean): string[] {
   const violations: string[] = [];
   if (node.type === 'link' && insideLink) violations.push('link inside a link');
@@ -183,7 +289,8 @@ export function spanViolations(source: string, root: SpanNode, parent: SourceSpa
     if (!inside(node.span, visit.parent)) report(node, 'outside its parent or reversed');
     for (const message of [
       zeroLengthViolation(source, node),
-      leafViolation(source, node),
+      leafViolation(source, node, visit.insideCell === true),
+      ...fieldViolations(source, node),
       ...containmentViolations(node, visit.insideLink),
     ]) {
       if (message !== null) report(node, message);
@@ -208,6 +315,14 @@ export function spanViolations(source: string, root: SpanNode, parent: SourceSpa
       if (children.some((child) => child.span.start < node.task!.span.end)) {
         report(node, 'a child starts before the task marker ends');
       }
+      const first = children[0];
+      if (
+        first?.type !== 'paragraph' ||
+        !AFTER_TASK_MARKER.test(source.slice(node.task.span.end, first.span.start)) ||
+        /^[ \t\r\n]/.test(source.slice(first.span.start, first.span.end))
+      ) {
+        report(node, 'first paragraph does not start at the first content after the task marker');
+      }
     }
     const insideLink = visit.insideLink || node.type === 'link';
     if (node.type === 'callout' && node.title !== undefined && node.title !== null) {
@@ -227,7 +342,12 @@ export function spanViolations(source: string, root: SpanNode, parent: SourceSpa
       }
     }
     for (let index = children.length - 1; index >= 0; index--) {
-      pending.push({ node: children[index] as SpanNode, parent: node.span, insideLink });
+      pending.push({
+        node: children[index] as SpanNode,
+        parent: node.span,
+        insideLink,
+        insideCell: visit.insideCell === true || node.type === 'tableCell',
+      });
     }
   }
   return violations;

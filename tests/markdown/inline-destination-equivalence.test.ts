@@ -163,21 +163,21 @@ const LINE_ENDINGS = { LF: '\n', CRLF: '\r\n', CR: '\r' } as const;
 
 const RECORDED_SPEC: Record<string, Recorded> = {
   LF: {
-    trees: 'fc89141cba2c65ced35c51e4ed48253c87fc0b1b0492b3fba7bf4a04ddb04c12',
+    trees: '39333055a52ee897a0480d26d4a1d0684a48954c0533e0948b4cb45a1fb14c22',
     occurrences: '43ccc2761c9b54e87b431f7a059b55fb80a1d505f28410ad87094bdd2992c88e',
     links: 'a461534cd93ea0c96e90a3ebe0b2cdf3642121c4ca7caf6531ab7551a4145f54',
     edges: '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945',
     edgeCount: 0,
   },
   CRLF: {
-    trees: 'df16d2261bc2dd97a8e6cd62466e3b02fa54827640f46680014b783f0c6a6767',
+    trees: 'b89614d6deca6edf72000214e1b9c05bc28bfc272e32dd166f69fbb4afb5b915',
     occurrences: '924f9987b000b1c3f59cabbfdce72004a6dfada51ec0f8d44474b0e9d3b071ae',
     links: '4ccff210c88ab7d7af95a9eed7c49317c354a1e31a556aeedc8bc28740b9681d',
     edges: '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945',
     edgeCount: 0,
   },
   CR: {
-    trees: 'fc89141cba2c65ced35c51e4ed48253c87fc0b1b0492b3fba7bf4a04ddb04c12',
+    trees: '39333055a52ee897a0480d26d4a1d0684a48954c0533e0948b4cb45a1fb14c22',
     occurrences: '43ccc2761c9b54e87b431f7a059b55fb80a1d505f28410ad87094bdd2992c88e',
     links: 'a461534cd93ea0c96e90a3ebe0b2cdf3642121c4ca7caf6531ab7551a4145f54',
     edges: '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945',
@@ -186,14 +186,14 @@ const RECORDED_SPEC: Record<string, Recorded> = {
 };
 const RECORDED_GENERATED: Record<string, Recorded> = {
   'legacy-property tokens (seed 20261219)': {
-    trees: '24f1eb7b0d3dcc52926a90af75202dfd9f9961ee0abd27e1b5f632861cd4aa72',
-    occurrences: 'daff4c13a0fe18e9fcf5608cad3e3e957836054599d5b3c4338f89eeca8bbbba',
-    links: '5ce9cadc01c6a44ea7b884af83a12ca32c9d16c5f05bd3db49b323ee86d94c24',
-    edges: 'b0f0ec9d3cffaa8a4c934505c7f9bc962736d14c929e2c05ee231e9adc1cef26',
-    edgeCount: 1373,
+    trees: '0ed7868a6a62028eb292c702f09062ca776cb1ca66348b3f542ba19f2bbd8a52',
+    occurrences: '18d50989e0e944d14bd5dae8b17040c9b3befb7df25076ab7833c2d5b39f8191',
+    links: '828e3448cebbc1a6e593dd2323886ee68df06a431aee4805d1e8d5e00573af5b',
+    edges: '8dc3b0497fc2ff2eb03bc56192ec4f87313728a66d2898432ef16ef724188208',
+    edgeCount: 1374,
   },
   'link-destination tokens (seed 20261220)': {
-    trees: 'c685b9e4e4788c732cf00271f1b0d06bc2f2373b458bfb1b96be9394b7a2c493',
+    trees: '9d4f70ac2f68753bbf66da771d0bddcb0ba8b924df960bb570505f12bacd9d6a',
     occurrences: '283518bb6b64c80ceea11fab6b53041003019eb501ad8f60e83668bd2068a732',
     links: 'ead938dabddd83237470fa7de55dc16b094bb0da4e26606009af619a3787216f',
     edges: '4acb5f9137d861ea9265dc4fde54a7f3a15ff2a07b78a961671a8cfd234b5277',
@@ -201,7 +201,7 @@ const RECORDED_GENERATED: Record<string, Recorded> = {
   },
 };
 
-describe('MD-DF01.3 / MD-DF01.5 regression oracle: trees, occurrences and graph equal the pre-change parser (recorded at e129f04)', () => {
+describe('MD-DF01.3 / MD-DF01.5 regression oracle: trees, occurrences and graph equal the pre-change parser (recorded with the e129f04 inline parser on the CP2 merge tree)', () => {
   it.each(Object.entries(LINE_ENDINGS))(
     'keeps trees, occurrences, resolutions and edges of all 652 CommonMark examples with %s line endings',
     (name, ending) => {

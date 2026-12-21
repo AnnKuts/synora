@@ -20,6 +20,7 @@ import {
   isSlotCharacter,
   slotCharacter,
 } from '../editor/inline-format.js';
+import type { TableCellNode, TableNode } from '../../../../src/markdown/ast.js';
 
 const MAX_DEPTH = 64;
 const MARKDOWN_EXTENSION = /\.md$/;
@@ -453,6 +454,45 @@ function table(node: ParagraphNode, context: Context, text: string): ReactNode {
   );
 }
 
+function nodeAlignment(
+  align: TableNode['align'][number] | undefined,
+): { textAlign: 'left' | 'center' | 'right' } | undefined {
+  return align === null || align === undefined ? undefined : { textAlign: align };
+}
+
+function tableNode(node: TableNode, context: Context, text: string): ReactNode {
+  const content = (cell: TableCellNode | undefined) =>
+    cell === undefined
+      ? null
+      : (inlines(cell.children, context) ?? text.slice(cell.span.start, cell.span.end));
+  return (
+    <div className="md-table">
+      <table>
+        <thead>
+          <tr>
+            {node.align.map((align, index) => (
+              <th key={index} style={nodeAlignment(align)}>
+                {content(node.header.cells[index])}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {node.rows.map((row, rowIndex) => (
+            <tr key={rowIndex}>
+              {node.align.map((align, index) => (
+                <td key={index} style={nodeAlignment(align)}>
+                  {content(row.cells[index])}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 const TASK_MARKER = /^\[([ xX])\][ \t]/;
 
 function taskState(
@@ -614,6 +654,7 @@ function block(node: BlockNode, context: Context, text: string, depth: number): 
     case 'htmlBlock':
       return <pre className="md-code">{node.value}</pre>;
     case 'table':
+      return tableNode(node, context, text);
     case 'commentBlock':
       return <pre className="md-code">{text.slice(node.span.start, node.span.end)}</pre>;
     default: {

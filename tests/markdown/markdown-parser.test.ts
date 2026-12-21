@@ -446,10 +446,13 @@ describe('Markdown Parser — source spans', () => {
       {
         type: 'list',
         ordered: false,
+        start: null,
+        tight: true,
         span: { start: 26, end: 32 },
         children: [
           {
             type: 'listItem',
+            task: null,
             span: { start: 26, end: 32 },
             children: [
               {
@@ -579,7 +582,7 @@ describe('Markdown Parser — block quotes and callouts (EXT-01, CommonMark 0.31
     expect(codeValues('> ~~~\n> [[x]]\n> ~~~\n>     [[y]]')).toEqual(['[[x]]\n', '[[y]]\n']);
   });
 
-  it('reads an Obsidian callout as a callout node with its type and fold marker; the marker stays in the first paragraph', () => {
+  it('reads an Obsidian callout as a callout node with its type, fold marker and title; the body starts on the next line (D-084)', () => {
     const source = '> [!warning]- Careful [[A]]\n> body';
 
     expect(blocks(source)).toEqual([
@@ -587,19 +590,10 @@ describe('Markdown Parser — block quotes and callouts (EXT-01, CommonMark 0.31
         type: 'callout',
         calloutType: 'warning',
         fold: '-',
+        title: [text('Careful ', 14), wikiLink('[[A]]', 22)],
+        titleSpan: { start: 14, end: 27 },
         span: { start: 0, end: 34 },
-        children: [
-          {
-            type: 'paragraph',
-            span: { start: 2, end: 34 },
-            children: [
-              text('[!warning]- Careful ', 2),
-              wikiLink('[[A]]', 22),
-              { type: 'softBreak', span: { start: 27, end: 28 } },
-              text('body', 30),
-            ],
-          },
-        ],
+        children: [paragraph('body', 30)],
       },
     ]);
     expect(only('> [!note]', 'callout')).toMatchObject({ calloutType: 'note', fold: null });
