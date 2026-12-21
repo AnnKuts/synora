@@ -104,9 +104,9 @@ describe('MD-01b.7 formatting nodes render through their children (D-089)', () =
     expect(html.endsWith(' a</em> a</em>')).toBe(true);
   });
 
-  it('shows the source text inside the element when its children need more slots than exist', () => {
+  it('renders all 6,500 code spans inside one element as code: the slot limit is gone with the slot mechanism (MD-04a scope 4, D-089)', () => {
     const source = `**${'`c` '.repeat(6500)}x**`;
-    expect(paragraph(source)).toBe(`<strong>${source}</strong>`);
+    expect(paragraph(source)).toBe(`<strong>${'<code>c</code> '.repeat(6500)}x</strong>`);
   });
 
   it('keeps formatting inside one table cell and shows the delimiters of a node crossing cells as text', () => {

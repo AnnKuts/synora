@@ -55,7 +55,7 @@ function single(source: string, children: InlineNode[]): DocumentNode {
   return { type: 'document', span: { start: 0, end: source.length }, children: [paragraph] };
 }
 
-describe('MarkdownView fallback for AST nodes the renderer does not handle yet (MD-A, until MD-04a/04b)', () => {
+describe('MarkdownView on hand-built AST nodes (MD-A fallback cases, rendered from the AST since MD-04a)', () => {
   it('renders formatting and wiki-link nodes from their raw source slice exactly like today’s text rendering', () => {
     const source = 'a *b* **c** ~~d~~ ==e== [[X|x]] f';
     const at = (fragment: string) => source.indexOf(fragment);
@@ -85,7 +85,7 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
     );
   });
 
-  it('draws image nodes through VaultImage and shows comments and hard breaks as their raw source text (known interim degradation)', () => {
+  it('draws image nodes through VaultImage, hides a comment (D-095) and renders a hard break as <br> (MD-04a)', () => {
     const source = 'p ![alt](i.png) %%c%%\\\nq';
     const imageStart = source.indexOf('![');
     const commentStart = source.indexOf('%%');
@@ -106,11 +106,11 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
     ]);
 
     expect(render(source, document)).toBe(
-      '<div class="markdown"><p>p <img class="md-image" src="/vault/i.png" alt="alt" loading="lazy"/> %%c%%\\\nq</p></div>',
+      '<div class="markdown"><p>p <img class="md-image" src="/vault/i.png" alt="alt" loading="lazy"/> <br/>q</p></div>',
     );
   });
 
-  it('MD-01a-r.3: draws a pre-track "!" text followed by a link node as one VaultImage with its destination and alt text (legacy branch, D-085)', () => {
+  it('MD-01a-r.3 (MD-04a scope 4, D-089): a "!" text followed by a link node stays text and a link, since images come only from image nodes', () => {
     const pretrack = (marker: string): [string, DocumentNode] => {
       const source = `p ${marker}[a\`c\`\nb](sub/i.png) q`;
       const linkStart = source.indexOf('[');
@@ -141,9 +141,9 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
     const [imageSource, imageTree] = pretrack('!');
     const html = render(imageSource, imageTree);
     expect(html).toBe(
-      '<div class="markdown"><p>p <img class="md-image" src="/vault/sub/i.png" alt="acb" loading="lazy"/> q</p></div>',
+      '<div class="markdown"><p>p !<span class="md-link" title="sub/i.png">a<code>c</code><br class="md-soft-break"/>b</span> q</p></div>',
     );
-    expect(html.match(/<img /g)).toHaveLength(1);
+    expect(html).not.toContain('<img');
 
     const [linkSource, linkTree] = pretrack('?');
     const control = render(linkSource, linkTree);
@@ -151,7 +151,7 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
     expect(control).toContain('<p>p ?<span class="md-link" title="sub/i.png">a<code>c</code>');
   });
 
-  it('renders a table node from its cells (D-089 replaces the raw-text fallback) and a comment block node as escaped raw text', () => {
+  it('renders a table node from its cells with escaped HTML (D-089) and hides a comment block node (D-095)', () => {
     const source = '| <b>a</b> |\n|---|\n\n%%\nx\n%%';
     const tableEnd = source.indexOf('\n\n');
     const document: DocumentNode = {
@@ -181,7 +181,7 @@ describe('MarkdownView fallback for AST nodes the renderer does not handle yet (
     };
 
     expect(render(source, document)).toBe(
-      '<div class="markdown"><div class="md-table"><table><thead><tr><th>&lt;b&gt;a&lt;/b&gt;</th></tr></thead><tbody></tbody></table></div><pre class="md-code">%%\nx\n%%</pre></div>',
+      '<div class="markdown"><div class="md-table"><table><thead><tr><th>&lt;b&gt;a&lt;/b&gt;</th></tr></thead><tbody></tbody></table></div></div>',
     );
   });
 
