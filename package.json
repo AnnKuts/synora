@@ -39,6 +39,8 @@
     "test": "vitest run",
     "test:e2e:electron": "electron tools/graph-viewer/tests/note-management.electron.cjs",
     "test:fuzz": "node tests/support/run-fuzz.mjs",
+    "test:compat": "vitest run --config vitest.compat.config.ts",
+    "test:compat:fuzz": "node tests/support/run-fuzz.mjs --config vitest.compat.config.ts",
     "format": "prettier --ignore-path .prettierignore --write .",
     "format:check": "prettier --ignore-path .prettierignore --check .",
     "test:coverage": "vitest run --coverage",
