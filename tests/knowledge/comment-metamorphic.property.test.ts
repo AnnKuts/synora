@@ -4,6 +4,7 @@ import { KnowledgeGraph } from '../../src/engine/knowledge-graph.js';
 import { parseNote } from '../../src/knowledge/knowledge-parser.js';
 import type { WikiLinkOccurrence } from '../../src/knowledge/types.js';
 import { runs } from '../support/property.js';
+import { reach, share } from '../support/reach.js';
 
 const PATH = 'N.md';
 
@@ -127,5 +128,30 @@ describe('MD-03.3 metamorphic: a closed comment hides exactly its wiki-like text
     expect(reach.block).toBeGreaterThan(50);
     expect(reach.quote).toBeGreaterThan(50);
     expect(reach.withLinks).toBeGreaterThan(100);
+  });
+});
+
+describe('MD-F.3 generator reach (fc.statistics): planted comments', () => {
+  it('reaches every comment form, every target and surrounding text with links', () => {
+    const shares = reach(
+      fc.tuple(surrounding, surrounding, target, form),
+      ([before, after, name, shape]) => [
+        `form: ${shape}`,
+        `target: ${name}`,
+        occurrences(plant(before, after, name, shape).without).length > 0
+          ? 'surrounding links'
+          : 'no surrounding link',
+      ],
+      runs(20261222, 400),
+    );
+    expect(share(shares, 'form: inline')).toBeGreaterThan(20);
+    expect(share(shares, 'form: block')).toBeGreaterThan(20);
+    expect(share(shares, 'form: quote')).toBeGreaterThan(20);
+    expect(share(shares, 'target: T')).toBeGreaterThan(10);
+    expect(share(shares, 'target: A')).toBeGreaterThan(10);
+    expect(share(shares, 'target: Graph Theory')).toBeGreaterThan(10);
+    expect(share(shares, 'target: B|label')).toBeGreaterThan(10);
+    expect(share(shares, 'target: T#h')).toBeGreaterThan(10);
+    expect(share(shares, 'surrounding links')).toBeGreaterThan(50);
   });
 });

@@ -6,15 +6,14 @@ import { parseNote } from '../../src/knowledge/knowledge-parser.js';
 import type { KnowledgeNote } from '../../src/knowledge/types.js';
 import { KnowledgeGraph } from '../../src/engine/knowledge-graph.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
-import {
-  commentSpans,
-  type LegacyComparison,
-  legacyModelProblems,
-} from '../knowledge/support/legacy-model.js';
-import { parseMarkdown as legacyParseMarkdown } from '../support/legacy-markdown/markdown-parser.js';
-import { extractWikiLinks as legacyExtractWikiLinks } from '../support/legacy-markdown/wiki-links.js';
+import type { SourceSpan } from '../../src/markdown/ast.js';
+import { descendants } from './support/ast-walk.js';
 import { allSpecExamples } from './support/commonmark-reference.js';
 import { PRE_COMMENT_LEGACY_PROPERTY } from './support/pre-comment-references.js';
+import {
+  PRE_TRACK_COMMENT_DOCUMENTS,
+  type PreTrackOccurrence,
+} from './support/pre-track-occurrences.js';
 
 const LEGACY_PROPERTY_TOKENS = [
   '[[',
@@ -231,19 +230,43 @@ function documentDigest(content: string, index: number): string {
   return digest([tree, links]).slice(0, 32);
 }
 
-function legacyComparison(content: string): LegacyComparison {
-  const { bodyStart } = readFrontmatter(content);
-  const body = content.slice(bodyStart);
-  const legacyDocument = legacyParseMarkdown(body);
-  return {
-    content,
-    bodyStart,
-    current: parseNote({ relativePath: 'gen/x.md', fileName: 'x.md', content }).wikiLinks,
-    currentDocument: parseMarkdown(body),
-    legacy: legacyExtractWikiLinks(legacyDocument, content, bodyStart, 'gen/x.md'),
-    legacyDocument,
-  };
+interface CommentSpans {
+  inline: SourceSpan[];
+  blocks: SourceSpan[];
 }
+
+function commentSpans(content: string): CommentSpans {
+  const { bodyStart } = readFrontmatter(content);
+  const spans: CommentSpans = { inline: [], blocks: [] };
+  for (const node of descendants(parseMarkdown(content.slice(bodyStart)).children)) {
+    const span = { start: node.span.start + bodyStart, end: node.span.end + bodyStart };
+    if (node.type === 'comment') spans.inline.push(span);
+    if (node.type === 'commentBlock') spans.blocks.push(span);
+  }
+  return spans;
+}
+
+function occurrenceFacts(content: string, index: number): PreTrackOccurrence[] {
+  return parseNote({
+    relativePath: `gen/${index}.md`,
+    fileName: `${index}.md`,
+    content,
+  }).wikiLinks.map((link) => [
+    link.raw,
+    link.span.start,
+    link.span.end,
+    link.target,
+    link.heading,
+    link.label,
+  ]);
+}
+
+const REVEALED_FROM_PRE_TRACK_CODE: Readonly<Record<number, readonly PreTrackOccurrence[]>> = {
+  1462: [
+    ['[[A#h]]', 66, 73, 'A', 'h', null],
+    ['[[A#h|l]]', 100, 109, 'A', 'h', 'l'],
+  ],
+};
 
 function sortedEdgeDigest(pairs: ReadonlyArray<readonly [string, string]>): string {
   const keyed = pairs.map((pair) => [JSON.stringify(pair), pair] as const);
@@ -275,24 +298,34 @@ describe('MD-03-r (D-096 item 6): the legacy-property group against references c
     expect(differing).toEqual([]);
   });
 
-  it('a %% document without a comment node keeps its dev@025725d digest; one with a comment is explained by the legacy model', () => {
-    const reach = { plain: 0, commented: 0 };
+  it('a %% document without a comment node keeps its dev@025725d digest; one with a comment keeps every frozen pre-track occurrence outside its comments, drops those inside, and adds only links revealed from pre-track code (Q-1)', () => {
+    const reach = { plain: 0, commented: 0, dropped: 0 };
     for (const index of percent) {
       const content = contents[index] as string;
-      const comparison = legacyComparison(content);
-      const spans = commentSpans(comparison.currentDocument);
-      if (spans.inline.length + spans.blocks.length === 0) {
+      const spans = commentSpans(content);
+      const all = [...spans.inline, ...spans.blocks];
+      if (all.length === 0) {
         reach.plain += 1;
         expect([index, documentDigest(content, index)]).toEqual([
           index,
           PRE_COMMENT_LEGACY_PROPERTY.documents[index],
         ]);
-      } else {
-        reach.commented += 1;
-        expect([index, legacyModelProblems(comparison)]).toEqual([index, []]);
+        continue;
       }
+      reach.commented += 1;
+      const preTrack = PRE_TRACK_COMMENT_DOCUMENTS[index];
+      expect([index, preTrack === undefined]).toEqual([index, false]);
+      const kept = (preTrack ?? []).filter(
+        ([, start, end]) => !all.some((span) => start < span.end && span.start < end),
+      );
+      reach.dropped += (preTrack ?? []).length - kept.length;
+      const expected = [...kept, ...(REVEALED_FROM_PRE_TRACK_CODE[index] ?? [])].sort(
+        (a, b) => a[1] - b[1],
+      );
+      expect([index, occurrenceFacts(content, index)]).toEqual([index, expected]);
     }
-    expect(reach).toEqual({ plain: 323, commented: 43 });
+    expect(reach).toEqual({ plain: 323, commented: 43, dropped: 27 });
+    expect(Object.keys(PRE_TRACK_COMMENT_DOCUMENTS)).toHaveLength(43);
   });
 
   it('the 1374 → 1366 edge change: exactly eight removed Q-1 edges, each with every pre-track occurrence inside a comment; none added', () => {
@@ -315,23 +348,15 @@ describe('MD-03-r (D-096 item 6): the legacy-property group against references c
       PRE_COMMENT_LEGACY_PROPERTY.sortedEdges,
     );
     for (const { document, target, comment } of REMOVED_EDGES) {
-      const comparison = legacyComparison(contents[document] as string);
-      const spans = commentSpans(comparison.currentDocument);
+      const spans = commentSpans(contents[document] as string);
       const hiding = comment === 'comment' ? spans.inline : spans.blocks;
-      const toTarget = comparison.legacy.filter((link) => `${link.target}.md` === target);
+      const toTarget = (PRE_TRACK_COMMENT_DOCUMENTS[document] ?? []).filter(
+        (link) => `${link[3]}.md` === target,
+      );
       expect([document, target, toTarget.length > 0]).toEqual([document, target, true]);
-      for (const link of toTarget) {
-        const inside = hiding.some(
-          (span) =>
-            span.start + comparison.bodyStart <= link.span.start &&
-            link.span.end <= span.end + comparison.bodyStart,
-        );
-        expect([document, link.raw, link.span.start, inside]).toEqual([
-          document,
-          link.raw,
-          link.span.start,
-          true,
-        ]);
+      for (const [raw, start, end] of toTarget) {
+        const inside = hiding.some((span) => span.start <= start && end <= span.end);
+        expect([document, raw, start, inside]).toEqual([document, raw, start, true]);
       }
     }
   });

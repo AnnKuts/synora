@@ -4,9 +4,6 @@ import type { WikiLinkOccurrence } from '../../src/knowledge/types.js';
 import type { DocumentNode } from '../../src/markdown/ast.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
 import { expectWellFormedSpans } from '../markdown/support/spans.js';
-import { parseMarkdown as legacyParseMarkdown } from '../support/legacy-markdown/markdown-parser.js';
-import { extractWikiLinks as legacyExtractWikiLinks } from '../support/legacy-markdown/wiki-links.js';
-import { legacyModelProblems } from './support/legacy-model.js';
 
 const PATH = 'N.md';
 
@@ -65,32 +62,10 @@ function occurrence(expected: Expected): WikiLinkOccurrence {
   };
 }
 
-function expectException(
-  content: string,
-  blocks: unknown[],
-  current: Expected[],
-  preTrack: Array<[raw: string, start: number]>,
-): void {
+function expectException(content: string, blocks: unknown[], current: Expected[]): void {
   const links = parseNote({ fileName: PATH, relativePath: PATH, content }).wikiLinks;
-  const legacyDocument = legacyParseMarkdown(content);
-  const legacy = legacyExtractWikiLinks(legacyDocument, content, 0, PATH);
   expect([content, tree(content)]).toEqual([content, blocks]);
   expect([content, links]).toEqual([content, current.map(occurrence)]);
-  expect([content, legacy.map((link) => [link.raw, link.span.start, link.span.end])]).toEqual([
-    content,
-    preTrack.map(([raw, start]) => [raw, start, start + raw.length]),
-  ]);
-  expect([
-    content,
-    legacyModelProblems({
-      content,
-      bodyStart: 0,
-      current: links,
-      currentDocument: parseMarkdown(content),
-      legacy,
-      legacyDocument,
-    }),
-  ]).toEqual([content, []]);
 }
 
 describe('D-096 item 2 K1: re-pairing inside the inline content that holds a closed comment (executed on 025725d and now)', () => {
@@ -107,10 +82,6 @@ describe('D-096 item 2 K1: re-pairing inside the inline content that holds a clo
         ]),
       ],
       [{ raw: '[[C]]', start: 16, target: 'C' }],
-      [
-        ['[[B]]', 8],
-        ['[[C]]', 16],
-      ],
     );
   });
 
@@ -126,7 +97,6 @@ describe('D-096 item 2 K1: re-pairing inside the inline content that holds a clo
         ]),
       ],
       [{ raw: '[[B]]', start: 6, target: 'B' }],
-      [],
     );
     expectException(
       '%%`%% [[B]] ` ',
@@ -139,7 +109,6 @@ describe('D-096 item 2 K1: re-pairing inside the inline content that holds a clo
         ]),
       ],
       [{ raw: '[[B]]', start: 6, target: 'B' }],
-      [],
     );
   });
 });
@@ -157,7 +126,6 @@ describe('D-096 item 2 K2: links revealed from a legacy link destination or titl
         ]),
       ],
       [{ raw: '[[B]]', start: 12, target: 'B' }],
-      [],
     );
   });
 
@@ -170,7 +138,6 @@ describe('D-096 item 2 K2: links revealed from a legacy link destination or titl
         para('21-23', [t('")', '21-23')]),
       ],
       [{ raw: '[[B]]', start: 7, target: 'B' }],
-      [],
     );
   });
 });
@@ -181,7 +148,6 @@ describe('D-096 item 2 K3: block structure after a closed comment block (D-095 i
       '%%\nx\n%%\n<span>\n[[A]]',
       [commentBlock('\nx\n', '0-7'), { type: 'htmlBlock', value: '<span>\n[[A]]', span: '8-20' }],
       [],
-      [['[[A]]', 15]],
     );
   });
 
@@ -190,7 +156,6 @@ describe('D-096 item 2 K3: block structure after a closed comment block (D-095 i
       '%%\nx\n%%\n    [[A]]',
       [commentBlock('\nx\n', '0-7'), indented('[[A]]\n', '8-17')],
       [],
-      [['[[A]]', 12]],
     );
   });
 
@@ -203,7 +168,6 @@ describe('D-096 item 2 K3: block structure after a closed comment block (D-095 i
         para('12-17', [wiki('12-17', [t('A', '14-15')])]),
       ],
       [{ raw: '[[A]]', start: 12, target: 'A' }],
-      [['[[A]]', 12]],
     );
   });
 
@@ -216,7 +180,6 @@ describe('D-096 item 2 K3: block structure after a closed comment block (D-095 i
         indented('[[A]]\n', '12-21'),
       ],
       [],
-      [['[[A]]', 16]],
     );
   });
 
@@ -229,7 +192,6 @@ describe('D-096 item 2 K3: block structure after a closed comment block (D-095 i
         para('14-21', [wiki('14-19', [t('A', '16-17')]), t(' `', '19-21')]),
       ],
       [{ raw: '[[A]]', start: 14, target: 'A' }],
-      [],
     );
   });
 
@@ -242,7 +204,6 @@ describe('D-096 item 2 K3: block structure after a closed comment block (D-095 i
         para('11-26', [wiki('11-16', [t('A', '13-14')]), t(' ', '16-17'), code('[[B]]', '17-26')]),
       ],
       [{ raw: '[[A]]', start: 11, target: 'A' }],
-      [['[[B]]', 19]],
     );
   });
 
@@ -287,10 +248,6 @@ describe('D-096 item 2 K3: block structure after a closed comment block (D-095 i
         { raw: '[[B]]', start: 14, target: 'B' },
         { raw: '[[C\\|d]]', start: 26, target: 'C', label: 'd' },
       ],
-      [
-        ['[[B]]', 14],
-        ['[[C\\|d]]', 26],
-      ],
     );
   });
 });
@@ -301,7 +258,6 @@ describe('D-096 item 3: a comment opener wins over a wiki-link range (Q-1 itself
       '[[A%%x%%B]]',
       [para('0-11', [t('[[A', '0-3'), comment('x', '3-8'), t('B]]', '8-11')])],
       [],
-      [['[[A%%x%%B]]', 0]],
     );
   });
 
@@ -310,7 +266,6 @@ describe('D-096 item 3: a comment opener wins over a wiki-link range (Q-1 itself
       '[[A %% B]] c %%',
       [para('0-15', [t('[[A ', '0-4'), comment(' B]] c ', '4-15')])],
       [],
-      [['[[A %% B]]', 0]],
     );
   });
 });

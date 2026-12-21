@@ -5,6 +5,7 @@ import type { InlineNode, ParagraphNode, TextNode } from '../../src/markdown/ast
 import { EmphasisResolver } from '../../src/markdown/inline-parser.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
 import { runs } from '../support/property.js';
+import { reach, share, shareOf } from '../support/reach.js';
 import {
   acceptedDifference,
   isInSupportedSubset,
@@ -544,6 +545,27 @@ describe('MD-01b.4 formatting around and inside wiki links never changes an occu
     );
     expect(wrapped).toBeGreaterThan(100);
   });
+
+  it('MD-F.3 reach (fc.statistics): planted links inside formatting, with labels and with delimiter characters in the target', () => {
+    const shares = reach(
+      fc.array(plantedLink, { minLength: 1, maxLength: 5 }),
+      (links) => {
+        const labels = new Set<string>();
+        for (const link of links) {
+          if (link.open !== '' && link.close !== '') labels.add('wrapped on both sides');
+          if (link.label !== null) labels.add('label');
+          if (/[*_~=]/.test(link.target)) labels.add('delimiter in target');
+          if (/[\u{10000}-\u{10FFFF}]/u.test(link.target)) labels.add('non-BMP in target');
+        }
+        return labels.size === 0 ? ['plain'] : [...labels];
+      },
+      runs(20261220, 1000),
+    );
+    expect(share(shares, 'label')).toBeGreaterThan(50);
+    expect(share(shares, 'delimiter in target')).toBeGreaterThan(50);
+    expect(share(shares, 'wrapped on both sides')).toBeGreaterThan(50);
+    expect(share(shares, 'non-BMP in target')).toBeGreaterThan(30);
+  });
 });
 
 describe('MD-01b property: delimiter-dense inputs match commonmark.js 0.31.2 (independent oracle)', () => {
@@ -601,6 +623,7 @@ describe('MD-01b property: delimiter-dense inputs match commonmark.js 0.31.2 (in
     let compared = 0;
     let formatted = 0;
     let excluded = 0;
+    const config = runs(20261221, 2500);
     fc.assert(
       fc.property(markdown, (source) => {
         if (!isInSupportedSubset(source)) {
@@ -616,11 +639,30 @@ describe('MD-01b property: delimiter-dense inputs match commonmark.js 0.31.2 (in
           expectWellFormedSpans(variant, document, document.span);
         }
       }),
-      runs(20261221, 2500),
+      config,
     );
     expect(compared).toBeGreaterThan(2000);
     expect(formatted / compared).toBeGreaterThan(0.4);
-    expect(excluded).toBeLessThan(500);
+    expect(excluded).toBeLessThan(0.2 * config.numRuns);
+  });
+
+  it('MD-F.3 reach (fc.statistics): delimiter-dense inputs in and outside the supported subset', () => {
+    const shares = reach(
+      markdown,
+      (source) => {
+        if (!isInSupportedSubset(source)) return 'excluded';
+        const shape = JSON.stringify(referenceShapeOf(source));
+        const labels = [
+          ...(shape.includes('"emph"') ? ['emphasis'] : []),
+          ...(shape.includes('"strong"') ? ['strong'] : []),
+        ];
+        return labels.length === 0 ? ['compared, no formatting'] : labels;
+      },
+      runs(20261221, 2500),
+    );
+    expect(share(shares, 'excluded')).toBeLessThan(20);
+    expect(share(shares, 'emphasis')).toBeGreaterThan(10);
+    expect(share(shares, 'strong')).toBeGreaterThan(8);
   });
 
   const tildeToken = fc.constantFrom(
@@ -703,6 +745,31 @@ describe('MD-01b property: delimiter-dense inputs match commonmark.js 0.31.2 (in
       );
       expect(compared).toBeGreaterThan(500);
       expect(formatted / compared).toBeGreaterThan(0.2);
+    });
+
+    it(`MD-F.3 reach (fc.statistics): ${name} inputs compared versus filtered out`, () => {
+      const shares = reach(
+        fc
+          .array(generator, { maxLength: 20, size: 'max' })
+          .map((tokens) => `p ${tokens.join('')} q`),
+        (source) => {
+          const escaped = source.replaceAll(`\\${char}`, '');
+          if (!exactlyTwo(escaped, char) || source.includes('*')) return 'run of another length';
+          const starred = source.replaceAll(char, '*');
+          if (!isInSupportedSubset(starred) || /^\s*(?:==+|--+)\s*$/m.test(source)) {
+            return 'outside the subset or a setext line';
+          }
+          if (referenceShapeOf(starred).children?.some((block) => block.type !== 'paragraph')) {
+            return 'not a single paragraph';
+          }
+          return JSON.stringify(shapeOf(parseMarkdown(source))).includes(`"${type}"`)
+            ? 'compared, formatted'
+            : 'compared, no formatting';
+        },
+        runs(20261222, 2000),
+      );
+      expect(share(shares, 'compared, formatted')).toBeGreaterThan(8);
+      expect(shareOf(shares, 'compared')).toBeGreaterThan(40);
     });
   }
 });

@@ -178,6 +178,23 @@ function acceptedRanges(n: number): InlineNode[] {
   return expected;
 }
 
+describe('MD-F.4 wiki-link range work at four sizes: findWikiLinkRanges reads grow at most 2.05× per doubling and stay ≤ 4 per character', () => {
+  for (const [name, make] of WIKI_PATTERNS) {
+    it(`${name} at N = 2,000 / 4,000 / 8,000 / 16,000`, () => {
+      const sizes = [2000, 4000, 8000, 16000];
+      const reads = sizes.map((n) => recognizerReads(make(n)));
+      console.log(`wiki-link ranges ${name}: ${sizes.map((n, i) => `${n}:${reads[i]}`).join(' ')}`);
+      for (const [index, n] of sizes.entries()) {
+        expect(reads[index]).toBeGreaterThan(0);
+        expect(reads[index]).toBeLessThanOrEqual(4 * make(n).length);
+        if (index > 0) {
+          expect((reads[index] as number) / (reads[index - 1] as number)).toBeLessThanOrEqual(2.05);
+        }
+      }
+    });
+  }
+});
+
 describe('MD-01a-r.1 wikiLink emission work for many accepted ranges in one run (review F2)', () => {
   it('emits N wikiLink nodes for "[[a]] " × N and keeps pieces, character-entry reads and copied characters linear at N = 2,000 and 8,000', () => {
     const counts = [2000, 8000].map((n) => {

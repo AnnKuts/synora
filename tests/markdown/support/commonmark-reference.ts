@@ -286,29 +286,68 @@ function splitFirst(value: string, separator: string): [string, string | null] {
   return index === -1 ? [value, null] : [value.slice(0, index), value.slice(index + 1)];
 }
 
-function wikiLinksInRun(run: string): ReferenceWikiLink[] {
-  const links: ReferenceWikiLink[] = [];
+const EMPHASIS_MASKS: Readonly<Record<string, string>> = { '*': '\uE000', _: '\uE001' };
+const MASKED = /[\uE000\uE001]/;
+const UNMASK: Readonly<Record<string, string>> = { '\uE000': '*', '\uE001': '_' };
+
+function wikiLinkParts(content: string): ReferenceWikiLink | null {
+  const [reference, label] = splitFirst(content, '|');
+  const [target, heading] = splitFirst(reference, '#');
+  return target !== '' && !/[[\]]/.test(`${target}${heading ?? ''}${label ?? ''}`)
+    ? { target, heading, label }
+    : null;
+}
+
+export function wikiLinkRanges(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
   let openedAt = -1;
-  for (let index = 0; index < run.length - 1; index++) {
-    if (run.startsWith('[[', index)) {
+  for (let index = 0; index < text.length - 1; index++) {
+    if (text[index] === '\n' || text[index] === '\r') {
+      openedAt = -1;
+    } else if (text.startsWith('[[', index)) {
       openedAt = index;
       index += 1;
-    } else if (openedAt !== -1 && run.startsWith(']]', index)) {
-      const [reference, label] = splitFirst(run.slice(openedAt + 2, index), '|');
-      const [target, heading] = splitFirst(reference, '#');
-      if (target !== '' && !/[[\]]/.test(`${target}${heading ?? ''}${label ?? ''}`)) {
-        links.push({ target, heading, label });
+    } else if (openedAt !== -1 && text.startsWith(']]', index)) {
+      if (wikiLinkParts(text.slice(openedAt + 2, index)) !== null) {
+        ranges.push([openedAt, index + 2]);
       }
       openedAt = -1;
       index += 1;
     }
   }
-  return links;
+  return ranges;
+}
+
+export function maskWikiLinkEmphasis(markdown: string): string {
+  if (MASKED.test(markdown)) {
+    throw new Error('the PP1 reference mask characters U+E000/U+E001 occur in the input');
+  }
+  const characters = markdown.split('');
+  for (const [start, end] of wikiLinkRanges(markdown)) {
+    for (let index = start + 2; index < end - 2; index++) {
+      const mask = EMPHASIS_MASKS[characters[index] as string];
+      if (mask !== undefined && markdown[index - 1] !== '\\') characters[index] = mask;
+    }
+  }
+  return characters.join('');
+}
+
+function unmask(value: string | null): string | null {
+  return value === null ? null : value.replace(/[\uE000\uE001]/g, (mask) => UNMASK[mask] as string);
+}
+
+function wikiLinksInRun(run: string): ReferenceWikiLink[] {
+  return wikiLinkRanges(run).map(([start, end]) => {
+    const { target, heading, label } = wikiLinkParts(
+      run.slice(start + 2, end - 2),
+    ) as ReferenceWikiLink;
+    return { target: unmask(target) as string, heading: unmask(heading), label: unmask(label) };
+  });
 }
 
 export function referenceWikiLinks(markdown: string): ReferenceWikiLink[] {
   const runs: string[] = [];
-  collectTextRuns(referenceDocument(markdown), runs);
+  collectTextRuns(referenceDocument(maskWikiLinkEmphasis(markdown)), runs);
   return runs.flatMap(wikiLinksInRun);
 }
 
