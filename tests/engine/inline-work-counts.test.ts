@@ -578,6 +578,11 @@ describe('MD-DF01.1 link-destination and link-title scans: characters inspected 
           count.budgetExceeded,
         ]).toEqual([name, count.n, 'work budget of 16·len reads exceeded', false]);
         expect(count.reads).toBeGreaterThan(0);
+        expect([name, count.n, count.reads <= LINK_SCAN_CONSTANT * count.length]).toEqual([
+          name,
+          count.n,
+          true,
+        ]);
       }
       for (let index = 1; index < counts.length; index++) {
         const previous = counts[index - 1] as LinkScanWork;
@@ -671,6 +676,11 @@ describe('CP2 §2.6 link-destination scans inside table cells keep the MD-DF01 r
           count.budgetExceeded,
         ]).toEqual([name, count.n, 'work budget of 16·len reads exceeded', false]);
         expect(count.reads).toBeGreaterThan(0);
+        expect([name, count.n, count.reads <= LINK_SCAN_CONSTANT * count.length]).toEqual([
+          name,
+          count.n,
+          true,
+        ]);
       }
       for (let index = 1; index < counts.length; index++) {
         const previous = counts[index - 1] as LinkScanWork;

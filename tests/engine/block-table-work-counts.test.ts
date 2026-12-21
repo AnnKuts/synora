@@ -89,7 +89,7 @@ function expectLinear(works: readonly TableWork[], perCharacter: number): void {
   }
 }
 
-describe('MD-02b.5 table work counts grow linearly (array pushes, sliced and indexOf-scanned characters; not wall-clock)', () => {
+describe('MD-02b.5 table work counts (array pushes, sliced and indexOf-scanned characters; not wall-clock) stay within per-character budgets and grow at most 2.05× per doubling at the measured sizes', () => {
   it('rows: 2,500 / 5,000 / 10,000 body rows with code spans, wiki links and escaped pipes', () => {
     const works = [2500, 5000, 10000].map((rows) => {
       const source = `| a | b | c |\n|---|:-:|--:|\n${'| `x|y` | [[T\\|l]] | z \\| w |\n'.repeat(rows)}`;
@@ -113,7 +113,7 @@ describe('MD-02b.5 table work counts grow linearly (array pushes, sliced and ind
     expectLinear(works, 6);
   });
 
-  it('cell length: one 25,000 / 50,000 / 100,000-character cell mixing backticks, brackets and pipes', () => {
+  it('cell length: one 25,000 / 50,000 / 100,000-character cell mixing backticks, brackets and pipes; table-own work ≤ 6·len, cell inline work ≤ 6·len (calibrated, D-092), total ≤ 12·len, no repeated cell parse', () => {
     const works = [25000, 50000, 100000].map((size) => {
       const unit = 'ab `|` [[c|d]] \\| e ';
       const content = unit.repeat(Math.ceil(size / unit.length)).slice(0, size);

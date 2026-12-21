@@ -435,3 +435,35 @@ describe('MD-02b.13 self-check (c) fails through tableModel itself', () => {
     expect(model.tables).toEqual([]);
   });
 });
+
+describe('CP2 §2.4 legacy model on the merged tree: formatting in table cells and callout titles (MD-01b × D-090 × D-084)', () => {
+  it('formatted cells keep every legacy occurrence and need no model change', () => {
+    const content = '| **[[A]]** | ==[[B]]== |\n| - | - |\n| ~~[[C]]~~ | *x [[D]]* |';
+    const all = ['[[A]]', '[[B]]', '[[C]]', '[[D]]'].map((raw) => at(content, raw));
+    expectModelled(content, all, all, 0);
+  });
+
+  it('a delimiter run opened in one cell never pairs across the pipe; occurrences stay identical', () => {
+    const content = '| **a | b** [[X]] |\n| - | - |\n| _[[Y]] | z_ |';
+    const all = [at(content, '[[X]]'), at(content, '[[Y]]')];
+    expectModelled(content, all, all, 0);
+  });
+
+  it('a formatted callout title and a body table with formatted cells compose (title first, then cells)', () => {
+    const content =
+      '> [!tip] **[[T]]** ==x==\n> | **a** | [[U\\|u]] |\n> | - | - |\n> | ~~[[V]]~~ | c |';
+    const compared = comparison(content);
+    expect(found(compared.current)).toEqual([
+      at(content, '[[T]]'),
+      ['U', '[[U\\|u]]', content.indexOf('[[U'), content.indexOf('[[U') + 8],
+      at(content, '[[V]]'),
+    ]);
+    expect(legacyModelProblems(compared)).toEqual([]);
+    expect(modelChanges(compared)).toEqual({
+      comments: 0,
+      q4Cells: 1,
+      q3Changes: 0,
+      tableChanges: 0,
+    });
+  });
+});
