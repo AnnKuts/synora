@@ -349,7 +349,7 @@ describe('MD-04a-r review fixes: empty paragraph and nested comments (D-096 item
     );
   });
 
-  it('MD-04a-r.2 clips a comment that crosses a cell boundary on the legacy paragraph-table path', () => {
+  it('MD-04a-r.2 (MD-04b.1: no paragraph-table path) renders a table-shaped paragraph from its nodes and hides a comment that spans a pipe', () => {
     const source = '| a %%c | d%% e |\n|---|---|\n| [[A]] | g |';
     const t = new Tree(source);
     t.span('| ');
@@ -358,7 +358,20 @@ describe('MD-04a-r review fixes: empty paragraph and nested comments (D-096 item
     nodes.push(t.softBreak(), t.wikiLink('[[A]]'), t.text('g'));
     const html = render(source, [paragraph(nodes)], [resolved('[[A]]', 'A.md')]);
     expect(html).toBe(
-      '<div class="markdown"><div class="md-table"><table><thead><tr><th>a </th><th> e</th></tr></thead>' +
+      '<div class="markdown"><p>a  e<br class="md-soft-break"/><br class="md-soft-break"/>' +
+        `${BUTTON_A}g</p></div>`,
+    );
+  });
+
+  it('MD-04a-r.2 (MD-04b.1) the parser splits the cells first, so %% around a pipe stays text in two cells', () => {
+    const source = '| a %%c | d%% e |\n|---|---|\n| [[A]] | g |';
+    override.document = null;
+    expect(
+      renderToStaticMarkup(
+        <MarkdownView text={source} source="N.md" links={[resolved('[[A]]', 'A.md')]} />,
+      ),
+    ).toBe(
+      '<div class="markdown"><div class="md-table"><table><thead><tr><th>a %%c</th><th>d%% e</th></tr></thead>' +
         `<tbody><tr><td>${BUTTON_A}</td><td>g</td></tr></tbody></table></div></div>`,
     );
   });

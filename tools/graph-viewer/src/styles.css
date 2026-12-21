@@ -813,6 +813,18 @@ button.tag:hover {
   padding-left: var(--space-6);
 }
 
+.markdown li > p,
+.markdown li > ul,
+.markdown li > ol {
+  margin-bottom: 0;
+}
+
+.markdown li + li,
+.markdown li > ul,
+.markdown li > ol {
+  margin-top: var(--space-1);
+}
+
 .markdown mark {
   padding: 0 2px;
   border-radius: 2px;
