@@ -188,7 +188,7 @@ describe('MD-04a.4 no markdown-it formatting layer in the viewer sources', () =>
     });
   }
 
-  it('has no inline-format module and imports markdown-it only in editor/table.ts', () => {
+  it('has no inline-format module and no markdown-it importer (MD-04b.4)', () => {
     const files = sources(root);
     expect(files.length).toBeGreaterThan(10);
     expect(existsSync(join(root, 'editor', 'inline-format.ts'))).toBe(false);
@@ -198,6 +198,7 @@ describe('MD-04a.4 no markdown-it formatting layer in the viewer sources', () =>
         .map((file) => file.slice(root.length + 1));
     expect(importers(/markdown-it-mark/)).toEqual([]);
     expect(importers(/inline-format/)).toEqual([]);
-    expect(importers(/from 'markdown-it'/)).toEqual([join('editor', 'table.ts')]);
+    expect(importers(/markdown-it/)).toEqual([]);
+    expect(existsSync(join(root, 'editor', 'table.ts'))).toBe(false);
   });
 });

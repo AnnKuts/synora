@@ -169,15 +169,18 @@ export function formatForShortcut(event: {
   }
 }
 
-const TASK = /^([ \t]*[-*+][ \t]+\[)([ xX])(\][ \t])/;
+const TASK_STATE: Readonly<Record<string, string>> = { ' ': 'x', x: ' ', X: ' ' };
 
-export function toggleTaskAt(text: string, lineStart: number): string | null {
-  const lineEnd = text.indexOf('\n', lineStart);
-  const line = text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd);
-  const match = TASK.exec(line);
-  if (match === null) {
+export function toggleTaskAt(text: string, span: { start: number; end: number }): string | null {
+  const at = span.start + 1;
+  const next = TASK_STATE[text[at] ?? ''];
+  if (
+    next === undefined ||
+    span.end - span.start !== 3 ||
+    text[span.start] !== '[' ||
+    text[span.start + 2] !== ']'
+  ) {
     return null;
   }
-  const at = lineStart + (match[1] ?? '').length;
-  return `${text.slice(0, at)}${match[2] === ' ' ? 'x' : ' '}${text.slice(at + 1)}`;
+  return `${text.slice(0, at)}${next}${text.slice(at + 1)}`;
 }

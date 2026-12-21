@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type LinkInfo, SynoraEngine } from '../../../src/index.js';
 import { MarkdownView } from '../src/components/MarkdownView.js';
+import { parseMarkdown } from '../../../src/markdown/markdown-parser.js';
 import { toggleTaskAt } from '../src/editor/format.js';
 import { NoteService } from '../note-service.js';
 
@@ -17,6 +18,13 @@ const resolved = (raw: string, target: string): LinkInfo => ({
 
 function view(text: string, links?: LinkInfo[]): string {
   return renderToStaticMarkup(<MarkdownView text={text} source="N.md" links={links} />);
+}
+
+function firstTaskSpan(body: string): { start: number; end: number } {
+  const [list] = parseMarkdown(body).children;
+  const task = list?.type === 'list' ? list.children[0]?.task : null;
+  if (task === null || task === undefined) throw new Error('no task item');
+  return task.span;
 }
 
 function paragraph(text: string): string {
@@ -114,12 +122,12 @@ describe('MarkdownView: checkboxes', () => {
     expect(html).not.toContain('[ ] one');
   });
 
-  it('enables the checkbox only where the toggle can change exactly one character', () => {
+  it('enables the checkbox of every task item, quoted ones included, since the toggle uses task.span (MD-04b.2)', () => {
     const html = renderToStaticMarkup(
       <MarkdownView text={'- [ ] one\n> - [ ] quoted'} onToggleTask={() => undefined} />,
     );
     expect(html.match(/type="checkbox"/g)).toHaveLength(2);
-    expect(html.match(/disabled=""/g)).toHaveLength(1);
+    expect(html).not.toContain('disabled');
   });
 });
 
@@ -148,7 +156,7 @@ describe('raw Markdown is preserved', () => {
 
     if (!unchanged.ok) return;
     const body = unchanged.note.content.slice(unchanged.note.bodyStart);
-    const toggled = toggleTaskAt(body, 0);
+    const toggled = toggleTaskAt(body, firstTaskSpan(body));
     expect(toggled).not.toBeNull();
     const content = unchanged.note.content.slice(0, unchanged.note.bodyStart) + (toggled ?? '');
     const saved = await service.save('N.md', content, unchanged.note.baseline);
@@ -169,7 +177,7 @@ describe('raw Markdown is preserved', () => {
 
     const result = await service.save(
       'N.md',
-      toggleTaskAt(opened.note.content, 0) ?? '',
+      toggleTaskAt(opened.note.content, firstTaskSpan(opened.note.content)) ?? '',
       opened.note.baseline,
     );
 

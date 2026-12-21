@@ -2,14 +2,7 @@ import { faCheck, faCopy } from '@fortawesome/free-solid-svg-icons';
 import { useEffect, useState } from 'react';
 import { Icon } from './Icon.js';
 
-const OPENING_FENCE = /^[ \t]*(?:`{3,}|~{3,})[ \t]*([^\s`]*)/;
 const COPIED_MS = 1500;
-
-export function fenceLanguage(text: string, start: number): string {
-  const newline = text.indexOf('\n', start);
-  const line = text.slice(start, newline === -1 ? text.length : newline);
-  return OPENING_FENCE.exec(line)?.[1] ?? '';
-}
 
 export function copiedText(value: string): string {
   return value.endsWith('\n') ? value.slice(0, -1) : value;
