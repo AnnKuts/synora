@@ -31,6 +31,7 @@ export const CONTAINERS: readonly Container[] = [
   { name: 'quote', first: '> ', next: '> ' },
   { name: 'list', first: '- ', next: '  ' },
   { name: 'callout', first: '> [!note] T\n> ', next: '> ' },
+  { name: 'calloutFormatted', first: '> [!note] **T [[K]]** ==h==\n> ', next: '> ' },
   { name: 'listQuote', first: '- > ', next: '  > ' },
   { name: 'quoteQuote', first: '> > ', next: '> > ' },
 ];
@@ -65,6 +66,13 @@ const CELL_TOKENS = [
   ']]',
   '<!-- ',
   ' -->',
+  '**',
+  '==',
+  '~~',
+  '*',
+  '_',
+  '**[[F]]**',
+  '==x [[G]]==',
 ] as const;
 
 const cellText = fc

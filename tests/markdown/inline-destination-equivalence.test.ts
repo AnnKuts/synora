@@ -263,6 +263,59 @@ const RECORDED_NESTED: Recorded = {
   edgeCount: 1046,
 };
 
+const RECORDED_NESTED_CHUNKS: readonly string[] = [
+  '51e4a54a77d3ce3347a41a0323f4c0e58a5310698f6b1a78994610542d7a46b9',
+  'a02cff48a17e4b6a7994eb79650d0f539ecb4f387604a773dfa51d643fc4d84a',
+  '76e11222cc7ca46ed7cb6c32a189de7afe681947a39f66e1dc7010973dd2ef45',
+  '83aa15590db5e90b7c968970a236bf9acddae803a59d073141db95cacfbc761f',
+  'f39e0427bab4ef6a143b849839afe3b4245f1271ed42f9fab686ec74e715d231',
+  '04c016c1d5fb4142c0bfe2d756ba6ced50fac66e3372f43b53de415642dab1b7',
+  '4cab917229643953e531298092b2d0e8d61759effdf5f063a7cec1a20cd36fdb',
+  'aa6824dc1cdfcbb6910c36f306cc47810d5dae74ac39c2057010799c7c5e7b36',
+  '97ce7cae731805b770b7843cb4f1294aa7a7c28f89fb6fc99a8b97a7c7b36cc3',
+  'b2bc0a424f0d85cf3ae94169344f8e379b7a55401ca7f7ca4f7f450589a79873',
+  '5fb90bad1e6676d9dbb0d60822fdcdaac74282fff3579ad7c1a09994b4aaf7ae',
+  'e56cf046b3dcc86e5bd8487e95cbe37019a2f1219471740dbd0cc4b386d27d1f',
+  '17cc4ae65c747bc06a62834b734cd7dfb34a03502de75578bbe4b6210efaab1d',
+  '6a7826b365d6c5308ad695491beefb6abc7b3322a95083dac422cf403abd4067',
+  '5d19321161c426d887a0a849b2fac58ef94ce0c5376317192bbad8d9a638de06',
+  'c5e67786633361cf7ab5dadb520767b2594fe9cc58103afb24834f3a7fa3cb2d',
+  'f8b85cac53c8d3ee85082791176b51418da3e21bd60e2a1b8e7eed144a887a49',
+  '7956b48ab9b9ed23f2958ded916a8997d0a74d8c2a3e472d7dbde19be86df0c0',
+  '0a2593d458aee15fffcb16baadb903e26090a16778373e2890e3789b42520ca0',
+  'cf008f31371d336291748d99a9690491cb7322e9709150a5053049477231cd61',
+  '7ad03305fa52ee2480501999f967dd548ff6566503db717572b07c3bf9043e19',
+  '0e83f24b095d6cfb565dc116f29208afbb6299fcead753acfb0e386cfd88f49e',
+  'd484fcf52519668a865cb5ebe71a935ee21ebaf849e7346ff7110405da83bb52',
+  '49606b39b036e782120ddc7e6d8b5310bd8fea1fbd663aa0b6cca8992c68ea04',
+  'bc8b8998bb715b9add07bf78a2c46749262373d4eab6fa5f5f0a1dec0fc5d1df',
+  'fc01f4e552165eda7202c0dfc278040458e20952ad88f8b486db58d6003f25ee',
+  '64b64dd21352b61e8a66461e54e8657ceb4139de322ede0c21a5cffa2a0e5c55',
+  '1a5ac73c0e65a65238df1a5504e9f5b1ce8f4818742160e476a41af4f23dda41',
+  '56fc1773be16fccd607d58f816882262ed5b095b92d71b4984f8c4f43f0c5f18',
+  '1ea97c288a004da3e50d9fb9f88bc2075cd2f740946ce7d02aff9b7c79978c5d',
+  'e7b691d8ee444305df3d55a1e88f098d3103f89241c9698c32a9e0b59991f48e',
+  '7a030327060842f872b89550eedb64e9d3d6b5d190c9f87f56f88451e633bd69',
+  '7bafa43fd602f4905220e3692fd43d7a079ce95659c01b22638b16e852225768',
+  'cc2e9e9349b8ccee1b85551ca7cd48e99e425cace0efeee8d380e8b0ba820d0d',
+  '845aea3ae1a7f14522ed83d29d63c9737dfa900d4155d076bebfd4e293eb604b',
+  'a9abceae4b4fba8760e04494b5d87247797451e4154e6733ebc97e23370be7ec',
+  '8c4dd3285f1db172a104a1dda12f6e15a3cd12a58f43873db0d511e63093a8df',
+  '459cb6059da36b7d2670ed1ce49a10691ad705671ee18495c990bb0335e36c40',
+  '318bda758b0ea4bbc276f6fe8611a8e0c686e3ab9aa36ba62819e08858a10031',
+  '8355bf186acdcfb0c0dba6c1b185936135c106d04b17d8f90cc4f47bdc96392b',
+  '9cb75e9fd877399032454e887408eac5d63fc6b365facc9a1259d0274a1950e3',
+  'a36b753c36fc644353a827ca2de35457493260a4a75f5fcf0c53c763ca0f2745',
+  'b649b3495eb5108d4704f73b477399aefc726a2b7a976e4b1921aa0079abdff9',
+  'd1c33f8be84b86fd47c260e9b3606b3d6bff31662bc4135c9af3fa6987a19cc9',
+  '74b288e1076b06aae2d4b75ed9bc5149031bb035db1cdba0cc58b14c5ffa1323',
+  '8b4c97471fb06106e87fe45695ed3054b2c8d45b5121c14c7844bf64deb9adfa',
+  '95cdc4803e936d85ef57bcc6c361f239ddf840328cd35ba4ffd7a5542c1297ba',
+  '67b47bdb10df4446630747d5eed8a149d22f1480264f7e4a38351d12098567a1',
+  '60a7f520537654e0b83c39c2d5655ea5e856510ef5315d0502704205b1c24494',
+  '2457377dc5307f8d483734c32c04bac3d045aa9d7415c2c90fb65a77e323246d',
+];
+
 describe('CP2 §2.7(b) destinations nested deeper than 3 parentheses equal the pre-change parser (recorded with the e129f04 inline parser on the CP2 merge tree)', () => {
   const samples = nestedSamples(20261223, 1500);
   const pieces = samples.flat();
@@ -283,5 +336,22 @@ describe('CP2 §2.7(b) destinations nested deeper than 3 parentheses equal the p
       'nested',
     );
     expect(actual).toEqual(RECORDED_NESTED);
+  });
+
+  it('names the documents of every 30-document chunk whose trees or occurrences differ (diagnostics for the digest above)', () => {
+    const documents = samples.map((pieceList) => pieceList.map((piece) => piece.text).join(' '));
+    const differing: Array<{ chunk: number; documents: string[] }> = [];
+    for (let chunk = 0; chunk * 30 < documents.length; chunk++) {
+      const part = documents.slice(chunk * 30, chunk * 30 + 30);
+      const actual = digest(
+        part.map((content) => [
+          parseMarkdown(content),
+          parseNote({ relativePath: 'nested/x.md', fileName: 'x.md', content }).wikiLinks,
+        ]),
+      );
+      if (actual !== RECORDED_NESTED_CHUNKS[chunk]) differing.push({ chunk, documents: part });
+    }
+    expect(RECORDED_NESTED_CHUNKS).toHaveLength(50);
+    expect(differing).toEqual([]);
   });
 });

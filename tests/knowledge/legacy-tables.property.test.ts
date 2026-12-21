@@ -26,6 +26,15 @@ function comparison(content: string): LegacyComparison {
   };
 }
 
+const FORMATTING_IN_TABLE = /"type":"(strong|emphasis|strikethrough|highlight)"/;
+
+function tablesOf(node: unknown): unknown[] {
+  if (typeof node !== 'object' || node === null) return [];
+  if ((node as { type?: string }).type === 'table') return [node];
+  const children = (node as { children?: unknown[] }).children;
+  return Array.isArray(children) ? children.flatMap(tablesOf) : [];
+}
+
 describe('MD-02b.8 D-090 legacy model on table-rich generated documents with planted structure (property)', () => {
   it(
     'explains every occurrence per occurrence, finds the planted table, and reaches both directions, all containers and termination kinds',
@@ -37,6 +46,7 @@ describe('MD-02b.8 D-090 legacy model on table-rich generated documents with pla
       let appeared = 0;
       let disappeared = 0;
       let invalid = 0;
+      let formattedCells = 0;
       fc.assert(
         fc.property(plantedTable, (planted) => {
           const compared = comparison(planted.content);
@@ -54,6 +64,9 @@ describe('MD-02b.8 D-090 legacy model on table-rich generated documents with pla
             expect([planted.content, model.tables]).toEqual([planted.content, []]);
           }
           tables += model.tables.length;
+          if (FORMATTING_IN_TABLE.test(JSON.stringify(tablesOf(compared.currentDocument)))) {
+            formattedCells += 1;
+          }
           crossing += planted.crossingCells;
           terminations.set(planted.termination, (terminations.get(planted.termination) ?? 0) + 1);
           containers.set(planted.container, (containers.get(planted.container) ?? 0) + 1);
@@ -72,7 +85,8 @@ describe('MD-02b.8 D-090 legacy model on table-rich generated documents with pla
       expect(disappeared).toBeGreaterThan(50);
       expect(terminations.size).toBe(17);
       expect(Math.min(...terminations.values())).toBeGreaterThan(30);
-      expect(containers.size).toBe(6);
+      expect(containers.size).toBe(7);
+      expect(formattedCells).toBeGreaterThan(300);
     },
     scaled(60_000),
   );
