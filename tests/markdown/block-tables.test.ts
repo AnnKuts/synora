@@ -13,11 +13,10 @@ import { spanViolations } from './support/spans.js';
 
 type Align = TableNode['align'][number];
 
-const checked: string[] = [];
-
 function blocks(source: string): BlockNode[] {
-  checked.push(source);
-  return parseMarkdown(source).children;
+  const document = parseMarkdown(source);
+  expect(spanViolations(source, document, document.span)).toEqual([]);
+  return document.children;
 }
 
 function span(start: number, end: number): SourceSpan {
@@ -925,8 +924,8 @@ describe('MD-02b.12 raw HTML wins over wiki links and code spans in the row scan
 
 describe('table span invariants (MD-A review, scope 6)', () => {
   it('hold for every input of this file', () => {
-    expect(checked.length).toBeGreaterThan(40);
-    const violations = checked.flatMap((source) => {
+    expect(new Set(TABLE_INPUTS).size).toBe(77);
+    const violations = TABLE_INPUTS.flatMap((source) => {
       const document = parseMarkdown(source);
       return spanViolations(source, document, document.span).map(
         (message) => `${JSON.stringify(source)}: ${message}`,
@@ -964,3 +963,83 @@ describe('table span invariants (MD-A review, scope 6)', () => {
     );
   });
 });
+
+const TABLE_INPUTS: readonly string[] = [
+  '| a | b |\n| - | - |\n| c | d |\n\n| e | f |',
+  '> | a | b |\n> | - | - |\n| c | d |',
+  '| a | b |\n| - | - |\n    c | d',
+  '| a | b |\n| - | - |\n\tx',
+  '| a | b |\n| - | - |\n2. x',
+  '| a | b |\n| - | - |\n-',
+  '| a | b |\n| - | - |\n* ',
+  '| a | b |\n| - | - |\n- x',
+  '| a | b |\n| - | - |\n> q',
+  '| a | b |\n| - | - |\n```\nx\n```',
+  '| a | b |\n| - | - |\n# h',
+  '| a | b |\n| - | - |\n| c | d |\n---',
+  '| a | b |\n| - | - |\n***',
+  '| a | b |\n| - | - |\n<script>\nx',
+  '| a | b |\n| - | - |\n<!-- x -->',
+  '| a | b |\n| - | - |\n<?x y',
+  '| a | b |\n| - | - |\n<!X y',
+  '| a | b |\n| - | - |\n<![CDATA[ y',
+  '| a | b |\n| - | - |\n<div>x',
+  '| a | b |\n| - | - |\n| c |\n<span>\nz\n\nw',
+  '| a | b |\n| - | - |\n|\nx',
+  '| a | b |\n| - | - |\n| \nx',
+  '| a | b |\n| - | - |\n  |\nx',
+  '| a | b |\n| - | - |\nplain x',
+  '| a | b |\n| - | - |\n| c | d |\n===',
+  '| a | b |\n| - | - |\n c',
+  '| a | b |\n| - | - |\n  c',
+  '| a | b |\n| - | - |\n   c',
+  '| a | b |\n| - | - |\n<span>x</span>\n</span> y',
+  '| a | b |\n| - | - |\n||',
+  '| a | b |\n| - | - |\n| - | - |',
+  'p\n| a | b |\n| - | - |\n| c | d |',
+  'a\n:-:',
+  'a\n-:',
+  'a\n|-',
+  '| a\n:-',
+  'a\n---',
+  '| a\n---',
+  'a | b\n- | -',
+  '| a |\n    | - |',
+  '| a |\n   | - |',
+  'x\n    | a |\n| - |',
+  '> | a |\n| - |',
+  '| a | b |\n| - |\n| c |',
+  '| a |\n| -x |',
+  'a\n-|-',
+  '| a | b |\n| : | - |',
+  '| foo | bar |\n| --- | --- |\n| baz | bim |\n',
+  '| abc | defghi |\n:-: | -----------:\nbar | baz\n',
+  '| f\\|oo  |\n| ------ |\n| b `\\|` az |\n| b **\\|** im |\n',
+  '| abc | def |\n| --- | --- |\n| bar | baz |\n> bar\n',
+  '| abc | def |\n| --- | --- |\n| bar | baz |\nbar\n\nbar\n',
+  '| abc | def |\n| --- |\n| bar |\n',
+  '| abc | def |\n| --- | --- |\n| bar |\n| bar | baz | boo |\n',
+  '| abc | def |\n| --- | --- |\n',
+  'a | b\n--|--\n| c |\nd | e | f\n|  | \t |',
+  '| a | b |\n|---|---|\n| `x|y` | [[T|l]] | c \\| d |',
+  '| a | b |\r\n| - | - |\r\n| c |\r\n',
+  '| a | b |\r| - | - |\r| c |\r',
+  '- | a | b |\n  | - | - |\n  | c | d |',
+  '> | a | b |\n> | - | - |\n> c\nd',
+  '> [!note] T\n> | a | b |\n> | - | - |\n> | c | d |',
+  '- | a | b |\n  | - | - |\n| c | d |',
+  '| `a | b |\n| - | - |\n| [[X]] ` | c |',
+  '| a | b |\n| - | - |\n| `x|y` | z |\n| [[T|l]] | z |',
+  '`|` a\n| - |',
+  '| a | b |\n| - | - |\n| [[Graph\\|graph]] | [[A\\|B]] |',
+  '> [!note] | a |\n> | - |',
+  '> [!note]\n> | a |\n> | - |',
+  '| a | b |\n|-|-|\n| `x\\|y` | ` \\| ` |',
+  '`x\\|y` and [`a\\|b`](u)',
+  '| a |\n|-|\n| [`a\\|b`](u) \\| |',
+  '| a | b | c |\n|-|-|-|\n| <a title="``"> | `` |  |',
+  '| a | b |\n|-|-|\n| `x <b title="|` y"> | z |',
+  '| h | b |\n|-|-|\n| <a title="[[x|y]]"> | b |',
+  '| h | b |\n|-|-|\n| [[<a>|x]] | b |',
+  '| h | b |\n|-|-|\n| <a title="`"> | x ` |',
+];
