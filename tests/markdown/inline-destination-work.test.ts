@@ -90,7 +90,7 @@ const repeatedDocument = fc
   )
   .map(([unit, times, tail]) => unit.join('').repeat(times) + tail.join(''));
 
-describe('MD-DF01 review fix 4: the scanner reads characters only through the counted ScanSource.read', () => {
+describe('MD-DF01 review fix 4: the scanner exposes no character access besides the counted ScanSource.read (structural check: module-level and closure bypasses are not detected, see handoff)', () => {
   it('ScanSource exposes no character access besides read and keeps the text in a private field', () => {
     const source = new ScanSource('[a](<b> "t")');
 

@@ -93,3 +93,12 @@ describe('MD-02b.7 MarkdownView renders table nodes from the AST (D-089)', () =>
     );
   });
 });
+
+describe('CP2 §2.1 the merged tree renders the D-090 item 8 table with formatting in its cells (D-089 item 3)', () => {
+  it('renders | **`x|y`** | z | as a table whose first header cell is strong > code', () => {
+    const text = '| **`x|y`** | z |\n| - | - |';
+    expect(view(text)).toBe(
+      `<div class="markdown">${tableHtml('<th><strong><code>x|y</code></strong></th><th>z</th>', '')}</div>`,
+    );
+  });
+});

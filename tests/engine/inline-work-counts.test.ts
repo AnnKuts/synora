@@ -562,9 +562,9 @@ const DESTINATION_PATTERNS: Array<[string, (n: number) => string]> = [
   ['"[a](" + "(" × N', (n) => `[a](${'('.repeat(n)}`],
 ];
 
-describe('MD-DF01.1 link-destination and link-title scans: characters inspected grow linearly (DF-MD01a-1)', () => {
+describe('MD-DF01.1 link-destination and link-title scans: characters inspected stay within 3·len and grow at most 2.2× per doubling at the measured sizes (proven bound 9n+8b in the handoff, DF-MD01a-1)', () => {
   for (const [name, make] of DESTINATION_PATTERNS) {
-    it(`reads each character O(1) times through the scanner's ScanSource for ${name} at N = 1,000, 2,000, 4,000 and 8,000`, () => {
+    it(`keeps ScanSource reads within 3·len for ${name} at N = 1,000, 2,000, 4,000 and 8,000`, () => {
       const counts = [1000, 2000, 4000, 8000].map((n) => ({
         n,
         length: make(n).length,
@@ -645,6 +645,40 @@ describe('MD-DF01.4 commonmark.js pathological "unclosed links A" and "unclosed 
       expect(shapeOf(parseMarkdown(reference))).toEqual(referenceShapeOf(reference));
       expect(work.budgetExceeded).toBe(false);
       expect(work.reads).toBeLessThanOrEqual(LINK_SCAN_CONSTANT * source.length);
+    });
+  }
+});
+
+const TABLE_CELL_DESTINATION_PATTERNS: Array<[string, (n: number) => string]> = [
+  ['"[a](b(c)" × N in one cell', (n) => `| h |\n| - |\n| ${'[a](b(c)'.repeat(n)} |`],
+  ['"[a](" + "(" × N in one cell', (n) => `| h |\n| - |\n| [a](${'('.repeat(n)} |`],
+  ['"[a](b(c)d) " × N over N rows', (n) => `| h |\n| - |\n${'| [a](b(c)d) |\n'.repeat(n)}`],
+];
+
+describe('CP2 §2.6 link-destination scans inside table cells keep the MD-DF01 read bound (merged tree)', () => {
+  for (const [name, make] of TABLE_CELL_DESTINATION_PATTERNS) {
+    it(`keeps ScanSource reads within 3·len for ${name} at N = 1,000, 2,000, 4,000 and 8,000`, () => {
+      const counts = [1000, 2000, 4000, 8000].map((n) => ({
+        n,
+        length: make(n).length,
+        ...linkScanWork(make(n)),
+      }));
+      for (const count of counts) {
+        expect([
+          name,
+          count.n,
+          'work budget of 16·len reads exceeded',
+          count.budgetExceeded,
+        ]).toEqual([name, count.n, 'work budget of 16·len reads exceeded', false]);
+        expect(count.reads).toBeGreaterThan(0);
+      }
+      for (let index = 1; index < counts.length; index++) {
+        const previous = counts[index - 1] as LinkScanWork;
+        const current = counts[index] as LinkScanWork;
+        expect(current.reads / previous.reads).toBeLessThanOrEqual(2.2);
+      }
+      const largest = counts[3] as (typeof counts)[0];
+      expect(largest.reads).toBeLessThanOrEqual(LINK_SCAN_CONSTANT * largest.length);
     });
   }
 });

@@ -226,3 +226,62 @@ describe('MD-DF01.3 / MD-DF01.5 regression oracle: trees, occurrences and graph 
     },
   );
 });
+
+const NESTED_TAILS = ['', ' "t"', '[[A]]', ' x', ')', '[[Note|n]]', '(', ' <b>'];
+
+interface NestedPiece {
+  depth: number;
+  closeOffset: number;
+  text: string;
+}
+
+const nestedPiece = fc
+  .tuple(
+    fc.integer({ min: 4, max: 12 }),
+    fc.integer({ min: -1, max: 1 }),
+    fc.constantFrom('', '!'),
+    fc.constantFrom(...NESTED_TAILS),
+  )
+  .map(([depth, closeOffset, bang, tail]): NestedPiece => ({
+    depth,
+    closeOffset,
+    text: `${bang}[a](${'b('.repeat(depth)}c${')'.repeat(depth + 1 + closeOffset)}${tail}`,
+  }));
+
+function nestedSamples(seed: number, numRuns: number): NestedPiece[][] {
+  return fc.sample(fc.array(nestedPiece, { minLength: 1, maxLength: 6, size: 'max' }), {
+    seed,
+    numRuns,
+  });
+}
+
+const RECORDED_NESTED: Recorded = {
+  trees: 'e1323b75c2b151d632b8c9e5c46b36a700be6f3907798667dfa0eb8195f19e33',
+  occurrences: '3b3165846c3e84dfd21e17b75fad604a71c10583847d326cf93538953434ca52',
+  links: '5819d99c8f81be1e264e12b4b5ce5a411562b5684ac5f44b38c784eab91d9de3',
+  edges: '48a5c9f144c1ed09e9bc0c5787c857a7aecc782248d951d2413860d45947ed74',
+  edgeCount: 1046,
+};
+
+describe('CP2 §2.7(b) destinations nested deeper than 3 parentheses equal the pre-change parser (recorded with the e129f04 inline parser on the CP2 merge tree)', () => {
+  const samples = nestedSamples(20261223, 1500);
+  const pieces = samples.flat();
+
+  it('reaches depths 4–12 with balanced, one-short and one-extra closing runs', () => {
+    const depths = new Set(pieces.map((piece) => piece.depth));
+    expect([...depths].sort((a, b) => a - b)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    for (const offset of [-1, 0, 1]) {
+      const share = pieces.filter((piece) => piece.closeOffset === offset).length / pieces.length;
+      expect([offset, share > 0.25]).toEqual([offset, true]);
+    }
+    expect(pieces.every((piece) => piece.depth > 3)).toBe(true);
+  });
+
+  it('keeps trees, occurrences, resolutions and edges of 1,500 documents', () => {
+    const actual = results(
+      samples.map((pieceList) => pieceList.map((piece) => piece.text).join(' ')),
+      'nested',
+    );
+    expect(actual).toEqual(RECORDED_NESTED);
+  });
+});

@@ -587,3 +587,71 @@ describe('MD-DF01 review fix 5: occurrences, resolutions and edges of a vault wi
     expect(edges).toHaveLength(15);
   });
 });
+
+describe('CP2 §2.7(a) a wiki link right after a link or image whose destination contains "(" keeps its occurrence and edge', () => {
+  const content = '[a](b(c))[[X]] [d](e(f) "t")[[X#h]] ![i](p(q))[[Y|y]]\n[g](<h(i>)[[X]]';
+  const notes = [
+    parseNote({ relativePath: 'N.md', fileName: 'N.md', content }),
+    parseNote({ relativePath: 'X.md', fileName: 'X.md', content: '' }),
+    parseNote({ relativePath: 'Y.md', fileName: 'Y.md', content: '' }),
+  ];
+
+  it('keeps all four occurrences with their spans', () => {
+    expect(notes[0]?.wikiLinks).toEqual([
+      {
+        source: 'N.md',
+        raw: '[[X]]',
+        target: 'X',
+        heading: null,
+        label: null,
+        span: { start: 9, end: 14 },
+      },
+      {
+        source: 'N.md',
+        raw: '[[X#h]]',
+        target: 'X',
+        heading: 'h',
+        label: null,
+        span: { start: 28, end: 35 },
+      },
+      {
+        source: 'N.md',
+        raw: '[[Y|y]]',
+        target: 'Y',
+        heading: null,
+        label: 'y',
+        span: { start: 46, end: 53 },
+      },
+      {
+        source: 'N.md',
+        raw: '[[X]]',
+        target: 'X',
+        heading: null,
+        label: null,
+        span: { start: 64, end: 69 },
+      },
+    ]);
+  });
+
+  it('resolves them and keeps one edge per resolved source and target pair', () => {
+    const graph = new KnowledgeGraph(notes);
+    expect(
+      graph
+        .links()
+        .map(({ link }) => [
+          link.text,
+          link.status,
+          link.status === 'resolved' ? link.target : null,
+        ]),
+    ).toEqual([
+      ['[[X]]', 'resolved', 'X.md'],
+      ['[[X#h]]', 'resolved', 'X.md'],
+      ['[[Y|y]]', 'resolved', 'Y.md'],
+      ['[[X]]', 'resolved', 'X.md'],
+    ]);
+    expect(graph.graph.getEdges()).toEqual([
+      { from: 'N.md', to: 'X.md' },
+      { from: 'N.md', to: 'Y.md' },
+    ]);
+  });
+});
