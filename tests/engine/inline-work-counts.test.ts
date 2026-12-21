@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InlineNode, ParagraphNode } from '../../src/markdown/ast.js';
 import { HTML_INLINE } from '../../src/markdown/html.js';
 import { parseNote } from '../../src/knowledge/knowledge-parser.js';
-import { EmphasisResolver, TextMerger } from '../../src/markdown/inline-parser.js';
+import { EmphasisResolver, ScanSource, TextMerger } from '../../src/markdown/inline-parser.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
 import type { WikiLinkCharacter, WikiLinkRange } from '../../src/markdown/wiki-link-syntax.js';
 import { referenceShapeOf, shapeOf } from '../markdown/support/commonmark-reference.js';
@@ -535,6 +535,116 @@ describe('MD-01b.8 (scope 6d) 10,000-level nesting through parseNote and the wik
           span: { start: prefix.length, end: prefix.length + 14 },
         },
       ]);
+    });
+  }
+});
+
+interface LinkScanWork {
+  reads: number;
+  budgetExceeded: boolean;
+}
+
+function linkScanWork(source: string, budget = 16 * source.length + 64): LinkScanWork {
+  const { counts, budgetExceeded } = countCalls(ScanSource.prototype, ['read'], budget, () => {
+    parseMarkdown(source);
+  });
+  return { reads: counts['read'] ?? 0, budgetExceeded };
+}
+
+const LINK_SCAN_CONSTANT = 3;
+
+const DESTINATION_PATTERNS: Array<[string, (n: number) => string]> = [
+  ['"[a](b" × N', (n) => '[a](b'.repeat(n)],
+  ['"[" × N + "](" × N', (n) => `${'['.repeat(n)}${']('.repeat(n)}`],
+  ['"![[](" × N', (n) => '![[]('.repeat(n)],
+  ['"[a](<b" × N', (n) => '[a](<b'.repeat(n)],
+  ['"[a](b \\"t" × N', (n) => '[a](b "t'.repeat(n)],
+  ['"[a](" + "(" × N', (n) => `[a](${'('.repeat(n)}`],
+];
+
+describe('MD-DF01.1 link-destination and link-title scans: characters inspected grow linearly (DF-MD01a-1)', () => {
+  for (const [name, make] of DESTINATION_PATTERNS) {
+    it(`reads each character O(1) times through the scanner's ScanSource for ${name} at N = 1,000, 2,000, 4,000 and 8,000`, () => {
+      const counts = [1000, 2000, 4000, 8000].map((n) => ({
+        n,
+        length: make(n).length,
+        ...linkScanWork(make(n)),
+      }));
+      for (const count of counts) {
+        expect([
+          name,
+          count.n,
+          'work budget of 16·len reads exceeded',
+          count.budgetExceeded,
+        ]).toEqual([name, count.n, 'work budget of 16·len reads exceeded', false]);
+        expect(count.reads).toBeGreaterThan(0);
+      }
+      for (let index = 1; index < counts.length; index++) {
+        const previous = counts[index - 1] as LinkScanWork;
+        const current = counts[index] as LinkScanWork;
+        expect(current.reads / previous.reads).toBeLessThanOrEqual(2.2);
+      }
+      const largest = counts[3] as (typeof counts)[0];
+      expect(largest.reads).toBeLessThanOrEqual(LINK_SCAN_CONSTANT * largest.length);
+    });
+  }
+
+  it('counts every character of a long destination and title (positive control for the counter)', () => {
+    const destination = 'b'.repeat(1000);
+    const title = 't'.repeat(1000);
+    const source = `[a](${destination} "${title}")`;
+
+    const work = linkScanWork(source);
+
+    expect(work.reads).toBeGreaterThanOrEqual(destination.length + title.length);
+    expect(work.reads).toBeLessThanOrEqual(LINK_SCAN_CONSTANT * source.length);
+    expect(linkScanWork('[a] (b) [c]').reads).toBe(0);
+  });
+
+  it('keeps the parser under a 16·len budget at N = 200 and stops a quadratic rescan of the same input over it (budget control, both directions)', () => {
+    const source = '[a](b'.repeat(200);
+    const budget = 16 * source.length;
+
+    const linear = linkScanWork(source, budget);
+    const quadratic = countCalls(ScanSource.prototype, ['read'], budget, () => {
+      const scanned = new ScanSource(source);
+      for (let from = 0; from < source.length; from++) {
+        if (scanned.read(from) !== '(') continue;
+        for (let position = from + 1; position < source.length; position++) {
+          scanned.read(position);
+        }
+      }
+    });
+
+    expect(linear).toEqual({ reads: 6 * 200, budgetExceeded: false });
+    expect(quadratic.budgetExceeded).toBe(true);
+    expect(quadratic.counts['read']).toBe(budget + 1);
+  });
+});
+
+describe('MD-DF01.4 commonmark.js pathological "unclosed links A" and "unclosed links B" at 30,000 repetitions', () => {
+  for (const [name, unit] of [
+    ['A', '[a](<b'],
+    ['B', '[a](b'],
+  ] as const) {
+    it(`parses "unclosed links ${name}" ("${unit}" × 30,000) into one text node with bounded link-scan work`, () => {
+      const source = unit.repeat(30_000);
+
+      const work = linkScanWork(source);
+      const document = parseMarkdown(source);
+
+      expect(document.children).toEqual([
+        {
+          type: 'paragraph',
+          span: { start: 0, end: source.length },
+          children: [{ type: 'text', value: source, span: { start: 0, end: source.length } }],
+        },
+      ]);
+      expect(spanViolations(source, document, document.span)).toEqual([]);
+      const reference = unit.repeat(3_000);
+      expect(shapeOf(parseMarkdown(reference))).toEqual(referenceShapeOf(reference));
+      expect(work.budgetExceeded).toBe(false);
+      expect(work.reads).toBeLessThanOrEqual(LINK_SCAN_CONSTANT * source.length);
     });
   }
 });

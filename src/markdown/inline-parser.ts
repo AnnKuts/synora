@@ -501,6 +501,119 @@ export class EmphasisResolver {
   }
 }
 
+export interface DestinationScan {
+  valueStart: number;
+  valueEnd: number;
+  end: number;
+}
+
+interface ParenIndex {
+  depth: Int32Array;
+  stopAt: Int32Array;
+  lowerAt: Int32Array;
+}
+
+export class ScanSource {
+  readonly #value: string;
+  readonly length: number;
+
+  constructor(value: string) {
+    this.#value = value;
+    this.length = value.length;
+  }
+
+  read(position: number): string | undefined {
+    return this.#value[position];
+  }
+}
+
+export class LinkScanner {
+  private index: ParenIndex | null = null;
+
+  constructor(private readonly source: ScanSource) {}
+
+  destination(from: number): DestinationScan | null {
+    if (this.source.read(from) === '<') {
+      return this.angleDestination(from);
+    }
+    const index = this.parenIndex();
+    const stop = index.stopAt[from] as number;
+    const close = (index.lowerAt[from] as number) - 1;
+    const end = close < stop ? close : index.depth[stop] === index.depth[from] ? stop : from;
+    return end === from ? null : { valueStart: from, valueEnd: end, end };
+  }
+
+  private parenIndex(): ParenIndex {
+    if (this.index !== null) {
+      return this.index;
+    }
+    const length = this.source.length;
+    const depth = new Int32Array(length + 1);
+    const stopAt = new Int32Array(length + 1).fill(length);
+    let unresolved = 0;
+    let position = 0;
+    while (position < length) {
+      const char = this.source.read(position) as string;
+      const code = char.charCodeAt(0);
+      if (char === '\\' && isAsciiPunctuation(this.source.read(position + 1))) {
+        depth[position + 1] = depth[position] as number;
+        depth[position + 2] = depth[position] as number;
+        position += 2;
+        continue;
+      }
+      if (code <= 0x20 || code === 0x7f) {
+        stopAt.fill(position, unresolved, position + 1);
+        unresolved = position + 1;
+      }
+      depth[position + 1] =
+        (depth[position] as number) + (char === '(' ? 1 : char === ')' ? -1 : 0);
+      position += 1;
+    }
+    const lowerAt = new Int32Array(length + 1);
+    const nearest = new Int32Array(2 * length + 3).fill(length + 1);
+    for (let at = length; at >= 0; at--) {
+      const level = (depth[at] as number) + length + 1;
+      lowerAt[at] = nearest[level - 1] as number;
+      nearest[level] = at;
+    }
+    this.index = { depth, stopAt, lowerAt };
+    return this.index;
+  }
+
+  private angleDestination(from: number): DestinationScan | null {
+    for (let position = from + 1; position < this.source.length; position++) {
+      const char = this.source.read(position);
+      if (char === '\\' && isAsciiPunctuation(this.source.read(position + 1))) {
+        position += 1;
+      } else if (char === '>') {
+        return { valueStart: from + 1, valueEnd: position, end: position + 1 };
+      } else if (char === '<' || char === '\n') {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  title(from: number): number | null {
+    const opening = this.source.read(from);
+    const closing = opening === '(' ? ')' : opening;
+    if (opening !== '"' && opening !== "'" && opening !== '(') {
+      return null;
+    }
+    for (let position = from + 1; position < this.source.length; position++) {
+      const char = this.source.read(position);
+      if (char === '\\' && isAsciiPunctuation(this.source.read(position + 1))) {
+        position += 1;
+      } else if (char === closing) {
+        return position + 1;
+      } else if (opening === '(' && char === '(') {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
 class InlineParser {
   private readonly nodes: InlineNode[] = [];
   private readonly brackets: Bracket[] = [];
@@ -509,8 +622,11 @@ class InlineParser {
   private textStart = 0;
   private readonly lastTerminator = new Map<string, number>();
   private readonly delimiterRuns = new Map<TextNode, DelimiterRun>();
+  private readonly scanner: LinkScanner;
 
-  constructor(private readonly text: SegmentedText) {}
+  constructor(private readonly text: SegmentedText) {
+    this.scanner = new LinkScanner(new ScanSource(text.value));
+  }
 
   parse(): InlineNode[] {
     const value = this.text.value;
@@ -746,86 +862,25 @@ class InlineParser {
     if (value[position] === ')') {
       return { destination: '', title: null, end: position + 1 };
     }
-    const destination = this.linkDestination(position);
+    const destination = this.scanner.destination(position);
     if (destination === null) {
       return null;
     }
     position = destination.end;
-    let title: string | null = null;
+    let titleEnd: number | null = null;
     const afterSpace = this.skipWhitespace(position);
     if (afterSpace > position) {
-      const titleEnd = this.linkTitle(afterSpace);
-      if (titleEnd !== null) {
-        title = decodeEscapes(value.slice(afterSpace + 1, titleEnd - 1));
-      }
+      titleEnd = this.scanner.title(afterSpace);
       position = this.skipWhitespace(titleEnd ?? afterSpace);
     }
     if (value[position] !== ')') {
       return null;
     }
-    return { destination: decodeEscapes(destination.value), title, end: position + 1 };
-  }
-
-  private linkDestination(from: number): { value: string; end: number } | null {
-    const value = this.text.value;
-    if (value[from] === '<') {
-      for (let position = from + 1; position < value.length; position++) {
-        const char = value[position];
-        if (char === '\\' && isAsciiPunctuation(value[position + 1])) {
-          position += 1;
-        } else if (char === '>') {
-          return { value: value.slice(from + 1, position), end: position + 1 };
-        } else if (char === '<' || char === '\n') {
-          return null;
-        }
-      }
-      return null;
-    }
-    let depth = 0;
-    let position = from;
-    while (position < value.length) {
-      const char = value[position] as string;
-      if (char === '\\' && isAsciiPunctuation(value[position + 1])) {
-        position += 2;
-        continue;
-      }
-      if (char.charCodeAt(0) <= 0x20 || char.charCodeAt(0) === 0x7f) {
-        break;
-      }
-      if (char === '(') {
-        depth += 1;
-      } else if (char === ')') {
-        if (depth === 0) {
-          break;
-        }
-        depth -= 1;
-      }
-      position += 1;
-    }
-    if (position === from || depth !== 0) {
-      return null;
-    }
-    return { value: value.slice(from, position), end: position };
-  }
-
-  private linkTitle(from: number): number | null {
-    const value = this.text.value;
-    const opening = value[from];
-    const closing = opening === '(' ? ')' : opening;
-    if (opening !== '"' && opening !== "'" && opening !== '(') {
-      return null;
-    }
-    for (let position = from + 1; position < value.length; position++) {
-      const char = value[position];
-      if (char === '\\' && isAsciiPunctuation(value[position + 1])) {
-        position += 1;
-      } else if (char === closing) {
-        return position + 1;
-      } else if (opening === '(' && char === '(') {
-        return null;
-      }
-    }
-    return null;
+    return {
+      destination: decodeEscapes(value.slice(destination.valueStart, destination.valueEnd)),
+      title: titleEnd === null ? null : decodeEscapes(value.slice(afterSpace + 1, titleEnd - 1)),
+      end: position + 1,
+    };
   }
 
   private skipWhitespace(from: number): number {
