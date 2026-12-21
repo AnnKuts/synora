@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { GraphAnalysis } from '../../src/graph/graph-analysis.js';
 import { buildGraph } from '../../src/graph/graph-builder.js';
 import type { GraphModel } from '../../src/graph/graph-model.js';
@@ -62,6 +62,9 @@ beforeAll(async () => {
     await mkdir(join(root, relativePath, '..'), { recursive: true });
     await writeFile(join(root, relativePath), content);
   }
+});
+
+beforeEach(async () => {
   notes = (await scanMarkdownFiles(root)).map(parseNote);
   resolutions = new LinkResolver(notes).resolveAll();
   graph = buildGraph(notes, resolutions);
