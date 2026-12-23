@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [22.12.0, 22, 24]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -64,10 +64,19 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci --ignore-scripts
+      - name: Plant stale build output
+        run: |
+          mkdir -p dist/viewer
+          echo stale > dist/viewer/x.js
+          echo stale > dist/stale.js
       - name: Pack the npm tarball
         run: |
           mkdir -p "$RUNNER_TEMP/pack"
           npm pack --pack-destination "$RUNNER_TEMP/pack"
+      - name: Check that prepack removed stale output and kept the viewer
+        run: |
+          test ! -e dist/stale.js
+          test -e dist/viewer/x.js
       - name: Verify the tarball contents, budgets, manifest and publint
         run: node tools/release/verify-package.mjs "$RUNNER_TEMP"/pack/synora-*.tgz
       - name: Install the tarball into a clean consumer and compare the CLI

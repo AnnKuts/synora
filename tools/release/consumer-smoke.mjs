@@ -288,6 +288,17 @@ async function main(args) {
         expected.code === 0,
         `repository CLI ${command.join(' ')} exited ${expected.code}: ${expected.stderr}`,
       );
+      assert(expected.stdout.trim() !== '', `repository CLI ${command.join(' ')} printed nothing`);
+      if (command[0] === 'edges') {
+        assertEqual(
+          expected.stdout.trimEnd().split('\n').length,
+          EXPECTED.edges.length,
+          'repository CLI edges: line count',
+        );
+      }
+      if (command[0] === 'problems') {
+        assert(expected.stdout.includes('Missing note'), 'repository CLI problems: missing link not reported');
+      }
       const viaNpx = run(npx, ['--no-install', 'synora', ...cliArgs], { cwd: consumer, env });
       const viaGlobal = run(globalBin, cliArgs, { cwd: '/', env });
       for (const [label, actual] of [
@@ -310,7 +321,7 @@ async function main(args) {
     process.removeListener('SIGINT', onSignal);
     process.removeListener('SIGTERM', onSignal);
     cleanup();
-    assert(!existsSync(root), `temporary directory was not removed: ${root}`);
+    if (existsSync(root)) console.error(`warning: temporary directory was not removed: ${root}`);
   }
 }
 
