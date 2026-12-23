@@ -142,6 +142,9 @@ function watchVault(window: BrowserWindow): void {
 }
 
 function windowTitle(): string {
+  if (process.platform === 'darwin') {
+    return '';
+  }
   return vault === null ? 'synora' : vault.snapshot().vaultName;
 }
 
