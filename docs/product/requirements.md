@@ -79,7 +79,7 @@ published desktop builds and `dev`, see [Installation](../../README.md#installat
   are still extracted.
 - **AC-02.5**: The custom Markdown parser recognizes fenced and indented code
   blocks, headings, lists, inline code, and standard Markdown links (plus the
-  constructs added in EXT-01 and EXT-02).
+  constructs added in EXT-01, EXT-02, and EXT-07).
 - **AC-02.6**: Wiki-links are extracted from paragraphs, headings, and list
   items, and ignored inside code blocks and inline code.
 
@@ -200,9 +200,9 @@ published desktop builds and `dev`, see [Installation](../../README.md#installat
 - **AC-12.6**: Original file bytes, filenames, and metadata values are not
   mutated by normalization.
 
-## Core extensions (`EXT-01` – `EXT-06`)
+## Core extensions (`EXT-01` – `EXT-07`)
 
-All six extensions are implemented and tested.
+All seven extensions are implemented and tested.
 
 ### EXT-01. Block quotes, Obsidian callouts, thematic breaks, and setext headings
 
@@ -210,8 +210,10 @@ All six extensions are implemented and tested.
   0.31.2 §5.1, including nesting, lazy paragraph continuation, and nested code
   or list blocks.
 - **EXT-01.2**: A block quote whose first line starts with `[!type]` (with
-  optional `+` or `-` fold marker) produces a `callout` node while keeping the
-  marker text in the first paragraph.
+  optional `+` or `-` fold marker) produces a `callout` node. The rest of that
+  line is the callout title, parsed as its own inline content; an inline
+  construct opened on the title line never continues into the body, and the
+  first paragraph starts on the next line with unchanged block structure.
 - **EXT-01.3**: Thematic breaks (`***`, `---`, `___`) and setext headings
   (`===`, `---`) follow CommonMark 0.31.2 §§4.1 and 4.3.
 - **EXT-01.4**: Wiki-links are extracted from block quote, callout, and setext
@@ -282,6 +284,53 @@ All six extensions are implemented and tested.
 - **EXT-06.6**: The desktop graph viewer displays tag relations only when the
   user enables the optional tag layer, styled as dashed undirected curves, with
   a truncation notice above 3,000 relations.
+
+### EXT-07. Native Markdown syntax tree expansion
+
+The task-level criteria of the Markdown track (`MD-…` identifiers) map to these
+criteria as noted in parentheses.
+
+- **EXT-07.1**: The inline parser recognizes images with alt text, link and
+  image titles, and hard line breaks per CommonMark 0.31.2, and matches
+  `commonmark.js` 0.31.2 on the compared specification examples (MD-01a.1,
+  MD-01a.3, MD-01a.8, MD-F.2).
+- **EXT-07.2**: Emphasis and strong emphasis follow CommonMark 0.31.2 §6.2
+  including the rule of three; `~~strikethrough~~` and `==highlight==` need
+  runs of exactly two characters, and a single `~` is literal. Delimiter
+  flanking classifies Unicode punctuation and whitespace by code point
+  (MD-01b.1 – MD-01b.3, MD-01b.6).
+- **EXT-07.3**: The Markdown parser recognizes wiki-link boundaries and emits
+  wiki-link nodes; target, heading and label splitting and resolution stay in
+  the knowledge parser. Link occurrences (target, heading, label, raw text,
+  position, order and multiplicity) stay identical to v0.1.1-beta except for
+  the documented rules of EXT-07.5, EXT-07.6, EXT-01.2 and images inside link
+  text (MD-A.4 – MD-A.6, MD-01a.2, MD-01b.4, MD-DF01.3, MD-DF01.5, MD-F.7).
+- **EXT-07.4**: Lists carry their start number and tightness, list items
+  carry an optional task marker (`[ ]`, `[x]`, `[X]`) with its exact position,
+  and fenced code blocks carry their info string and language (MD-02a.1 –
+  MD-02a.4).
+- **EXT-07.5**: GFM tables follow cmark-gfm for table start, rows and
+  termination; every source cell is kept. An unescaped `|` inside a code span
+  or wiki-link does not split a cell, and inside a cell `\|` inside a wiki-link
+  is the label separator (MD-02b.1 – MD-02b.3, MD-02b.9, MD-02b.10).
+- **EXT-07.6**: Closed inline and block `%%` comments are recognized, yield no
+  link occurrence and no edge, and are left byte-identical by `renameNote()`;
+  an unclosed `%%` stays ordinary text (MD-03.1 – MD-03.4).
+- **EXT-07.7**: Parsing and link collection use no input-dependent recursion
+  and do work linear in the input size on adversarial inputs, checked by work
+  counts at several sizes (MD-01a.4, MD-01a.6, MD-01a.7, MD-01b.5, MD-DF01.1,
+  MD-DF01.4, MD-02a.8, MD-02b.5, MD-03.5, MD-F.4).
+- **EXT-07.8**: `renameNote()` rewrites exactly the link occurrences of the
+  graph, and `update()` after edits to tables, callout titles and comments
+  matches a fresh `build()` (MD-02a.10, MD-02b.4, MD-03.4, MD-F.1).
+- **EXT-07.9**: The desktop preview renders every node of the core syntax
+  tree, with no Markdown recognition of its own and no third-party Markdown
+  library;
+  soft breaks show as line breaks, comments are hidden in View mode and
+  visible in Edit mode, and a task checkbox changes exactly one character of
+  the note (MD-01b.7, MD-02b.7, MD-04a.1 – MD-04a.7, MD-04b.1 – MD-04b.5).
+- **EXT-07.10**: The syntax tree stays internal; the public `SynoraEngine` API
+  and its type contract are unchanged (MD-A.2).
 
 ## Desktop and CLI acceptance criteria (`FR-13` – `FR-20`)
 
@@ -421,7 +470,7 @@ All six extensions are implemented and tested.
 | ------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
 | NFR-01 | Core           | Engine is a standalone, UI-independent TypeScript library with a typed public API.                                                                                                                                                                                                                                                       | Implemented |
 | NFR-02 | Core           | Core Markdown parser is implemented in TypeScript without third-party Markdown parser dependencies.                                                                                                                                                                                                                                      | Implemented |
-| NFR-03 | Core           | Core parser does not render Markdown to HTML; tables and reference links remain out of core parser scope.                                                                                                                                                                                                                                | Implemented |
+| NFR-03 | Core           | Core parser does not render Markdown to HTML; reference links, autolinks, character entities, and footnotes remain out of core parser scope.                                                                                                                                                                                             | Implemented |
 | NFR-04 | Core           | Unicode NFC/NFD normalization is implemented in TypeScript without external normalization libraries or `String.prototype.normalize()`.                                                                                                                                                                                                   | Implemented |
 | NFR-05 | Core           | Unicode tables are loaded from official Unicode Character Database (UCD) 18.0.0 files; NFKC/NFKD are out of scope.                                                                                                                                                                                                                       | Implemented |
 | NFR-06 | Core           | Graph analysis queries run on demand without mutating the graph and are not eagerly recomputed after every `update()`.                                                                                                                                                                                                                   | Implemented |

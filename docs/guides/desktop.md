@@ -25,7 +25,9 @@ when Synora resolves a link.
 ## Workspace layout and modes
 
 Choose **Notes** to read or edit, **Split** to keep the graph beside a note,
-or **Graph** to explore the whole vault. Drag the dividers to resize the panes.
+or **Graph** to explore the whole vault. In **Split**, the note pane sits next
+to the graph and shows the note in **View** or **Edit** mode, as in **Notes**.
+Drag the dividers to resize the panes.
 
 In **Files**, folders appear first, followed by notes in alphabetical order.
 A dot marks unsaved changes. Collapse the sidebar to give the note more room.
@@ -75,12 +77,24 @@ notes remain in text as `unresolved`.
 
 ## Note preview, formatting, and snippets
 
-In **View** mode, Synora renders headings, lists, block quotes, Obsidian
-callouts (`> [!note]`, `> [!tip]+`, `> [!warning]-`), code blocks, inline
-formatting (bold, italic, strikethrough, `==highlight==`), tables, and local
-vault images (`![alt](path)`). Remote image URLs are not loaded. Resolved
-wiki-links open the target note, unresolved links appear dashed, and ambiguous
-links show candidate buttons.
+In **View** mode, Synora renders headings, lists, task lists, block quotes,
+Obsidian callouts (`> [!note]`, `> [!tip]+ Title`, `> [!warning]-`), code
+blocks, inline formatting (bold, italic, `~~strikethrough~~`, `==highlight==`),
+tables, links, and local vault images (`![alt](path)`). Remote image URLs are
+not loaded. Resolved wiki-links open the target note, unresolved links appear
+dashed, and ambiguous links show candidate buttons. The preview renders the
+same syntax tree the engine uses for links, so it finds exactly the same
+wiki-links as the graph. See the [syntax reference](../reference/syntax.md#supported-markdown-subset)
+for the supported Markdown.
+
+- A single line break shows as a line break; a blank line starts a new
+  paragraph.
+- `%%comments%%` are hidden in **View** mode (no delimiters, no placeholder) and
+  shown as plain source text in **Edit** mode, in both the **Notes** and the
+  **Split** layout. Links inside comments are not part of the graph. An
+  unclosed `%%` stays visible text.
+- Clicking a task checkbox (`- [ ]`, `- [x]`) saves the note with exactly one
+  character changed, also inside quotes and callouts.
 
 ![Editing Dijkstra’s algorithm with Markdown headings, wiki-links and a Python code block](../assets/desktop-editor.png)
 
@@ -185,8 +199,9 @@ extra hard links, or are owned by another user open read-only.
   full-text vault search.
 - The UI omits YAML frontmatter diagnostics. Run `synora build .` in the vault
   to see the diagnostic count or use [getDiagnostics()](../reference/api.md#getdiagnostics) for details.
-- Containers nested deeper than 64 levels render as raw source in preview;
-  checkboxes inside block quotes (`> - [ ]`) are not interactive.
+- Containers nested deeper than 64 levels render as raw source in preview.
+- A list item that holds only a comment shows an empty bullet in View mode.
+- Callout fold markers (`+`, `-`) are accepted but callouts do not fold.
 - The window close dialog offers **Keep editing** or **Discard changes** (save
   before closing if you want to keep edits).
 - On `dev`, duplicating or pasting notes requires hard links. On unsupported volumes

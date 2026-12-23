@@ -23,7 +23,8 @@ and keep using your files in other editors.
 
 ## Key features
 
-- Write and preview Markdown side by side with the graph. Insert links, code blocks and callouts with snippets.
+- Read or edit a note next to the graph. Insert links, code blocks and callouts with snippets.
+- Preview tables, task lists, callouts, `==highlights==` and images. Single line breaks stay visible and `%%comments%%` stay hidden. See the [supported syntax](docs/reference/syntax.md#supported-markdown-subset).
 - Filter notes by tag, follow backlinks and inspect the links behind an edge.
 - Rename a note and update links that point to it across the vault.
 - Use the [CLI](docs/reference/cli.md) to find broken links, isolated notes and paths between notes, or build your own tools with the [TypeScript API](docs/reference/api.md).

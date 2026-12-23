@@ -27,9 +27,11 @@ and 2D and 3D graphs. [v0.1.1-beta](../releases/v0.1.1-beta.md) adds conflict
 handling and recovery. Note duplication and copy/paste require `dev`.
 
 - Recursive Markdown scanning with optional directory exclusions.
-- Custom CommonMark 0.31.2 subset parser (headings, lists, code blocks, block
-  quotes, Obsidian callouts, thematic breaks, setext headings, HTML blocks, and
-  inline HTML) so wiki-links inside code or HTML are ignored.
+- Custom CommonMark 0.31.2 and GFM subset parser (headings, lists, task lists,
+  code blocks, block quotes, Obsidian callouts, tables, emphasis,
+  strikethrough, highlights, images, `%%` comments, thematic breaks, setext
+  headings, HTML blocks, and inline HTML) so wiki-links inside code, HTML or
+  comments are ignored. The desktop preview renders the same syntax tree.
 - YAML 1.2 frontmatter parsing (`title`, `aliases`, `tags`) with non-fatal
   diagnostics on malformed YAML.
 - Custom Unicode 18.0.0 NFC and NFD normalization (UAX #15) without relying on
@@ -46,9 +48,8 @@ handling and recovery. Note duplication and copy/paste require `dev`.
 
 ### Out of scope (current version)
 
-- Full CommonMark rendering to HTML inside the core engine (the desktop preview
-  uses `markdown-it` and `markdown-it-mark` only in its rendering layer for
-  inline emphasis, strikethrough, highlights, and tables).
+- Markdown rendering to HTML inside the core engine, and full CommonMark or GFM
+  coverage (reference links, autolinks, character entities, footnotes, embeds).
 - Persistent disk caching between CLI invocations.
 - Cloud sync, collaborative editing, or mobile applications.
 - Windows, Linux, or Intel Mac desktop installers (the library and CLI run on

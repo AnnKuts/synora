@@ -120,6 +120,22 @@ tools/graph-viewer/
    file size and mtime against the last snapshot, and feeds only changed paths
    into `update()`, emitting `synora:graph-changed` to the renderer.
 
+## Note preview
+
+`src/components/MarkdownView.tsx` parses the note body in the renderer with the
+core parser (`src/markdown/markdown-parser.ts`, bundled into the sandboxed
+renderer) and renders every block and inline node of its syntax tree:
+headings, lists and task lists, block quotes, callouts with titles, tables,
+code blocks, inline formatting (bold, italic, strikethrough, highlight), links,
+images, and wiki-links with their resolution status. The component has no
+Markdown recognition of its own and uses no third-party Markdown library. Soft breaks render as line
+breaks, `%%` comments render nothing (the editor shows them as source text),
+and a task checkbox saves the note with exactly one character changed. Wiki-link
+statuses come from the engine's links, matched to the tree's wiki-link nodes by
+order and raw text; on a mismatch every link of the note shows `unknown`.
+Nesting deeper than 64 levels falls back to raw source. The supported syntax is
+specified in the [syntax reference](../../docs/reference/syntax.md#supported-markdown-subset).
+
 ## Security model
 
 - BrowserWindow runs with `contextIsolation: true`, `nodeIntegration: false`,
