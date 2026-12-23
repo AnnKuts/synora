@@ -287,50 +287,82 @@ All seven extensions are implemented and tested.
 
 ### EXT-07. Native Markdown syntax tree expansion
 
-The task-level criteria of the Markdown track (`MD-…` identifiers) map to these
-criteria as noted in parentheses.
+Each criterion names the test files that exercise it; the measured results are
+in the section «Native Markdown parser verification» of
+[testing results](../testing/results.md).
 
 - **EXT-07.1**: The inline parser recognizes images with alt text, link and
   image titles, and hard line breaks per CommonMark 0.31.2, and matches
-  `commonmark.js` 0.31.2 on the compared specification examples (MD-01a.1,
-  MD-01a.3, MD-01a.8, MD-F.2).
+  `commonmark.js` 0.31.2 on the compared specification examples (tests:
+  `tests/markdown/inline-basics.test.ts`,
+  `tests/markdown/differential-census.test.ts`,
+  `tests/markdown/commonmark-differential.test.ts`; results: «Differential
+  census and reference examples»).
 - **EXT-07.2**: Emphasis and strong emphasis follow CommonMark 0.31.2 §6.2
   including the rule of three; `~~strikethrough~~` and `==highlight==` need
   runs of exactly two characters, and a single `~` is literal. Delimiter
   flanking classifies Unicode punctuation and whitespace by code point
-  (MD-01b.1 – MD-01b.3, MD-01b.6).
+  (tests: `tests/markdown/inline-delimiters.test.ts`,
+  `tests/markdown/inline-char-classes.test.ts`; results: «Differential census
+  and reference examples»).
 - **EXT-07.3**: The Markdown parser recognizes wiki-link boundaries and emits
   wiki-link nodes; target, heading and label splitting and resolution stay in
   the knowledge parser. Link occurrences (target, heading, label, raw text,
   position, order and multiplicity) stay identical to v0.1.1-beta except for
   the documented rules of EXT-07.5, EXT-07.6, EXT-01.2 and images inside link
-  text (MD-A.4 – MD-A.6, MD-01a.2, MD-01b.4, MD-DF01.3, MD-DF01.5, MD-F.7).
+  text (tests: `tests/knowledge/wiki-link-compat.test.ts`,
+  `tests/knowledge/pre-track-regressions.test.ts`,
+  `tests/markdown/wiki-link-syntax.test.ts`,
+  `tests/markdown/inline-delimiters.test.ts`,
+  `tests/markdown/inline-destination-trees.test.ts`,
+  `tests/markdown/inline-destination-equivalence.test.ts`; the legacy model in
+  `tests/compat/`, run with `npm run test:compat`).
 - **EXT-07.4**: Lists carry their start number and tightness, list items
   carry an optional task marker (`[ ]`, `[x]`, `[X]`) with its exact position,
-  and fenced code blocks carry their info string and language (MD-02a.1 –
-  MD-02a.4).
+  and fenced code blocks carry their info string and language (tests:
+  `tests/markdown/block-attributes.test.ts`,
+  `tests/engine/block-callout-title.integration.test.ts`).
 - **EXT-07.5**: GFM tables follow cmark-gfm for table start, rows and
   termination; every source cell is kept. An unescaped `|` inside a code span
   or wiki-link does not split a cell, and inside a cell `\|` inside a wiki-link
-  is the label separator (MD-02b.1 – MD-02b.3, MD-02b.9, MD-02b.10).
+  is the label separator (tests: `tests/markdown/block-tables.test.ts`,
+  `tests/engine/block-tables.integration.test.ts`,
+  `tests/compat/legacy-tables.test.ts`).
 - **EXT-07.6**: Closed inline and block `%%` comments are recognized, yield no
   link occurrence and no edge, and are left byte-identical by `renameNote()`;
-  an unclosed `%%` stays ordinary text (MD-03.1 – MD-03.4).
+  an unclosed `%%` stays ordinary text (tests:
+  `tests/markdown/inline-comments.test.ts`,
+  `tests/markdown/block-comments.test.ts`,
+  `tests/knowledge/comment-exception.test.ts`,
+  `tests/knowledge/comment-metamorphic.property.test.ts`,
+  `tests/engine/comments.integration.test.ts`).
 - **EXT-07.7**: Parsing and link collection use no input-dependent recursion
   and do work linear in the input size on adversarial inputs, checked by work
-  counts at several sizes (MD-01a.4, MD-01a.6, MD-01a.7, MD-01b.5, MD-DF01.1,
-  MD-DF01.4, MD-02a.8, MD-02b.5, MD-03.5, MD-F.4).
+  counts at several sizes (tests: `tests/engine/inline-work-counts.test.ts`,
+  `tests/engine/block-work-counts.test.ts`,
+  `tests/engine/block-table-work-counts.test.ts`,
+  `tests/engine/comment-work-counts.test.ts`; results: «Work counts»).
 - **EXT-07.8**: `renameNote()` rewrites exactly the link occurrences of the
   graph, and `update()` after edits to tables, callout titles and comments
-  matches a fresh `build()` (MD-02a.10, MD-02b.4, MD-03.4, MD-F.1).
+  matches a fresh `build()` (tests: `tests/rename/table-cell-rename.test.ts`,
+  `tests/engine/block-table-rename-refusal.integration.test.ts`,
+  `tests/engine/block-tables.integration.test.ts`,
+  `tests/engine/block-callout-title.integration.test.ts`,
+  `tests/engine/comments.integration.test.ts`,
+  `tests/engine/md-f-full-pipeline.integration.test.ts`).
 - **EXT-07.9**: The desktop preview renders every node of the core syntax
   tree, with no Markdown recognition of its own and no third-party Markdown
   library;
   soft breaks show as line breaks, comments are hidden in View mode and
   visible in Edit mode, and a task checkbox changes exactly one character of
-  the note (MD-01b.7, MD-02b.7, MD-04a.1 – MD-04a.7, MD-04b.1 – MD-04b.5).
+  the note (tests: `tools/graph-viewer/tests/markdown-inline-nodes.test.tsx`,
+  `markdown-formatting-nodes.test.tsx`, `markdown-table-nodes.test.tsx`,
+  `markdown-comments.test.tsx`, `markdown-blocks.test.tsx` and
+  `code-blocks.test.tsx` in the same directory; results: «Packaged-app GUI
+  smoke»).
 - **EXT-07.10**: The syntax tree stays internal; the public `SynoraEngine` API
-  and its type contract are unchanged (MD-A.2).
+  and its type contract are unchanged (tests:
+  `tests/foundation/api-contract.test-d.ts`, `tests/markdown/ast.test-d.ts`).
 
 ## Desktop and CLI acceptance criteria (`FR-13` – `FR-20`)
 
