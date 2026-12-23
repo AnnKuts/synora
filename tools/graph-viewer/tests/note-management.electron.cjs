@@ -201,7 +201,13 @@ app.once('browser-window-created', (_, window) => {
         await window.webContents.executeJavaScript('(' + exercise.toString() + ')()'),
         ['Root copy.md'],
       );
-      assert.equal(window.getTitle(), 'Second');
+      assert.equal(
+        await window.webContents.executeJavaScript(
+          "document.querySelector('.panel-title')?.textContent",
+        ),
+        'Second',
+      );
+      assert.equal(window.getTitle(), process.platform === 'darwin' ? '' : 'Second');
       assert.equal(fs.readFileSync(join(second, 'Root copy.md'), 'utf8'), 'other vault');
       assert.deepEqual(fs.readdirSync(first).sort(), ['Named 2.md', 'Root copy.md', 'Sub']);
       assert.deepEqual(fs.readdirSync(join(first, 'Sub')).sort(), [
