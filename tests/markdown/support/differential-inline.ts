@@ -20,6 +20,27 @@ export const INLINE_IN_SCOPE_DELTA: Readonly<Record<string, number>> = {
   'Hard line breaks': 15,
 };
 
+const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/;
+
+export function exactHighlightRuns(markdown: string): number {
+  let runs = 0;
+  let index = 0;
+  while (index < markdown.length) {
+    const character = markdown[index];
+    if (character === '\\' && ASCII_PUNCTUATION.test(markdown[index + 1] ?? '')) {
+      index += 2;
+    } else if (character === '=') {
+      let end = index + 1;
+      while (markdown[end] === '=') end += 1;
+      if (end - index === 2) runs += 1;
+      index = end;
+    } else {
+      index += 1;
+    }
+  }
+  return runs;
+}
+
 export function inlineAcceptedDifferences(
   hasTabLinkDivergence: (markdown: string) => boolean,
 ): AcceptedDifference[] {
@@ -52,6 +73,12 @@ export function inlineAcceptedDifferences(
       applies: matches(
         /[*_](?=[\p{P}\p{S}])[\u{10000}-\u{10FFFF}]|(?=[\p{P}\p{S}])[\u{10000}-\u{10FFFF}][*_]/u,
       ),
+    },
+    {
+      name: 'highlight delimiter pair',
+      reason:
+        'commonmark.js has no highlight; synora turns two "==" runs of exactly two unescaped "=" into a highlight node (a backslash-escaped "=" is an escape node and does not extend a run), so an input with at least two such runs may differ; the runs are measured on the raw text with backslash escapes honoured, independently of the parser under test',
+      applies: (markdown) => exactHighlightRuns(markdown) >= 2,
     },
     {
       name: 'tab around a link destination',
