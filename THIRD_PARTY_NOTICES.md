@@ -35,6 +35,16 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## CommonMark and GitHub Flavored Markdown specifications
+
+The inline parser (`src/markdown/inline-parser.ts`) implements the link and emphasis algorithm described
+in the appendix «An algorithm for parsing nested emphasis and links» of the
+[CommonMark Spec 0.31.2](https://spec.commonmark.org/0.31.2/) by John MacFarlane. The tests read the
+specification examples from the `commonmark-spec` package and include a few examples of the
+[GitHub Flavored Markdown Spec 0.29-gfm](https://github.github.com/gfm/) (tables, strikethrough, task list
+items) as test data. Both specifications are licensed under CC BY-SA 4.0; neither is shipped in the
+published package or the desktop app.
+
 ## Unicode Character Database
 
 `data/ucd/18.0.0/` holds files of the Unicode Character Database 18.0.0 under the Unicode License v3; the

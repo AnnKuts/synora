@@ -87,9 +87,10 @@ Keep these engineering boundaries intact:
 
 - Keep `src/` independent of Electron and the DOM so CLI and library callers get
   the same results.
-- Keep the engine responsible for link extraction and the desktop preview
-  responsible for rich rendering (`markdown-it` stays in
-  [`tools/graph-viewer/`](tools/graph-viewer/)).
+- Keep one Markdown parser: the engine and the desktop preview use the same
+  syntax tree from [`src/markdown/`](src/markdown/). The preview in
+  [`tools/graph-viewer/`](tools/graph-viewer/) renders that tree and has no
+  Markdown recognition of its own.
 - Keep filesystem access in the Electron main process behind validated IPC so
   note content cannot grant the renderer disk access.
 - The custom Markdown parser and vendored Unicode 18.0.0 tables implement

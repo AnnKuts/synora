@@ -25,13 +25,14 @@ Extracting wiki-links reliably requires distinguishing prose from code blocks,
 inline code, block quotes, and HTML while mapping every token back to exact
 UTF-16 offsets for link rewriting. `src/markdown/` implements a zero-dependency
 block and inline parser following CommonMark 0.31.2, checked differentially
-against `commonmark.js` 0.31.2 on 347 spec examples. Where `commonmark.js`
-diverges from the 0.31.2 spec (tabs in inline links, `<pre/>`), the parser
-follows the spec and documents the explicit harness exception.
+against `commonmark.js` 0.31.2 on the specification examples of its subset.
+Where `commonmark.js` diverges from the 0.31.2 spec (tabs in inline links,
+`<pre/>`), the parser follows the spec and documents the explicit harness
+exception.
 
 Core stays free of Markdown-parser runtime dependencies and guarantees exact
-`SourceSpan` offsets. Constructs outside the subset (tables, emphasis, reference
-links, character entities) remain plain text in the core parser.
+`SourceSpan` offsets. ADR-011 extends the subset; reference links, autolinks
+and character entities remain plain text in the core parser.
 
 ## ADR-003: Implement Unicode 18.0.0 NFC/NFD from vendored UCD tables
 
@@ -121,18 +122,20 @@ Note content cannot execute scripts or access the filesystem directly. Inline
 styles remain permitted in CSP (`style-src 'unsafe-inline'`) because
 Cytoscape.js writes inline style attributes on its container.
 
-## ADR-009: Restrict `markdown-it` to the desktop preview layer
+## ADR-009: Render the desktop preview from Synora's own syntax tree
 
-Status: Adopted.
+Status: Adopted. Replaces the earlier preview layer that rendered emphasis,
+strikethrough, highlights and tables with a third-party Markdown library.
 
-Users expect bold, italics, strikethrough, `==highlights==`, and tables in the
-desktop note preview, while the core engine keeps a minimal CommonMark subset
-parser. `markdown-it` and `markdown-it-mark` are used only inside the desktop
-renderer's preview layer; block structure and all engine parsing and link
-extraction remain on Synora's own parser.
+Users expect bold, italics, strikethrough, `==highlights==`, tables, task lists
+and callouts in the desktop note preview, and the preview must show the same
+structure the engine uses for links. `MarkdownView.tsx` renders every block and
+inline node of the core syntax tree (ADR-011) directly. The renderer has no
+Markdown recognition of its own and no third-party Markdown dependency.
 
-This improves note preview readability without coupling the core engine or graph
-semantics to third-party Markdown parsers.
+The preview and the graph cannot disagree about where a link, code span or
+comment is. New syntax needs a render path in the viewer in the same change
+that makes the parser emit it.
 
 ## ADR-010: Publish duplicated notes via staged temporary files and hard links
 
@@ -156,3 +159,85 @@ instead of falling back to an unsafe overwrite. Because Node.js lacks
 descriptor-based `linkat`/`unlinkat`, checking `lstat()` before
 `link()`/`unlink()` narrows but does not eliminate the theoretical TOCTOU race
 window.
+
+## ADR-011: Expand the native Markdown parser into one shared syntax tree
+
+Status: Adopted.
+
+Notes use tables, emphasis, images, task lists, callout titles and Obsidian
+comments, and the engine, `renameNote()` and the desktop preview must agree on
+them. The core parser now covers emphasis and strong (CommonMark §6.2),
+`~~strikethrough~~`, `==highlight==`, images, hard line breaks, link titles,
+GFM tables and task list items, structured callout titles, and `%%` comments.
+Its single syntax tree is used by link extraction, renaming and the preview.
+
+- The Markdown parser recognizes where a wiki-link starts and ends and emits an
+  opaque wiki-link node. Splitting into target, heading and label and resolving
+  stay in `src/knowledge/`, so link occurrences stay the same as before except
+  where ADR-012 changes them.
+- Emphasis delimiter flanking uses the built-in `\p{P}`, `\p{S}` and `\p{Zs}`
+  classes by code point, which work in Node.js and in the sandboxed renderer. A
+  test compares them with UCD 18.0.0 `UnicodeData.txt` and lists the
+  differences caused by the runtime's Unicode version. This is not
+  normalization; NFC and NFD stay on Synora's own tables (ADR-003).
+- The syntax tree stays internal and is not exported from `src/index.ts`. The
+  public API gets no node positions.
+- The preview matches the engine's links to the tree's wiki-link nodes by order
+  and raw text. On any mismatch, every link of the note shows `unknown`; a
+  status is never assigned to another link.
+- Every tree walk over input-dependent depth is iterative, and linear work is
+  checked with work-count tests.
+
+A third-party parser was not used because exact source offsets, the wiki-link
+precedence rules and the sandboxed renderer all need control over the grammar.
+commonmark.js, the CommonMark and GFM specification examples and cmark-gfm
+measurements serve only as test references.
+
+## ADR-012: Graph semantics of the expanded Markdown syntax
+
+Status: Adopted.
+
+Recognizing more syntax could silently change which links a note has. The
+following rules are deliberate and documented in the
+[syntax reference](../reference/syntax.md#supported-markdown-subset):
+
+- Closed `%%…%%` comments produce no link occurrence and no edge, like code and
+  HTML comments. `renameNote()` does not rewrite links inside comments.
+- An unclosed `%%` is ordinary text, inline and at block level, so an
+  accidental `%%` never hides the rest of a note or removes its links. This
+  differs from Obsidian.
+- Text after the closing `%%` of a multi-line comment on the same line is
+  visible.
+- The callout title is its own inline content. An inline construct opened on
+  the `[!type]` line never continues into the body; links in the title are
+  extracted.
+- An unescaped `|` inside a wiki-link or code span does not split a table cell.
+  Inside a table cell only, `\|` inside a wiki-link is the label separator.
+  `renameNote()` rewrites only the target and keeps `\|` and the label
+  byte-identical.
+- Strikethrough needs exactly `~~` and highlight exactly `==`; a single `~` is
+  literal. `![[Note]]` stays a literal `!` plus a wiki-link with its edge.
+- Tables follow cmark-gfm for start, rows and termination.
+
+Outside these rules, link occurrences may differ from v0.1.1-beta only in
+narrow, enumerated cases, each covered by exact regression tests,
+`renameNote()` and `update()` tests and a compatibility suite that runs the
+v0.1.1-beta parser as a model: the first paragraph of a callout with a title, a
+paragraph that contains a table, the surroundings of a closed comment, and an
+image inside link text. Links may appear or disappear there; everywhere else
+target, heading, label, raw text, position, order and multiplicity stay
+identical.
+
+## ADR-013: Desktop preview shows soft breaks as line breaks and hides comments
+
+Status: Adopted.
+
+Notes written in Obsidian and similar editors expect a single line break to
+stay visible. The preview renders a soft break as a visible line break instead
+of a space; the syntax tree still keeps soft and hard breaks distinct. There is
+no setting for this.
+
+Comments are presentation-specific: View mode renders neither `%%` delimiters
+nor comment content and shows no placeholder, Edit mode shows comments as
+source text, and the graph ignores them. A paragraph that holds only comments
+renders no element.

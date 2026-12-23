@@ -14,7 +14,8 @@ normalization.
 | Heading anchor  | `[[Note#Heading]]`                                                     | `Heading` is stored but not validated and creates no separate vertex                        |
 | Combined link   | `[[Note#Heading\|Label]]`                                              | Splits on first unescaped `\|`, then first unescaped `#`                                    |
 | Frontmatter     | `---` YAML 1.2 block on line 1                                         | Reads `title` (`string`), `aliases` (`string[]`), and `tags` (`string[]`)                   |
-| Ignored regions | Fenced/indented code, inline code, HTML blocks, raw inline HTML tokens | Skipped; ordinary text between inline HTML tags (`<span>[[Note]]</span>`) is still searched |
+| Ignored regions | Code, HTML blocks, raw inline HTML, closed `%%comments%%`, link URLs   | Skipped; ordinary text between inline HTML tags (`<span>[[Note]]</span>`) is still searched |
+| Formatting      | `**[[Note]]**`, `~~[[Note]]~~`, `==[[Note]]==`, tables, callout titles | Searched; formatting around a link never changes the link                                   |
 | Key exceptions  | Whitespace is not trimmed; `.md` is not stripped; case is preserved    | `[[ Note ]]` does not match `Note.md`; `[[Note.md]]` does not strip `.md`                   |
 
 ## Standards and compatibility scope
@@ -22,12 +23,13 @@ normalization.
 Synora builds on four external specifications without claiming full
 compatibility with any of them:
 
-| Area                    | External reference                                                                                                    | What Synora implements                                                                |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Markdown                | [CommonMark 0.31.2](https://spec.commonmark.org/0.31.2/)                                                              | Structural subset needed to separate prose from code and HTML (`src/markdown/`).      |
-| YAML frontmatter        | [YAML 1.2](https://yaml.org/spec/1.2.2/)                                                                              | Parsed via the `yaml` package (`version: '1.2'`, `uniqueKeys: true`).                 |
-| Properties & wiki-links | [Obsidian Properties](https://obsidian.md/help/properties), [Obsidian Internal links](https://help.obsidian.md/links) | Frontmatter placement, callout marker syntax (`> [!type]`), and `[[...]]` link forms. |
-| Unicode normalization   | [Unicode Standard Annex #15](https://www.unicode.org/reports/tr15/) (Unicode 18.0.0)                                  | Custom NFC and NFD from vendored UCD 18.0.0 tables (`src/unicode/`).                  |
+| Area                     | External reference                                                                                                    | What Synora implements                                                                                    |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Markdown                 | [CommonMark 0.31.2](https://spec.commonmark.org/0.31.2/)                                                              | Subset listed below: blocks, emphasis, links, images, code, raw HTML (`src/markdown/`).                   |
+| GitHub Flavored Markdown | [GFM 0.29-gfm](https://github.github.com/gfm/)                                                                        | Tables, `~~strikethrough~~` and task list items, with the differences listed below.                       |
+| YAML frontmatter         | [YAML 1.2](https://yaml.org/spec/1.2.2/)                                                                              | Parsed via the `yaml` package (`version: '1.2'`, `uniqueKeys: true`).                                     |
+| Properties & wiki-links  | [Obsidian Properties](https://obsidian.md/help/properties), [Obsidian Internal links](https://help.obsidian.md/links) | Frontmatter placement, callouts (`> [!type]`), `%%comments%%`, `==highlight==`, and `[[...]]` link forms. |
+| Unicode normalization    | [Unicode Standard Annex #15](https://www.unicode.org/reports/tr15/) (Unicode 18.0.0)                                  | Custom NFC and NFD from vendored UCD 18.0.0 tables (`src/unicode/`).                                      |
 
 Synora resolution and matching rules:
 
@@ -39,52 +41,199 @@ Synora resolution and matching rules:
 
 ## Supported Markdown subset
 
-The core parser (`src/markdown/`) runs in two passes (block, then inline) to
-find text eligible for wiki-link extraction and skip code and HTML. It does not
-render Markdown to HTML.
+The core parser (`src/markdown/`) runs in two phases (block, then inline) and
+produces one internal syntax tree with exact UTF-16 positions. The engine walks
+this tree to extract wiki-links, `renameNote()` uses it to rewrite link targets,
+and the desktop preview renders the same tree. The core does not render HTML,
+and the tree is not part of the public API.
 
 ### Block constructs
 
-| Construct            | Syntax                                                                                                                                                                                   | Wiki-link extraction                                             |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Paragraphs           | Plain text outside other blocks                                                                                                                                                          | Searched                                                         |
-| ATX headings         | `#` through `######`                                                                                                                                                                     | Searched                                                         |
-| Setext headings      | Paragraph underlined with `===` or `---`                                                                                                                                                 | Searched                                                         |
-| Bullet lists         | `-`, `*`, `+` (with nesting)                                                                                                                                                             | Searched                                                         |
-| Ordered lists        | `1.`, `1)` (with nesting)                                                                                                                                                                | Searched                                                         |
-| Block quotes         | `> Text`, nested `> >`, lazy continuation                                                                                                                                                | Prose searched; nested code skipped                              |
-| Obsidian callouts    | `> [!note]`, `> [!tip]+ Title`, `> [!warning]-`                                                                                                                                          | Synora AST node; marker stays in first paragraph and is searched |
-| Thematic breaks      | `***`, `---`, `___` (including spaced forms like `* * *`)                                                                                                                                | Ends paragraph; indented lines after become code                 |
-| Fenced code blocks   | ` ``` ` or `~~~` (3+ chars)                                                                                                                                                              | Skipped                                                          |
-| Indented code blocks | 4+ leading spaces in valid block context                                                                                                                                                 | Skipped                                                          |
-| HTML blocks          | All 7 CommonMark §4.6 start conditions (`<pre>`, `<script>`, `<style>`, `<textarea>`, `<!-- -->`, `<? ?>`, `<!X >`, `<![CDATA[ ]]>`, block tags like `<div>`, single complete tag lines) | Skipped                                                          |
+| Construct            | Syntax                                                                                                                                                                                   | Wiki-link extraction                                                       |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Paragraphs           | Plain text outside other blocks                                                                                                                                                          | Searched                                                                   |
+| ATX headings         | `#` through `######`                                                                                                                                                                     | Searched                                                                   |
+| Setext headings      | Paragraph underlined with `===` or `---`                                                                                                                                                 | Searched                                                                   |
+| Bullet lists         | `-`, `*`, `+` (with nesting; tight and loose lists)                                                                                                                                      | Searched                                                                   |
+| Ordered lists        | `1.`, `1)` (with nesting; the start number is kept)                                                                                                                                      | Searched                                                                   |
+| Task list items      | `- [ ] todo`, `- [x] done`, `- [X] done` (GFM)                                                                                                                                           | Item text searched; the marker is not text                                 |
+| Block quotes         | `> Text`, nested `> >`, lazy continuation                                                                                                                                                | Prose searched; nested code skipped                                        |
+| Obsidian callouts    | `> [!note]`, `> [!tip]+ Title`, `> [!warning]-`                                                                                                                                          | Title and body searched separately (see [Callout titles](#callout-titles)) |
+| Tables               | GFM pipe tables with a delimiter row (`\|---\|:-:\|`)                                                                                                                                    | Every header and body cell searched (see [Tables](#tables))                |
+| Comment blocks       | `%%` on its own line, closed by a later `%%`                                                                                                                                             | Skipped (see [Comments](#comments))                                        |
+| Thematic breaks      | `***`, `---`, `___` (including spaced forms like `* * *`)                                                                                                                                | Ends paragraph; indented lines after become code                           |
+| Fenced code blocks   | ` ``` ` or `~~~` (3+ chars), optional info string                                                                                                                                        | Skipped                                                                    |
+| Indented code blocks | 4+ leading spaces in valid block context                                                                                                                                                 | Skipped                                                                    |
+| HTML blocks          | All 7 CommonMark §4.6 start conditions (`<pre>`, `<script>`, `<style>`, `<textarea>`, `<!-- -->`, `<? ?>`, `<!X >`, `<![CDATA[ ]]>`, block tags like `<div>`, single complete tag lines) | Skipped                                                                    |
 
 ### Inline constructs
 
-| Construct         | Syntax                                              | Wiki-link extraction                                                      |
-| ----------------- | --------------------------------------------------- | ------------------------------------------------------------------------- |
-| Plain text        | Unmarked text                                       | Searched                                                                  |
-| Inline code       | Backtick code spans (`` `code` ``)                  | Skipped                                                                   |
-| Markdown links    | `[text](destination)`                               | Link text searched; destination skipped                                   |
-| Backslash escapes | `\x` before ASCII punctuation                       | Treated as literal character (not a delimiter)                            |
-| Raw inline HTML   | Open/close tags, comments, PIs, declarations, CDATA | Tag/comment skipped; text between tags (`<span>[[Note]]</span>`) searched |
+| Construct         | Syntax                                                            | Wiki-link extraction                                                      |
+| ----------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Plain text        | Unmarked text                                                     | Searched                                                                  |
+| Wiki-links        | `[[Note]]` and the forms in [Wiki-link syntax](#wiki-link-syntax) | Extracted                                                                 |
+| Emphasis, strong  | `*em*`, `_em_`, `**strong**`, `__strong__`                        | Content searched                                                          |
+| Strikethrough     | `~~text~~` (exactly two `~`)                                      | Content searched                                                          |
+| Highlight         | `==text==` (exactly two `=`)                                      | Content searched                                                          |
+| Inline code       | Backtick code spans (`` `code` ``)                                | Skipped                                                                   |
+| Markdown links    | `[text](destination "title")`                                     | Link text searched; destination and title skipped                         |
+| Images            | `![alt](destination "title")`                                     | Alt text searched; destination and title skipped                          |
+| Hard line breaks  | Two or more spaces or `\` before a line ending                    | Ends the line like a soft break                                           |
+| Backslash escapes | `\x` before ASCII punctuation                                     | Treated as literal character (not a delimiter)                            |
+| Raw inline HTML   | Open/close tags, comments, PIs, declarations, CDATA               | Tag/comment skipped; text between tags (`<span>[[Note]]</span>`) searched |
+| Inline comments   | `%%hidden%%` within one paragraph, heading or cell                | Skipped                                                                   |
 
-### Intentional limitations and spec notes
+Invalid syntax (an unmatched delimiter, a malformed image, an invalid table, an
+unclosed comment) stays ordinary text, so wiki-links in it are still extracted.
 
-- Tables, emphasis (`*em*`, `**strong**`), strikethrough, images, character
-  entities (`&amp;`), autolinks, and reference links are intentionally outside
-  the core parser subset and remain plain text, so wiki-links inside them are
-  still extracted. In the desktop app, `markdown-it` and `markdown-it-mark`
-  render emphasis, strikethrough, `==highlight==`, and tables in the preview
-  layer only.
-- Per CommonMark §4.6, the entire start line of an HTML block belongs to that
-  block, so `<!-- c --> [[Note]]` produces no wiki-link. An unclosed HTML
-  comment or `<pre>` suppresses links until the end of its enclosing container
-  or note.
-- Where `commonmark.js` 0.31.2 diverges from the CommonMark 0.31.2 spec, Synora
-  follows the spec: lines like `<pre/>`, `<script/>`, `<style/>`, and
-  `<textarea/>` do not start an HTML block, tabs are accepted around inline link
-  destinations, and a trailing lone `\r` is treated as a line ending.
+### Precedence
+
+1. Block structure comes first: containers, fences, indented code, HTML blocks,
+   comment blocks and tables. Inline syntax never crosses a block boundary, a
+   table cell boundary or the end of a callout title line.
+2. Nothing is recognized inside code blocks, HTML blocks, code spans, raw HTML
+   or comments.
+3. The inline scan runs left to right; the first opener wins among a backslash
+   escape, a code span, an inline comment `%%` and raw HTML. A comment opener
+   therefore also wins over a wiki-link: `[[A%%x%%B]]` is no link, and in
+   `[[A %% B]] c %%` the link is inside the comment.
+4. Links and images use the CommonMark bracket stack. `[[Note]](x)` is a
+   Markdown link with text `[Note]`, not a wiki-link. An image inside link text
+   does not cancel the enclosing link: `[[[A]]![](x)](x)` is a link whose text
+   holds `[[A]]` (as in `commonmark.js` and cmark-gfm).
+5. Within each inline range, wiki-link ranges are found first; `*`, `_`, `~`
+   and `=` inside them are literal (`[[x|==y==]]` has label `==y==`). Emphasis
+   then follows CommonMark §6.2, including the rule of three. Delimiters never
+   pair across a code span, raw HTML, comment, wiki-link or link boundary, but
+   may enclose one: `**Read [[Graph Theory]] today**` is strong text around a
+   link.
+
+### Wiki-links and the Markdown parser
+
+The Markdown parser recognizes where a wiki-link starts and ends and emits an
+opaque wiki-link node. Splitting it into target, heading and label and resolving
+it happen in `src/knowledge/`. Wiki-links are found in paragraphs, headings,
+list items, quotes, callout titles and bodies, table cells (excess cells
+included), link text, image alt text and inside formatting. They are never
+found in code, HTML or comments.
+
+### Tables
+
+Table start, rows and termination follow cmark-gfm. A table may interrupt a
+paragraph and may appear in list items, quotes and callouts. The header and the
+delimiter row need the same number of cells; then no pipe is required. A table
+ends at a blank line, a lazy continuation line, indented code, a block quote, a
+fence, an ATX heading, a thematic break, a list item, an HTML block start or a
+comment block. Any other line is a body row, even
+without a `|`. A lone `|` is not a row. Every source cell is kept: missing cells
+stay missing and excess cells are kept and searched.
+
+Synora differs from GFM in how pipes split cells:
+
+- An unescaped `|` inside a code span or a wiki-link does not split the cell:
+  ``| `x|y` | [[A|b]] |`` has two cells, and `[[A|b]]` has target `A` and
+  label `b`. GFM would split both.
+- Inside a table cell only, `\|` inside a wiki-link is the label separator
+  (Obsidian compatibility): `| [[Graph\|graph]] |` has target `Graph` and label
+  `graph`. Outside tables the general grammar holds: `[[A\|B]]` has target
+  `A|B`.
+- Inside raw HTML in a cell, neither a wiki-link nor a backtick protects a `|`.
+- Inside a code span in a cell, `\|` contributes `|` to the code text (GFM
+  Example 200); positions still point into the original text.
+- A callout marker line is never a table header.
+
+`renameNote()` rewrites only the target and keeps `\|` and the label
+byte-identical. It refuses a rename as `unrepresentable` when the new target
+would change the table, for example when it contains `|` and the link is in a
+cell.
+
+### Comments
+
+`%%…%%` comments follow Obsidian with one deliberate exception.
+
+- An inline comment opens at `%%` and closes at the next `%%` in the same
+  paragraph, heading, table cell or callout title. It may cross soft line breaks
+  but never a block boundary.
+- A comment block starts at a line (at most 3 spaces of indentation inside its
+  container) that begins with `%%` and has no closing `%%` on the same line. It
+  ends at the first `%%` on a later line of the same container. A lazy
+  continuation line never continues a comment block.
+- A comment block interrupts a paragraph and ends a table only when its closer
+  exists.
+- Comments pair left to right, so adding or removing one `%%` can change what
+  is hidden in the rest of that paragraph. A comment block closes at the first
+  `%%` on any later line of its container, however far away.
+- Text after the closing `%%` on the same line is visible. It starts a new
+  paragraph and is never a block start: after `%%`, `x` on the next line and
+  `%% # h` on the line after, the text `# h` is shown as a paragraph.
+- **An unclosed `%%` stays ordinary text** (deliberate Synora rule). Obsidian
+  hides the rest of the note; Synora keeps it visible so that an accidental
+  `%%` never removes the rest of a note or its links.
+- Inside a comment nothing is recognized, including escapes: `%%a\%%` is a
+  comment with content `a\`. `\%%` never opens a comment but may close one.
+- Closed comments yield no wiki-link and no edge. `renameNote()` leaves comment
+  bytes identical, so links inside a comment are not rewritten.
+- The desktop app hides comments in View mode and shows them as source text in
+  Edit mode.
+
+### Callout titles
+
+The rest of the `[!type]` line (after the marker and the optional `+` or `-`)
+is the callout title. It is parsed as its own inline content, and its links are
+extracted. The end of the title line is an inline boundary: an inline construct
+opened on the title line never continues into the body. The block structure of
+the first paragraph (continuation and lazy lines) is unchanged.
+
+### Differences from CommonMark, GFM and Obsidian
+
+| Behaviour                                            | Synora                                               | Reference behaviour                                       |
+| ---------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------- |
+| `~text~`                                             | Literal text; only `~~text~~` is strikethrough       | GFM: single `~` is also strikethrough                     |
+| Unescaped `\|` in a code span or wiki-link in a cell | Does not split the cell                              | GFM: splits the cell                                      |
+| [[A&#92;&#124;B]] in a table cell                    | Target `A`, label `B`                                | GFM: no wiki-links; Obsidian: same as Synora              |
+| Unclosed `%%`                                        | Ordinary text                                        | Obsidian: hides the rest of the note                      |
+| Inline construct opened on a callout title line      | Ends at the end of the line                          | CommonMark: the title line is part of the first paragraph |
+| `![[Note]]`                                          | A literal `!` plus a wiki-link (edge kept)           | Obsidian: embed                                           |
+| Callout fold markers `+` / `-`                       | Parsed; the preview does not fold                    | Obsidian: folding                                         |
+| Reference links, autolinks, character entities       | Not recognized; stay text (entities are not decoded) | CommonMark and GFM: recognized                            |
+| Footnotes, block references, LaTeX, Mermaid          | Not recognized; stay text                            | Obsidian: recognized                                      |
+
+Where `commonmark.js` 0.31.2 diverges from the CommonMark 0.31.2 spec, Synora
+follows the spec: lines like `<pre/>`, `<script/>`, `<style/>`, and
+`<textarea/>` do not start an HTML block, tabs are accepted around inline link
+destinations, and a trailing lone `\r` is treated as a line ending.
+
+Per CommonMark §4.6, the entire start line of an HTML block belongs to that
+block, so `<!-- c --> [[Note]]` produces no wiki-link. An unclosed HTML comment
+or `<pre>` suppresses links until the end of its enclosing container or note.
+
+### Changes to extracted links since v0.1.1-beta
+
+The current parser recognizes more syntax than v0.1.1-beta, which read tables,
+emphasis, images and `%%` as plain text. Wiki-links are the same as before
+except in these cases:
+
+- **Closed comments.** Links inside a closed `%%` comment are no longer
+  extracted. Next to a closed comment, the hidden `%%` can change how the rest
+  of the paragraph pairs: in ``%%`%% ` [[B]] ` [[C]]`` the comment hides one
+  backtick, so `` ` [[B]] ` `` becomes a code span and `[[B]]` disappears, while
+  in `` %%`%% [[B]] ` `` `[[B]]` now appears. Links that v0.1.1-beta hid inside a
+  link destination or title can appear when a comment hides part of that link
+  (`[a %%](u "%%[[B]]")` now yields `[[B]]`). After a closed comment block, the
+  following lines are read by the ordinary block rules: an indented line becomes
+  code (`%%\nx\n%%\n    [[A]]` yields no link), an HTML tag line starts an HTML
+  block, and text after the closer becomes a paragraph or a table header.
+- **Escaped pipes in tables.** `[[Graph\|graph]]` in a table cell now resolves
+  to `Graph` instead of the unresolved target `Graph|graph`.
+- **Callout titles.** A code span, raw HTML or link destination or title opened
+  on the `[!type]` line no longer continues into the body, so links may appear
+  or disappear in the first paragraph of such a callout.
+- **Tables.** Cells are parsed separately, so a code span, raw HTML or link
+  that crossed a cell or row boundary no longer hides links (and a backtick can
+  now pair inside its cell instead of with a later one).
+- **Images inside link text.** v0.1.1-beta read `![…](…)` as a link, which
+  cancelled an enclosing link. Now `[[[A]]![](x)](x)` yields `[[A]]` inside the
+  link text.
 
 ## Frontmatter and metadata
 
@@ -134,16 +283,19 @@ Frontmatter rules:
 
 ## Wiki-link syntax
 
-Wiki-links are extracted from contiguous runs of `text` and `escape` inline
-nodes (`src/knowledge/wiki-links.ts`). A soft break, inline code span, inline
-HTML node, or Markdown link boundary ends the run, so wiki-links never span
-lines.
+The Markdown inline parser finds wiki-links in contiguous runs of plain text
+and backslash escapes (`src/markdown/wiki-link-syntax.ts`) before it pairs
+emphasis delimiters. A line break, code span, raw HTML, comment, image or
+Markdown link boundary ends the run, so wiki-links never span lines and
+`[[a [t](u) b]]` is no wiki-link. Emphasis delimiters inside a run are literal:
+`[[a **b** c]]` has target `a **b** c`. `src/knowledge/wiki-links.ts` then
+splits each wiki-link into target, heading and label.
 
 ### Simplified run-level grammar
 
-After the Markdown inline parser resolves backslash escapes, inline code, links,
-and inline HTML into tokens, `extractWikiLinks()` matches the following grammar
-within a single contiguous run of `text` and `escape` nodes (no line breaks):
+After the Markdown inline parser resolves backslash escapes, code spans,
+comments, links, images and raw HTML, a wiki-link matches the following grammar
+within a single contiguous run (no line breaks):
 
 ```ebnf
 wiki_link         = "[[" , inner , "]]" ;
@@ -293,21 +445,26 @@ graph LR
 
 ### Parsing and extraction edge cases
 
-| Input                                  | Behavior                                                               | Reason                                                                            |
-| -------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `[[Note \| Label]]`, `[[ Note ]]`      | Target keeps spaces (`"Note "`, `" Note "`)                            | Targets, headings, and labels are not trimmed                                     |
-| `[[Note#A#B\|L]]`                      | Target `"Note"`, heading `"A#B"`, label `"L"`                          | Splits on first unescaped `\|`, then first unescaped `#`                          |
-| `[[Note\|A#B]]`                        | Target `"Note"`, heading `null`, label `"A#B"`                         | `\|` splits before `#`, so `#` stays inside the label                             |
-| `[[A\#B\|C\|D]]`                       | Target `"A#B"`, heading `null`, label `"C\|D"`                         | Escaped `\#` is literal; only the first unescaped `\|` splits                     |
-| `\[[Note]]`                            | Not extracted                                                          | First `[` is escaped, so there is no opening `[[` pair                            |
-| `[[]]`, `[[#Heading]]`, `[[ \|Label]]` | `[[]]` and `[[#Heading]]` are ignored; `[[ \|Label]]` has target `" "` | Empty targets are ignored; whitespace is not trimmed                              |
-| `[[Note#]]`, `[[Note\|]]`              | Extracted with target `"Note"` and empty heading or label              | Only `target` must be non-empty                                                   |
-| `[[outer [[Inner]]`                    | Extracts `[[Inner]]`                                                   | A second `[[` before `]]` resets the opening position                             |
-| `[[Note]](1827)`                       | Not extracted                                                          | CommonMark parses this as a Markdown link with text `[Note]`                      |
-| `` `[[Note]]` `` or fenced code block  | Not extracted                                                          | Inline code and code blocks are skipped                                           |
-| `<!-- c --> [[Note]]`                  | Not extracted                                                          | Start line of a CommonMark HTML block belongs entirely to the block               |
-| `<span>[[Note]]</span>`                | Extracts `[[Note]]`                                                    | Text between raw inline HTML tags is normal prose                                 |
-| `[[AT&amp;T]]`, `[[Note&#124;Label]]`  | Targets `"AT&amp;T"` and `"Note&"`                                     | Character entities are not decoded; `#` in `&#124;` splits like a plain character |
+| Input                                     | Behavior                                                               | Reason                                                                            |
+| ----------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `[[Note \| Label]]`, `[[ Note ]]`         | Target keeps spaces (`"Note "`, `" Note "`)                            | Targets, headings, and labels are not trimmed                                     |
+| `[[Note#A#B\|L]]`                         | Target `"Note"`, heading `"A#B"`, label `"L"`                          | Splits on first unescaped `\|`, then first unescaped `#`                          |
+| `[[Note\|A#B]]`                           | Target `"Note"`, heading `null`, label `"A#B"`                         | `\|` splits before `#`, so `#` stays inside the label                             |
+| `[[A\#B\|C\|D]]`                          | Target `"A#B"`, heading `null`, label `"C\|D"`                         | Escaped `\#` is literal; only the first unescaped `\|` splits                     |
+| `\[[Note]]`                               | Not extracted                                                          | First `[` is escaped, so there is no opening `[[` pair                            |
+| `[[]]`, `[[#Heading]]`, `[[ \|Label]]`    | `[[]]` and `[[#Heading]]` are ignored; `[[ \|Label]]` has target `" "` | Empty targets are ignored; whitespace is not trimmed                              |
+| `[[Note#]]`, `[[Note\|]]`                 | Extracted with target `"Note"` and empty heading or label              | Only `target` must be non-empty                                                   |
+| `[[outer [[Inner]]`                       | Extracts `[[Inner]]`                                                   | A second `[[` before `]]` resets the opening position                             |
+| `[[Note]](1827)`                          | Not extracted                                                          | CommonMark parses this as a Markdown link with text `[Note]`                      |
+| `` `[[Note]]` `` or fenced code block     | Not extracted                                                          | Inline code and code blocks are skipped                                           |
+| `<!-- c --> [[Note]]`                     | Not extracted                                                          | Start line of a CommonMark HTML block belongs entirely to the block               |
+| `<span>[[Note]]</span>`                   | Extracts `[[Note]]`                                                    | Text between raw inline HTML tags is normal prose                                 |
+| `[[AT&amp;T]]`, `[[Note&#124;Label]]`     | Targets `"AT&amp;T"` and `"Note&"`                                     | Character entities are not decoded; `#` in `&#124;` splits like a plain character |
+| `a %% [[Note]] %% b`                      | Not extracted                                                          | Closed comments are skipped                                                       |
+| `a %% [[Note]]` (no closing `%%`)         | Extracts `[[Note]]`                                                    | An unclosed `%%` stays ordinary text                                              |
+| \| [[Note&#92;&#124;Label]] \| in a table | Target `"Note"`, label `"Label"`                                       | Inside a table cell, an escaped pipe in a wiki-link is the label separator        |
+| `**[[Note]]**`, `~~[[Note]]~~`            | Extracts `[[Note]]`                                                    | Formatting around a wiki-link does not change it                                  |
+| `![[Note]]`                               | Extracts `[[Note]]`                                                    | Embeds are not supported; the `!` is literal text                                 |
 
 ### Resolution and Unicode edge cases
 

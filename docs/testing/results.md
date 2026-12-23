@@ -5,6 +5,145 @@ CI, and manual smoke-test measurements. Each section states the exact commit,
 date, scope, and methodology. Do not read older measurements as live results
 for later commits without re-running the corresponding command.
 
+The first section holds the measurements of the native Markdown parser
+expansion (`59e3258`, December 2026). All later sections are historical
+measurements of earlier commits and are kept for comparison.
+
+## Native Markdown parser verification (`59e3258`, 2026-12-22 to 2026-12-23)
+
+The Markdown track expanded the core parser (tables, emphasis, images, task
+lists, callout titles, comments) and moved the desktop preview to the core
+syntax tree. Production code is unchanged between the mutation run commit
+`69fd465` and `59e3258`; later commits only add or change tests.
+
+### Tests, coverage, and compatibility suite
+
+Measured on macOS arm64 (Node.js 20.19.6, Vitest 4.1.12) on `59e3258` on
+2026-12-23:
+
+- `npm test`: 162 files, 2,077 tests: 2,076 passed, 0 failed, 1 skipped.
+- `npm run test:compat` (compatibility suite): 9 files, 123 of 123 passed.
+- `npm run test:coverage -- --maxWorkers=2 --coverage.reportOnFailure=true`
+  (default timeouts):
+
+| Module                           | Statements | Branches | Functions |   Lines |
+| -------------------------------- | ---------: | -------: | --------: | ------: |
+| `src/markdown`                   |    100.00% |   99.34% |   100.00% | 100.00% |
+| `src/knowledge`                  |     98.07% |   95.83% |    95.23% |  97.87% |
+| `src/rename`                     |    100.00% |  100.00% |   100.00% | 100.00% |
+| `src/resolver`                   |    100.00% |  100.00% |   100.00% | 100.00% |
+| `src/notes`                      |    100.00% |  100.00% |   100.00% | 100.00% |
+| `src/graph`                      |    100.00% |   95.27% |   100.00% | 100.00% |
+| `src/unicode`                    |    100.00% |   95.06% |   100.00% | 100.00% |
+| `src/engine`                     |     99.29% |   96.77% |   100.00% |  99.24% |
+| `src/cli`                        |     98.56% |   96.34% |    96.96% |  98.49% |
+| `src/scanner`                    |     98.55% |   97.22% |   100.00% | 100.00% |
+| All files (including desktop UI) |     76.18% |   74.94% |    68.00% |  76.62% |
+
+- `block-parser.ts` has 98.85% branch coverage. In `wiki-links.ts` (94.82%
+  branches) the uncovered lines 74, 141 and 176 are exhaustive `never`
+  defaults of switches over the node types, unreachable with a well-typed tree.
+- In every coverage run on this machine on 2026-12-23 (four runs with 2
+  workers, one with 1 worker), one test hit the default 5 s wall-clock timeout:
+  `cursor-work-guard.test.ts` «500 nested list items … within the budget» took
+  5.7–8.8 s under coverage instrumentation (about 1.2 s when run alone in an
+  earlier diagnosis). The other 2,075 tests passed and 1 was skipped. The same
+  test passes in the plain `npm test` run above; an earlier plain run under
+  heavy machine load hit the same 5 s timeout, and one compatibility-suite test
+  timed out under load as well; both passed on rerun.
+  Timeouts were not raised; the table comes from the run with
+  `reportOnFailure`. The same percentages were measured on 2026-12-22 on the
+  final tree of the track in a coverage run where all tests passed.
+
+### Differential census and reference examples
+
+Measured 2026-12-22 on the final tree of the track:
+
+- CommonMark 0.31.2 census: of 652 specification examples, 521 are compared
+  with `commonmark.js` 0.31.2 with 0 mismatches. 131 are excluded by named
+  reasons: 63 in sections outside the subset (entities 17, link reference
+  definitions 27, autolinks 19), 58 further examples with link reference
+  definitions, 6 with URI autolinks and 4 with entity references.
+- The span invariants hold on all 652 examples with LF, CRLF and CR line
+  endings.
+- Vendored GFM 0.29-gfm examples: tables 198–205 (8), strikethrough 491–493
+  (3), task list items 279–280 (2).
+- Fuzz runs (`SYNORA_FUZZ=1`, seeds 1–4) of the Markdown and knowledge suites
+  passed: 919 of 919 tests per seed (before the legacy oracle moved to the
+  compatibility suite). The compatibility suite passed 123 of 123 tests on fuzz
+  seeds 1–4.
+
+### Work counts
+
+Operation counts (not time) from the work-count tests, measured 2026-12-22.
+No count grows faster than the input:
+
+| Pattern                            | Sizes                | Counts                                                     |
+| ---------------------------------- | -------------------- | ---------------------------------------------------------- |
+| Wiki-link ranges, `[[a` × N + `]]` | 2k / 4k / 8k / 16k   | 12,005 / 24,005 / 48,005 / 96,005 recognizer reads         |
+| Wiki-link ranges, `[[a]b]]` × N    | 2k … 16k             | 40,000 → 320,000 recognizer reads (×2.00 per doubling)     |
+| Nested emphasis                    | 1k / 4k / 16k        | 4,000 / 16,000 / 64,000 delimiter operations (×4.0 per ×4) |
+| Rule of three                      | 1k / 4k / 16k        | 1,001 / 4,001 / 16,001 delimiter operations                |
+| Table rows                         | 2.5k / 5k / 10k rows | 450,081 / 900,081 / 1,800,081 array pushes                 |
+| Table columns                      | 250 / 500 / 1,000    | 11,515 / 23,015 / 46,015 array pushes                      |
+| 100k inline `%%` pairs             | 4 sizes              | 20 line-cursor calls; `indexOf` 37.5k → 300k characters    |
+| Unclosed `%%` in a note            | 1.25 … 10 MB         | 2.11 M → 8.43 M line-cursor calls (×2.00 per doubling)     |
+
+### Sabotage probes
+
+On 2026-12-22, 18 probes each changed one parser, collector, rename or engine
+rule in the working tree; each file was restored and checked byte-identical.
+17 were detected by 4 to 124 failing tests each (for example: farthest opener
+instead of nearest 24, escapes ignored 83, closed `%%` not a comment 42, code
+spans removed 102, recursion in the collector walk 6, each link taking the
+previous link's status 25). The probe that made `renameNote()` also rewrite
+labels and headings was detected by no test at first; a regression test was
+added and the probe then failed 1 test.
+
+### Packaged-app GUI smoke
+
+Automated with Playwright on the packaged macOS app, on a generated throw-away
+vault and isolated user data, on 2026-12-22: once for the block-renderer build
+(`bfc9829` plus the list-spacing change) and again for the final build of this
+section. Ten checklist items passed both times: inline formatting and breaks,
+wiki-link navigation and ambiguous candidates, comments hidden in View and
+shown in Edit (also in the Split layout), tables and lists, checkbox toggles in
+six containers and in LF, CRLF and CRLF-with-BOM notes (each click changed
+exactly one byte on disk), code-block language labels and inert raw HTML, a
+refused write after an outside change, rename rewriting only links outside
+comments and code, and no graph edge from a link inside a comment. The only
+console errors were the expected 404s for deliberately missing images.
+
+### Mutation testing
+
+Full StrykerJS 9.6.1 run on `69fd465` (2026-12-22, 713 min, `--concurrency 2
+--timeoutMS 60000 --timeoutFactor 3`, TypeScript checker, `perTest`), scope =
+the whole-core `mutate` list of `stryker.config.json`, no incremental reuse:
+
+| Mutants | Killed | Timeout | Survived | No coverage | Runtime errors | Checker errors | Stryker score | Conservative (timeout = survived) | Runtime errors as survived |
+| ------: | -----: | ------: | -------: | ----------: | -------------: | -------------: | ------------: | --------------------------------: | -------------------------: |
+|   4,846 |  2,745 |     139 |      250 |          18 |             37 |          1,657 |    **91.50%** |                            87.09% |                     90.44% |
+
+- 91.50% is the official score of the expanded core. Files below 90%:
+  `char-classes.ts` 73.3%, `tag-relations.ts` 83.6%, `ucd-reader.ts` 84.5%,
+  `cycle-analysis.ts` 85.4%, `line-cursor.ts` 88.9%, `block-parser.ts` 89.0%.
+  Every file also mutated in the pre-expansion baseline run (2026-12-19,
+  `edaa358`) scored equal or better. 1,277 mutants were static (reached while
+  test files load); by the Stryker estimate they took about 75% of the run time.
+- The 268 survived and no-coverage mutants were classified by code reading as
+  191 equivalent, 45 test gaps, 13 environment and 19 unverified.
+- Runtime errors (37) are out-of-memory or child exits of looping mutants and
+  are not counted as detected in the third score. Of 139 timeouts, 127 hit the
+  hit limit and 12 the wall clock; the 12 were not verified to loop.
+- Follow-up without a new Stryker run (does not change the official score):
+  each of the 15 highest-priority test gaps was reproduced exactly from the
+  report in an isolated copy; 12 are now killed by new regression tests and 3
+  were proven equivalent. 5 more `synora-engine.ts` mutants and 20
+  lower-priority mutants are killed by new tests. The static mutants that test
+  setup code had caused were removed (parser calls outside tests: 23 → 0).
+  Remaining backlog: 9 medium- and 32 low-priority gaps, and 5 equivalences
+  assessed by differential runs only.
+
 ## PR #10 note management verification (`24b7f63`–`82dceac`, 2026-12-17)
 
 PR #10 (`feat/note-management`, merged as `93d9b5e`) added note duplication,
@@ -100,7 +239,7 @@ Measured on macOS (Node.js 24.13.1, clean worktree):
 
 ## Code coverage (V8)
 
-Measured via `npm run test:coverage` on commit `182d833` (2026-12-14, 1,333
+Historical. Measured via `npm run test:coverage` on commit `182d833` (2026-12-14, 1,333
 passing tests):
 
 | Module                           | Statements | Branches | Functions |   Lines |
@@ -123,7 +262,8 @@ DOM/WebGL rendering.
 
 ## Mutation testing (StrykerJS)
 
-Tool: StrykerJS 9.6.1 with TypeScript checker and `perTest` coverage analysis.
+Historical runs before the Markdown parser expansion; see the first section for
+the current score. Tool: StrykerJS 9.6.1 with TypeScript checker and `perTest` coverage analysis.
 Raw HTML/JSON reports are generated locally under `reports/` (ignored by Git).
 
 ### Full runs (comparing `v0.1.0` vs. `v0.1.1-beta` code)
