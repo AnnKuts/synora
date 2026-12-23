@@ -49,3 +49,26 @@ jobs:
       - run: npx tsc -p tsconfig.build.json
       - name: Run the CLI on the example vault
         run: node dist/cli.js build examples/notes
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Pack the npm tarball
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --pack-destination "$RUNNER_TEMP/pack"
+      - name: Verify the tarball contents, budgets, manifest and publint
+        run: node tools/release/verify-package.mjs "$RUNNER_TEMP"/pack/synora-*.tgz
+      - name: Install the tarball into a clean consumer and compare the CLI
+        run: node tools/release/consumer-smoke.mjs "$RUNNER_TEMP"/pack/synora-*.tgz
