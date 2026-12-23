@@ -2,8 +2,8 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parseNote } from '../../src/knowledge/knowledge-parser.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
-import { parseMarkdown as legacyParseMarkdown } from '../support/legacy-markdown/markdown-parser.js';
-import { extractWikiLinks as legacyExtractWikiLinks } from '../support/legacy-markdown/wiki-links.js';
+import { parseMarkdown as legacyParseMarkdown } from './legacy-markdown/markdown-parser.js';
+import { extractWikiLinks as legacyExtractWikiLinks } from './legacy-markdown/wiki-links.js';
 import { runs } from '../support/property.js';
 import { scaled } from '../support/timeouts.js';
 import {
@@ -11,7 +11,7 @@ import {
   type LegacyComparison,
   legacyModelProblems,
 } from './support/legacy-model.js';
-import { plantedTable } from './support/table-generators.js';
+import { plantedTable } from '../knowledge/support/table-generators.js';
 
 const PATH = 'N.md';
 

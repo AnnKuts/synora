@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { LinkScanner, ScanSource } from '../../src/markdown/inline-parser.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
 import { runs } from '../support/property.js';
+import { reach, share } from '../support/reach.js';
 
 function scanReads(source: string): number {
   const original = ScanSource.prototype.read;
@@ -146,5 +147,29 @@ describe('MD-DF01 review fixes 1 and 2: link-scan reads ≤ 9·len + 8·(number 
     expect(small).toBe(3022);
     expect(large).toBe(24022);
     expect(large).toBeLessThanOrEqual(bound(`${unit}${'t'.repeat(8000)}`));
+  });
+});
+
+describe('MD-F.3 generator reach (fc.statistics): mixed and repeated link-scan documents', () => {
+  it('reaches links, titles, angle destinations and long inputs', () => {
+    const classify = (source: string) => {
+      const labels = new Set<string>();
+      for (const node of parseMarkdown(source).children.flatMap((block) =>
+        'children' in block
+          ? (block.children as Array<{ type: string; title?: string | null; destination?: string }>)
+          : [],
+      )) {
+        if (node.type === 'link') labels.add(node.title === null ? 'link' : 'link with title');
+      }
+      if (source.includes('](<')) labels.add('angle destination');
+      labels.add(source.length >= 1000 ? 'length >= 1000' : 'length < 1000');
+      return [...labels];
+    };
+    const mixed = reach(mixedDocument, classify, runs(20261221, 400));
+    const repeated = reach(repeatedDocument, classify, runs(20261222, 200));
+    expect(share(mixed, 'link with title')).toBeGreaterThan(40);
+    expect(share(mixed, 'angle destination')).toBeGreaterThan(40);
+    expect(share(repeated, 'length >= 1000')).toBeGreaterThan(40);
+    expect(share(repeated, 'link')).toBeGreaterThan(5);
   });
 });

@@ -6,13 +6,14 @@ import type {
   DocumentNode as LegacyDocumentNode,
   InlineNode as LegacyInlineNode,
   ParagraphNode as LegacyParagraphNode,
-} from '../../support/legacy-markdown/ast.js';
+} from '../legacy-markdown/ast.js';
 import {
   type InlineSegment,
   parseInlines as legacyParseInlines,
-} from '../../support/legacy-markdown/inline-parser.js';
-import { parseMarkdown as legacyParseMarkdown } from '../../support/legacy-markdown/markdown-parser.js';
-import { extractWikiLinks as legacyExtractWikiLinks } from '../../support/legacy-markdown/wiki-links.js';
+  withImageBrackets,
+} from '../legacy-markdown/inline-parser.js';
+import { parseMarkdown as legacyParseMarkdown } from '../legacy-markdown/markdown-parser.js';
+import { extractWikiLinks as legacyExtractWikiLinks } from '../legacy-markdown/wiki-links.js';
 
 export interface LegacyComparison {
   content: string;
@@ -237,6 +238,7 @@ export function modelChanges(comparison: LegacyComparison): {
   q4Cells: number;
   q3Changes: number;
   tableChanges: number;
+  imageChanges: number;
 } {
   const regions = currentRegions(comparison.currentDocument, comparison.bodyStart);
   const model = combinedModel(comparison);
@@ -249,6 +251,7 @@ export function modelChanges(comparison: LegacyComparison): {
     ).length,
     q3Changes: model.q3Changes,
     tableChanges: model.tableChanges,
+    imageChanges: model.imageChanges,
   };
 }
 
@@ -262,7 +265,13 @@ export function legacyModelProblems(
   const expected = modelledLegacyOccurrences(model.occurrences, regions);
   const legacySpans = new Set(model.occurrences.map((occurrence) => key(occurrence.span)));
   const afterTableSpans = new Set(model.afterTables.map((occurrence) => key(occurrence.span)));
-  const preTrackSpans = new Set(comparison.legacy.map((occurrence) => key(occurrence.span)));
+  const withImages = imageModel(comparison).comparison.legacy;
+  const preTrackSpans = new Set(withImages.map((occurrence) => key(occurrence.span)));
+  const removedByImages = new Set(
+    comparison.legacy
+      .map((occurrence) => key(occurrence.span))
+      .filter((span) => !preTrackSpans.has(span)),
+  );
   const expectedSpans = new Set(expected.map((occurrence) => key(occurrence.span)));
   const matched = comparison.current.filter((occurrence) =>
     expectedSpans.has(key(occurrence.span)),
@@ -283,6 +292,8 @@ export function legacyModelProblems(
       problems.push(`${occurrence.raw}@${span}: kept although Q-1/Q-4 removes it`);
     } else if (afterTableSpans.has(span)) {
       problems.push(`${occurrence.raw}@${span}: kept although Q-3 removes it`);
+    } else if (removedByImages.has(span)) {
+      problems.push(`${occurrence.raw}@${span}: kept although D-101 removes it`);
     } else if (preTrackSpans.has(span)) {
       problems.push(`${occurrence.raw}@${span}: kept although D-090 removes it`);
     } else if (
@@ -1147,7 +1158,74 @@ export interface CombinedModel {
   q3Changes: number;
   tableChanges: number;
   tables: ModelTable[];
+  imageChanges: number;
   problems: string[];
+}
+
+export interface ImageModel {
+  comparison: LegacyComparison;
+  changes: number;
+  problems: string[];
+}
+
+const imageModels = new WeakMap<LegacyComparison, ImageModel>();
+
+function linkSpans(document: LegacyDocumentNode, offset: number): SourceSpan[] {
+  const spans: SourceSpan[] = [];
+  const inlines: LegacyInlineNode[] = [];
+  for (const block of legacyBlocks(document)) {
+    if (block.type === 'paragraph' || block.type === 'heading') inlines.push(...block.children);
+  }
+  for (let node = inlines.pop(); node !== undefined; node = inlines.pop()) {
+    if (node.type === 'link') {
+      spans.push(shift(node.span, offset));
+      inlines.push(...node.children);
+    }
+  }
+  return spans;
+}
+
+export function imageModel(comparison: LegacyComparison): ImageModel {
+  const cached = imageModels.get(comparison);
+  if (cached !== undefined) return cached;
+  const model = buildImageModel(comparison);
+  imageModels.set(comparison, model);
+  return model;
+}
+
+function buildImageModel(comparison: LegacyComparison): ImageModel {
+  const { content, bodyStart } = comparison;
+  const body = content.slice(bodyStart);
+  const unchanged = { comparison, changes: 0, problems: [] };
+  if (!body.includes('![')) return unchanged;
+  const preTrack = legacyParseMarkdown(body);
+  const legacyDocument = withImageBrackets(() => legacyParseMarkdown(body));
+  if (JSON.stringify(preTrack) === JSON.stringify(legacyDocument)) return unchanged;
+  const source = comparison.current[0]?.source ?? comparison.legacy[0]?.source ?? '';
+  const before = legacyExtractWikiLinks(preTrack, content, bodyStart, source);
+  const legacy = legacyExtractWikiLinks(legacyDocument, content, bodyStart, source);
+  const oldLinks = linkSpans(preTrack, bodyStart);
+  const newLinks = linkSpans(legacyDocument, bodyStart);
+  const changedLinks = [
+    ...oldLinks.filter((span) => !newLinks.some((other) => key(other) === key(span))),
+    ...newLinks.filter((span) => !oldLinks.some((other) => key(other) === key(span))),
+  ];
+  const oldKeys = new Set(before.map(occurrenceKey));
+  const newKeys = new Set(legacy.map(occurrenceKey));
+  const changed = [
+    ...legacy.filter((occurrence) => !oldKeys.has(occurrenceKey(occurrence))),
+    ...before.filter((occurrence) => !newKeys.has(occurrenceKey(occurrence))),
+  ];
+  return {
+    comparison: { ...comparison, legacyDocument, legacy },
+    changes: changed.length,
+    problems: changed
+      .filter((occurrence) => !changedLinks.some((span) => within(occurrence.span, span)))
+      .map(
+        (occurrence) =>
+          `${occurrence.raw}@${key(occurrence.span)}: image rules change it outside a changed link (D-101)`,
+      ),
+  };
 }
 
 function differences(
@@ -1173,12 +1251,23 @@ export function combinedModel(
   const plain = Object.keys(options).length === 0;
   const cached = plain ? combined.get(comparison) : undefined;
   if (cached !== undefined) return cached;
-  const model = buildCombinedModel(comparison, options);
+  const images = imageModel(comparison);
+  const built = withImageBrackets(() => buildCombinedModel(images.comparison, options));
+  const model = {
+    ...built,
+    imageChanges: images.changes,
+    problems: [...images.problems, ...built.problems],
+  };
   if (plain) combined.set(comparison, model);
   return model;
 }
 
-function buildCombinedModel(original: LegacyComparison, options: TableModelOptions): CombinedModel {
+type StructureModel = Omit<CombinedModel, 'imageChanges'>;
+
+function buildCombinedModel(
+  original: LegacyComparison,
+  options: TableModelOptions,
+): StructureModel {
   const comments = commentSpans(original.currentDocument);
   if (options.commentRules === false || comments.inline.length + comments.blocks.length === 0) {
     return tableAndCalloutModel(original, options, null);
@@ -1223,7 +1312,7 @@ function tableAndCalloutModel(
   comparison: LegacyComparison,
   options: TableModelOptions,
   comments: CommentBodies | null,
-): CombinedModel {
+): StructureModel {
   const { content, bodyStart } = comparison;
   const body = comments?.tableBody ?? content.slice(bodyStart);
   const tables: TableModel = DELIMITER_CANDIDATE.test(body)

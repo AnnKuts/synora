@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
 import { runs } from '../support/property.js';
 import { blockPlaceholders, commentSpans, tableModel } from './support/legacy-model.js';
-import { plantedTable } from './support/table-generators.js';
+import { plantedTable } from '../knowledge/support/table-generators.js';
 
 describe('MD-03-r (D-096 item 6): skipBlanks in the table model applies only to comment documents', () => {
   it('on comment-free planted tables the model is identical with and without the comment trim body', () => {

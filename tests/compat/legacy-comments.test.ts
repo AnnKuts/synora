@@ -4,8 +4,8 @@ import { parseNote } from '../../src/knowledge/knowledge-parser.js';
 import type { WikiLinkOccurrence } from '../../src/knowledge/types.js';
 import type { BlockNode, DocumentNode } from '../../src/markdown/ast.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
-import { parseMarkdown as legacyParseMarkdown } from '../support/legacy-markdown/markdown-parser.js';
-import { extractWikiLinks as legacyExtractWikiLinks } from '../support/legacy-markdown/wiki-links.js';
+import { parseMarkdown as legacyParseMarkdown } from './legacy-markdown/markdown-parser.js';
+import { extractWikiLinks as legacyExtractWikiLinks } from './legacy-markdown/wiki-links.js';
 import { runs } from '../support/property.js';
 import {
   blockPlaceholders,
@@ -244,6 +244,7 @@ describe('MD-03 legacy model internals: placeholders and self-checks', () => {
       q4Cells: 0,
       q3Changes: 0,
       tableChanges: 0,
+      imageChanges: 0,
     });
   });
 });

@@ -15,6 +15,8 @@ import {
 import { INLINE_IN_SCOPE_DELTA } from './support/differential-inline.js';
 import { markdownToken } from './support/generators.js';
 import { expectWellFormedSpans } from './support/spans.js';
+import { reach, share } from '../support/reach.js';
+import { runs } from '../support/property.js';
 
 function inlines(source: string): InlineNode[] {
   const blocks = parseMarkdown(source).children;
@@ -578,5 +580,29 @@ describe('MD-01a.1 differential scope of images and hard line breaks (independen
     }
     expect(shapeOf(parseMarkdown('[a](b "t")'))).not.toEqual(referenceShapeOf('[a](b "u")'));
     expect(shapeOf(parseMarkdown('![a](b "t")'))).not.toEqual(referenceShapeOf('![a](b)'));
+  });
+});
+
+describe('MD-F.3 generator reach (fc.statistics): generatedMarkdown of the image, title and hard-break properties', () => {
+  it('reaches links and images with and without titles and hard breaks', () => {
+    const shares = reach(
+      generatedMarkdown,
+      (markdown) => {
+        const labels = new Set<string>();
+        for (const node of descendants(parseMarkdown(markdown).children)) {
+          if (node.type === 'link' || node.type === 'image') {
+            labels.add(node.title === null ? node.type : `${node.type} with title`);
+          }
+          if (node.type === 'hardBreak') labels.add('hard break');
+        }
+        return labels.size === 0 ? ['none of them'] : [...labels];
+      },
+      runs(20261220, 1500),
+    );
+    expect(share(shares, 'link')).toBeGreaterThan(30);
+    expect(share(shares, 'image')).toBeGreaterThan(25);
+    expect(share(shares, 'image with title')).toBeGreaterThan(30);
+    expect(share(shares, 'link with title')).toBeGreaterThan(8);
+    expect(share(shares, 'hard break')).toBeGreaterThan(20);
   });
 });

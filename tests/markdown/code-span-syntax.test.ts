@@ -9,9 +9,13 @@ import {
 import type { SourceSpan } from '../../src/markdown/ast.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
 import { runs } from '../support/property.js';
-import { parseMarkdown as legacyParseMarkdown } from '../support/legacy-markdown/markdown-parser.js';
+import { reach, share } from '../support/reach.js';
 import { descendants } from './support/ast-walk.js';
-import { allSpecExamples } from './support/commonmark-reference.js';
+import {
+  ACCEPTED_DIFFERENCES,
+  allSpecExamples,
+  referenceDocument,
+} from './support/commonmark-reference.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -41,6 +45,15 @@ function codeSpans(document: { children: readonly unknown[] }): CodeSpanFacts[] 
   return descendants(document.children as Parameters<typeof descendants>[0]).flatMap((node) =>
     node.type === 'inlineCode' ? [{ span: node.span, value: node.value }] : [],
   );
+}
+
+function referenceCodeValues(markdown: string): string[] {
+  const values: string[] = [];
+  const walker = referenceDocument(markdown).walker();
+  for (let event = walker.next(); event !== null; event = walker.next()) {
+    if (event.entering && event.node.type === 'code') values.push(event.node.literal ?? '');
+  }
+  return values;
 }
 
 const backtickHeavy = fc
@@ -123,35 +136,58 @@ describe('code-span-syntax: shared code-span boundary rule (D-082)', () => {
   });
 });
 
-describe('inline parser on the shared module keeps the frozen pre-track code spans (legacy oracle, D-079)', () => {
-  it('finds the same code spans (span and value) on all 652 CommonMark spec examples', () => {
+describe('inline parser on the shared module finds the code spans of the commonmark.js reference (independent oracle; replaces the pre-track code-span oracle in MD-F)', () => {
+  it('finds the same code span values in order on all 652 CommonMark spec examples, except #346 (URI autolink, outside the subset)', () => {
     const examples = allSpecExamples();
     expect(examples).toHaveLength(652);
     const failures = examples.flatMap((example) =>
-      JSON.stringify(codeSpans(parseMarkdown(example.markdown))) ===
-      JSON.stringify(codeSpans(legacyParseMarkdown(example.markdown)))
+      JSON.stringify(codeSpans(parseMarkdown(example.markdown)).map((code) => code.value)) ===
+      JSON.stringify(referenceCodeValues(example.markdown))
         ? []
         : [example.number],
     );
-    expect(failures).toEqual([]);
+    expect(failures).toEqual([346]);
+    const autolink = examples.find((example) => example.number === 346)?.markdown ?? '';
+    expect(
+      ACCEPTED_DIFFERENCES.filter((difference) => difference.applies(autolink)).map(
+        (difference) => difference.name,
+      ),
+    ).toContain('URI autolink');
+    expect(codeSpans(parseMarkdown(autolink)).map((code) => code.value)).toEqual(['baz>']);
     expect(
       examples.filter((example) => codeSpans(parseMarkdown(example.markdown)).length > 0).length,
     ).toBeGreaterThanOrEqual(30);
   });
 
-  it('finds the same code spans on generated backtick-heavy documents', () => {
+  it('finds the same code span values on generated backtick-heavy documents without table pipes', () => {
     let withCode = 0;
     let compared = 0;
     fc.assert(
-      fc.property(backtickHeavy, (text) => {
-        const current = codeSpans(parseMarkdown(text));
-        compared += 1;
-        if (current.length > 0) withCode += 1;
-        expect(current).toEqual(codeSpans(legacyParseMarkdown(text)));
-      }),
+      fc.property(
+        backtickHeavy.map((text) => text.replace(/\|/g, 'a')),
+        (text) => {
+          const values = codeSpans(parseMarkdown(text)).map((code) => code.value);
+          compared += 1;
+          if (values.length > 0) withCode += 1;
+          expect([text, values]).toEqual([text, referenceCodeValues(text)]);
+        },
+      ),
       runs(20261221, 1500),
     );
     expect(withCode / compared).toBeGreaterThan(0.2);
+  });
+
+  it('D-101 item 3: a code span never crosses a table header; cell code spans stay inside their cell', () => {
+    for (const ending of ['\n', '\r\n', '\r']) {
+      const text = `\`x\`${ending}${ending}> \`\`${ending}>|- ${ending}\`\``;
+      expect(codeSpans(parseMarkdown(text))).toEqual([{ span: { start: 0, end: 3 }, value: 'x' }]);
+    }
+    const cells = '| `a|b` | `c` |\n|---|---|\n| `d` | e |';
+    expect(codeSpans(parseMarkdown(cells))).toEqual([
+      { span: { start: 2, end: 7 }, value: 'a|b' },
+      { span: { start: 10, end: 13 }, value: 'c' },
+      { span: { start: 28, end: 31 }, value: 'd' },
+    ]);
   });
 });
 
@@ -181,5 +217,32 @@ describe('code-span work counts (D-082: complexity of the pre-track scan preserv
 
   it('a lone unmatched run costs one search', () => {
     expect(backtickSearches(`\`\`${'a'.repeat(100_000)}`)).toBe(1);
+  });
+});
+
+describe('MD-F.3 generator reach (fc.statistics): backtick-heavy documents', () => {
+  it('reaches code spans, multi-backtick spans, line endings inside code and unmatched runs', () => {
+    const shares = reach(
+      backtickHeavy.map((text) => text.replace(/\|/g, 'a')),
+      (text) => {
+        const codes = codeSpans(parseMarkdown(text));
+        const labels = new Set<string>();
+        for (const code of codes) {
+          labels.add(
+            text[code.span.start + 1] === '`' ? 'code span, 2+ backticks' : 'code span, 1 backtick',
+          );
+          if (/[\r\n]/.test(text.slice(code.span.start, code.span.end)))
+            labels.add('line ending inside code');
+        }
+        if (codes.length === 0)
+          labels.add(text.includes('`') ? 'backticks, no code span' : 'no backtick');
+        return [...labels];
+      },
+      runs(20261221, 1500),
+    );
+    expect(share(shares, 'code span, 1 backtick')).toBeGreaterThan(5);
+    expect(share(shares, 'code span, 2+ backticks')).toBeGreaterThan(8);
+    expect(share(shares, 'line ending inside code')).toBeGreaterThan(3);
+    expect(share(shares, 'backticks, no code span')).toBeGreaterThan(20);
   });
 });

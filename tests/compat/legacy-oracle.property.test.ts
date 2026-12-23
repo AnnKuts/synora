@@ -4,12 +4,12 @@ import { readFrontmatter } from '../../src/knowledge/frontmatter.js';
 import { parseNote } from '../../src/knowledge/knowledge-parser.js';
 import type { WikiLinkOccurrence } from '../../src/knowledge/types.js';
 import type { BlockNode, DocumentNode, InlineNode } from '../../src/markdown/ast.js';
-import type { DocumentNode as LegacyDocumentNode } from '../support/legacy-markdown/ast.js';
+import type { DocumentNode as LegacyDocumentNode } from './legacy-markdown/ast.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
 import { allSpecExamples } from '../markdown/support/commonmark-reference.js';
 import { runs } from '../support/property.js';
-import { parseMarkdown as legacyParseMarkdown } from '../support/legacy-markdown/markdown-parser.js';
-import { extractWikiLinks as legacyExtractWikiLinks } from '../support/legacy-markdown/wiki-links.js';
+import { parseMarkdown as legacyParseMarkdown } from './legacy-markdown/markdown-parser.js';
+import { extractWikiLinks as legacyExtractWikiLinks } from './legacy-markdown/wiki-links.js';
 import {
   type LegacyComparison,
   legacyModelProblems,
@@ -151,7 +151,12 @@ describe('legacy oracle (D-079, regression oracle): occurrences equal the frozen
         }
         if (
           JSON.stringify(compared.current) !== JSON.stringify(compared.legacy) &&
-          changes.comments + changes.q4Cells + changes.q3Changes + changes.tableChanges === 0
+          changes.comments +
+            changes.q4Cells +
+            changes.q3Changes +
+            changes.tableChanges +
+            changes.imageChanges ===
+            0
         ) {
           failures.push(`#${example.number}: differs from legacy without a Q-1/Q-4 construct`);
         }
@@ -175,7 +180,14 @@ describe('legacy oracle (D-079, regression oracle): occurrences equal the frozen
         if (changes.comments + changes.q4Cells > 0) modelled += 1;
         if (input.legacy.length > 0) withLinks += 1;
         expect(legacyModelProblems(input)).toEqual([]);
-        if (changes.comments + changes.q4Cells + changes.q3Changes + changes.tableChanges === 0)
+        if (
+          changes.comments +
+            changes.q4Cells +
+            changes.q3Changes +
+            changes.tableChanges +
+            changes.imageChanges ===
+          0
+        )
           expect(input.current).toEqual(input.legacy);
       }),
       runs(20261219, 1500),
@@ -341,8 +353,86 @@ describe('legacy oracle model of the deliberate changes (Q-1, Q-4): checked per 
   it('keeps an unclosed "%%" (Q-1b) identical to legacy on the real pipelines', () => {
     const content = 'a %% [[A]]\n\nb';
     const input = comparison(content);
-    expect(modelChanges(input)).toEqual({ comments: 0, q4Cells: 0, q3Changes: 0, tableChanges: 0 });
+    expect(modelChanges(input)).toEqual({
+      comments: 0,
+      q4Cells: 0,
+      q3Changes: 0,
+      tableChanges: 0,
+      imageChanges: 0,
+    });
     expect(input.current).toEqual(input.legacy);
     expect(input.current.map((link) => link.target)).toEqual(['A']);
+  });
+});
+
+describe('legacy oracle model of the D-101 image exception: images no longer cancel an enclosing link', () => {
+  const found = (links: readonly WikiLinkOccurrence[]) =>
+    links.map((link) => [link.raw, link.span.start, link.span.end]);
+
+  it.each([
+    ['[[[A]]![](x)](x)', [['[[A]]', 1, 6]], []],
+    ['[[[a*b_c~d=e%f]]![](x)](x)', [['[[a*b_c~d=e%f]]', 1, 16]], []],
+    ['![[[Graph Theory]][](x)](x)', [['[[Graph Theory]]', 2, 18]], []],
+    [
+      '[[[A]] ![i](x) [[B]]](y)',
+      [
+        ['[[A]]', 1, 6],
+        ['[[B]]', 15, 20],
+      ],
+      [['[[B]]', 15, 20]],
+    ],
+    [
+      '[a ![](y)](z "[[A]]") [[B]]',
+      [['[[B]]', 22, 27]],
+      [
+        ['[[A]]', 14, 19],
+        ['[[B]]', 22, 27],
+      ],
+    ],
+  ])('%s: the model predicts the current occurrences exactly', (content, own, old) => {
+    const input = comparison(content);
+
+    expect(found(input.current)).toEqual(own);
+    expect(found(input.legacy)).toEqual(old);
+    expect(legacyModelProblems(input)).toEqual([]);
+    expect(modelChanges(input).imageChanges).toBeGreaterThan(0);
+  });
+
+  it('fails when an added occurrence is lost, a removed one is kept, or an occurrence outside the change is lost or moved', () => {
+    const added = comparison('[[[A]]![](x)](x)');
+    expect(legacyModelProblems({ ...added, current: [] })).toHaveLength(1);
+
+    const removed = comparison('[a ![](y)](z "[[A]]") [[B]]');
+    expect(legacyModelProblems({ ...removed, current: removed.legacy })).toEqual([
+      '[[A]]@14:19: kept although D-101 removes it',
+    ]);
+
+    const outside = comparison('[[[A]]![](x)](x) [[B]]');
+    expect(found(outside.current)).toEqual([
+      ['[[A]]', 1, 6],
+      ['[[B]]', 17, 22],
+    ]);
+    expect(legacyModelProblems(outside)).toEqual([]);
+    expect(legacyModelProblems({ ...outside, current: outside.current.slice(0, 1) })).toHaveLength(
+      1,
+    );
+    const shifted = outside.current.map((link) => ({
+      ...link,
+      span: { start: link.span.start + 1, end: link.span.end + 1 },
+    }));
+    expect(legacyModelProblems({ ...outside, current: shifted })).not.toEqual([]);
+
+    const plain = comparison('[[A]] ![i](x) [[B]]');
+    expect(modelChanges(plain).imageChanges).toBe(0);
+    expect(plain.current).toEqual(plain.legacy);
+  });
+
+  it('keeps the pre-track result where the image rules change no enclosing link', () => {
+    for (const content of ['![a [[A]]](x)', '[[A]]![](x)', '[[[A]][](x)](x)', '\\![[[A]]](x)']) {
+      const input = comparison(content);
+      expect([content, modelChanges(input).imageChanges]).toEqual([content, 0]);
+      expect([content, legacyModelProblems(input)]).toEqual([content, []]);
+      expect([content, input.current]).toEqual([content, input.legacy]);
+    }
   });
 });

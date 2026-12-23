@@ -14,6 +14,19 @@ interface Bracket {
   nodeIndex: number;
   position: number;
   active: boolean;
+  image: boolean;
+}
+
+let imageBrackets = false;
+
+export function withImageBrackets<T>(run: () => T): T {
+  const previous = imageBrackets;
+  imageBrackets = true;
+  try {
+    return run();
+  } finally {
+    imageBrackets = previous;
+  }
 }
 
 interface LinkTail {
@@ -228,9 +241,16 @@ class InlineParser {
   }
 
   private openBracket(): void {
+    const image =
+      imageBrackets && this.textStart < this.position && this.text.value[this.position - 1] === '!';
     this.flushText(this.position);
     this.nodes.push(this.textNode(this.position, this.position + 1));
-    this.brackets.push({ nodeIndex: this.nodes.length - 1, position: this.position, active: true });
+    this.brackets.push({
+      nodeIndex: this.nodes.length - 1,
+      position: this.position,
+      active: true,
+      image,
+    });
     this.continueAfter(this.position + 1);
   }
 
@@ -252,8 +272,10 @@ class InlineParser {
       children: mergeAdjacentText(children),
     });
     this.brackets.pop();
-    for (const earlier of this.brackets) {
-      earlier.active = false;
+    if (!opener.image) {
+      for (const earlier of this.brackets) {
+        if (!earlier.image) earlier.active = false;
+      }
     }
     this.continueAfter(tail.end);
   }

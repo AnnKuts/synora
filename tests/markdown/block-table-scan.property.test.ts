@@ -4,6 +4,7 @@ import type { InlineNode, SourceSpan } from '../../src/markdown/ast.js';
 import { scanTableRow } from '../../src/markdown/block-parser.js';
 import { parseInlines } from '../../src/markdown/inline-parser.js';
 import { runs } from '../support/property.js';
+import { reach, share } from '../support/reach.js';
 
 const token = fc.constantFrom(
   '`',
@@ -113,5 +114,31 @@ describe('MD-02b.6 protective scan (D-082): the code spans a row scan protects e
       runs(20261222, 3000),
     );
     expect(result.failed).toBe(true);
+  });
+});
+
+describe('MD-F.3 generator reach (fc.statistics): table row texts', () => {
+  it('reaches code spans, pipes inside code, wiki links and escaped pipes', () => {
+    const shares = reach(
+      rowText,
+      (text) => {
+        const scan = scanTableRow(text, 0, text.length);
+        const labels = new Set<string>();
+        if (scan.codeSpans.length > 0) labels.add('code span');
+        if (scan.codeSpans.some((code) => text.slice(code.start, code.end).includes('|'))) {
+          labels.add('pipe inside code');
+        }
+        if (scan.wikiLinks.length > 0) labels.add('wiki link');
+        if (text.includes('\\|')) labels.add('escaped pipe');
+        if (scan.pipes.length >= 2) labels.add('2+ splitting pipes');
+        return labels.size === 0 ? ['none of them'] : [...labels];
+      },
+      runs(20261222, 5000),
+    );
+    expect(share(shares, 'code span')).toBeGreaterThan(4);
+    expect(share(shares, 'pipe inside code')).toBeGreaterThan(1);
+    expect(share(shares, 'wiki link')).toBeGreaterThan(1);
+    expect(share(shares, 'escaped pipe')).toBeGreaterThan(12);
+    expect(share(shares, '2+ splitting pipes')).toBeGreaterThan(1.5);
   });
 });

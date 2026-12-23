@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { KnowledgeGraph } from '../../src/engine/knowledge-graph.js';
 import { parseNote } from '../../src/knowledge/knowledge-parser.js';
 
@@ -590,11 +590,15 @@ describe('MD-DF01 review fix 5: occurrences, resolutions and edges of a vault wi
 
 describe('CP2 §2.7(a) a wiki link right after a link or image whose destination contains "(" keeps its occurrence and edge', () => {
   const content = '[a](b(c))[[X]] [d](e(f) "t")[[X#h]] ![i](p(q))[[Y|y]]\n[g](<h(i>)[[X]]';
-  const notes = [
-    parseNote({ relativePath: 'N.md', fileName: 'N.md', content }),
-    parseNote({ relativePath: 'X.md', fileName: 'X.md', content: '' }),
-    parseNote({ relativePath: 'Y.md', fileName: 'Y.md', content: '' }),
-  ];
+  let notes: ReturnType<typeof parseNote>[] = [];
+
+  beforeEach(() => {
+    notes = [
+      parseNote({ relativePath: 'N.md', fileName: 'N.md', content }),
+      parseNote({ relativePath: 'X.md', fileName: 'X.md', content: '' }),
+      parseNote({ relativePath: 'Y.md', fileName: 'Y.md', content: '' }),
+    ];
+  });
 
   it('keeps all four occurrences with their spans', () => {
     expect(notes[0]?.wikiLinks).toEqual([

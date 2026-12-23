@@ -3,9 +3,9 @@ import { parseNote } from '../../src/knowledge/knowledge-parser.js';
 import type { WikiLinkOccurrence } from '../../src/knowledge/types.js';
 import type { DocumentNode, TableNode } from '../../src/markdown/ast.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
-import type { ParagraphNode as LegacyParagraphNode } from '../support/legacy-markdown/ast.js';
-import { parseMarkdown as legacyParseMarkdown } from '../support/legacy-markdown/markdown-parser.js';
-import { extractWikiLinks as legacyExtractWikiLinks } from '../support/legacy-markdown/wiki-links.js';
+import type { ParagraphNode as LegacyParagraphNode } from './legacy-markdown/ast.js';
+import { parseMarkdown as legacyParseMarkdown } from './legacy-markdown/markdown-parser.js';
+import { extractWikiLinks as legacyExtractWikiLinks } from './legacy-markdown/wiki-links.js';
 import {
   Q3_MASKED_CHARACTERS,
   combinedModel,
@@ -172,6 +172,7 @@ describe('MD-02b.10 D-090 composition: callouts (D-084), containers, lazy lines 
       q4Cells: 1,
       q3Changes: 0,
       tableChanges: 0,
+      imageChanges: 0,
     });
   });
 
@@ -186,6 +187,7 @@ describe('MD-02b.10 D-090 composition: callouts (D-084), containers, lazy lines 
       q4Cells: 0,
       q3Changes: 0,
       tableChanges: 1,
+      imageChanges: 0,
     });
   });
 
@@ -464,6 +466,7 @@ describe('CP2 §2.4 legacy model on the merged tree: formatting in table cells a
       q4Cells: 1,
       q3Changes: 0,
       tableChanges: 0,
+      imageChanges: 0,
     });
   });
 });

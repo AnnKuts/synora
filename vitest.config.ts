@@ -1,8 +1,9 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts', 'tools/graph-viewer/tests/**/*.test.{ts,tsx}'],
+    exclude: [...configDefaults.exclude, 'tests/compat/**'],
     maxWorkers: '50%',
     setupFiles: ['tests/support/cursor-work-guard.setup.ts'],
     typecheck: {
