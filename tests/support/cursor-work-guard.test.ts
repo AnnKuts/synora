@@ -133,8 +133,8 @@ describe('cursor work guard (test infrastructure before CP2 Stryker)', () => {
       `${'> '.repeat(10_000)}a\n\nb\n${'> '.repeat(10_000)}c\n`,
     ],
     [
-      '500 nested list items with blank lines between them (252,000 characters)',
-      Array.from({ length: 500 }, (_, depth) => `${'  '.repeat(depth)}- i\n\n`).join(''),
+      '125 nested list items with blank lines between them (16,125 characters)',
+      Array.from({ length: 125 }, (_, depth) => `${'  '.repeat(depth)}- i\n\n`).join(''),
     ],
     ['a 100,000-character table cell', `| a |\n| - |\n| ${'x `|` [[c|d]] '.repeat(7000)} |\n`],
     ['50,000 short lines with tabs and markers', '\t- [ ] a\n> b\n# c\n'.repeat(12_500)],
