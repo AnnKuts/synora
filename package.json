@@ -3,6 +3,24 @@
   "version": "0.1.1-beta",
   "description": "Knowledge graph engine for Markdown notes",
   "license": "MIT",
+  "author": "Ann Kuts",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AnnKuts/synora.git"
+  },
+  "homepage": "https://github.com/AnnKuts/synora#readme",
+  "bugs": {
+    "url": "https://github.com/AnnKuts/synora/issues"
+  },
+  "keywords": [
+    "markdown",
+    "knowledge-graph",
+    "wiki-links",
+    "notes",
+    "graph",
+    "zettelkasten",
+    "pagerank"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -12,17 +30,20 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
     "data/ucd/license.txt",
     "data/ucd/18.0.0/UnicodeData.txt",
-    "data/ucd/18.0.0/DerivedNormalizationProps.txt"
+    "data/ucd/18.0.0/DerivedNormalizationProps.txt",
+    "!dist/viewer",
+    "!dist/**/*.map"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12.0"
   },
   "devEngines": {
     "runtime": {
@@ -34,7 +55,9 @@
   "scripts": {
     "start": "node dist/cli.js open",
     "dev": "npm run build && node dist/cli.js open",
-    "build": "tsc -p tsconfig.build.json && npm run build:desktop",
+    "build:lib": "tsc -p tsconfig.build.json",
+    "build": "npm run build:lib && npm run build:desktop",
+    "prepack": "node -e \"const fs=require('node:fs');for(const e of fs.existsSync('dist')?fs.readdirSync('dist'):[])if(e!=='viewer')fs.rmSync('dist/'+e,{recursive:true,force:true})\" && npm run build:lib",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tools/graph-viewer/tsconfig.json && tsc --noEmit -p tools/graph-viewer/electron/tsconfig.json",
     "test": "vitest run",
     "test:e2e:electron": "electron tools/graph-viewer/tests/note-management.electron.cjs",
@@ -50,6 +73,9 @@
     "graph:desktop": "npm run dev --",
     "build:desktop": "vite build --config tools/graph-viewer/electron/vite.config.ts --mode main && vite build --config tools/graph-viewer/electron/vite.config.ts --mode preload && vite build --config tools/graph-viewer/vite.desktop.config.ts",
     "package:desktop": "npm run build:desktop && electron-builder --config electron-builder.yml --mac --arm64 --publish never"
+  },
+  "publishConfig": {
+    "tag": "beta"
   },
   "devDependencies": {
     "@fontsource/ibm-plex-mono": "5.3.2",
