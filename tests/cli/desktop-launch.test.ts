@@ -230,4 +230,14 @@ describe('systemDesktop', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it('discards the error output of a probe command, however large it is', () => {
+    const system = systemDesktop('/dev/main.cjs');
+    expect(
+      system.run(process.execPath, [
+        '-e',
+        'process.stderr.write("x".repeat(2000000)); process.stdout.write("1\\n")',
+      ]),
+    ).toEqual({ status: 0, stdout: '1\n' });
+  });
 });

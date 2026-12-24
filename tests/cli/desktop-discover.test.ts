@@ -568,6 +568,39 @@ describe('macOS adapter', () => {
     expect(macOSArm64.readProtocol(bundle, run)).toEqual(expected);
     expect(calls.every((call) => call.startsWith('plutil '))).toBe(true);
   });
+
+  it.each<[string, ProtocolReading]>([
+    ['12', { readable: true, version: '0.2.0', protocol: 12 }],
+    [
+      '-1',
+      {
+        readable: false,
+        version: '0.2.0',
+        reason: `SynoraLaunchProtocol in ${plist} is not an integer`,
+      },
+    ],
+    [
+      '1x',
+      {
+        readable: false,
+        version: '0.2.0',
+        reason: `SynoraLaunchProtocol in ${plist} is not an integer`,
+      },
+    ],
+  ])('accepts only a whole non-negative number as the protocol: %j', (raw, expected) => {
+    const { run } = plutilModel({
+      CFBundleShortVersionString: version,
+      SynoraLaunchProtocol: { type: 'integer', raw },
+    });
+    expect(macOSArm64.readProtocol(bundle, run)).toEqual(expected);
+  });
+});
+
+describe('Rosetta probe result', () => {
+  it('ignores the output of a failed sysctl', () => {
+    const run: CommandRunner = () => ({ status: 1, stdout: '1\n' });
+    expect(platformKey('darwin', 'x64', run)).toBe('darwin-x64');
+  });
 });
 
 describe.runIf(process.platform === 'darwin')('macOS adapter with the real plutil', () => {

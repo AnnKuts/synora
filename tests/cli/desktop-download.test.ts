@@ -1,5 +1,5 @@
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -18,6 +18,7 @@ import {
   offerDownload,
   parseChecksums,
   shellQuote,
+  systemDownload,
 } from '../../src/cli/desktop/download.js';
 import { macOSArm64, type PlatformAdapter } from '../../src/cli/desktop/platform.js';
 import {
@@ -1807,6 +1808,820 @@ describe('CP-C fix round', () => {
         'Not downloading. Install Synora Desktop from the release page:',
         ...MANUAL,
       ]);
+    });
+  });
+});
+
+describe('Q-13 mutation follow-up', () => {
+  const EXDEV = async (): Promise<void> => {
+    throw Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
+  };
+  const tempAsset = (path: string): boolean => path.startsWith(temp) && path.endsWith(ASSET);
+  const tempSums = (path: string): boolean =>
+    path.startsWith(temp) && path.endsWith(CHECKSUMS_ASSET);
+  const pause = (milliseconds: number) =>
+    new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+  function interruptible() {
+    let fire: () => void = () => undefined;
+    return {
+      onInterrupt: (trigger: () => void) => {
+        fire = trigger;
+      },
+      fire: () => fire(),
+    };
+  }
+
+  function releaseWith(assets: unknown[]) {
+    fixture.route('api', API_PATH, (_request, response) =>
+      sendJson(response, 200, { tag_name: TAG, draft: false, assets }),
+    );
+  }
+
+  const MAIN = () => asset({ name: ASSET, size: BYTES.length, digest: `sha256:${DIGEST}` });
+
+  const DECLINED = [
+    ...INTRO,
+    ...PROMPT_LINES,
+    'Not downloading. Install Synora Desktop from the release page:',
+    ...MANUAL,
+  ];
+
+  async function expectNothingSaved(outcome: Outcome): Promise<void> {
+    expect(await tempEntries()).toEqual([]);
+    expect(await downloadEntries()).toEqual([]);
+    expect(outcome.opened).toEqual([]);
+  }
+
+  describe('production boundaries', () => {
+    it('saves into ~/Downloads and uses the system temporary directory and timeouts', () => {
+      const system = systemDownload();
+      expect(system.downloadsDir).toBe(join(homedir(), 'Downloads'));
+      expect(system.tmpdir).toBe(tmpdir());
+      expect(system.env).toBe(process.env);
+      expect(system.endpoints).toBe(GITHUB_ENDPOINTS);
+      expect(system.timeouts).toEqual({ response: 30_000, idle: 60_000 });
+    });
+
+    it('uses terminal mode for the prompt only when stdin is a TTY', () => {
+      const original = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+      try {
+        for (const [value, terminal] of [
+          [true, true],
+          [undefined, false],
+          [false, false],
+        ] as const) {
+          Object.defineProperty(process.stdin, 'isTTY', {
+            value,
+            configurable: true,
+            writable: true,
+          });
+          expect(systemDownload().terminal).toBe(terminal);
+        }
+      } finally {
+        if (original === undefined) {
+          delete (process.stdin as { isTTY?: boolean }).isTTY;
+        } else {
+          Object.defineProperty(process.stdin, 'isTTY', original);
+        }
+      }
+    });
+
+    it('listens for SIGINT while the offer runs and stops listening afterwards', () => {
+      const before = process.listeners('SIGINT');
+      const calls: string[] = [];
+      const off = systemDownload().onInterrupt(() => calls.push('interrupt'));
+      const added = process.listeners('SIGINT').filter((listener) => !before.includes(listener));
+      expect(added).toHaveLength(1);
+      (added[0] as () => void)();
+      expect(calls).toEqual(['interrupt']);
+      off();
+      expect(process.listeners('SIGINT')).toEqual(before);
+    });
+
+    it('rejects when a file cannot be hashed instead of waiting forever', async () => {
+      const path = join(root, 'present.bin');
+      await writeFile(path, BYTES);
+      expect(await nodeFileSystem.hashFile(path)).toBe(DIGEST);
+      await expect(nodeFileSystem.hashFile(join(root, 'absent.bin'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+    });
+  });
+
+  describe('system opener', () => {
+    const open = (command: string, args: string[]) => systemDownload().openFile(command, args);
+
+    it.each<[string, string[], string | null]>([
+      ['exit 0', ['-e', ''], null],
+      ['exit 3', ['-e', 'process.exit(3)'], 'exited with code 3'],
+      [
+        'a signal',
+        ['-e', "process.kill(process.pid, 'SIGTERM'); setTimeout(() => undefined, 10000)"],
+        'was terminated by SIGTERM',
+      ],
+      ['a large output', ['-e', 'process.stdout.write("x".repeat(4000000))'], null],
+    ])('reports %s', async (_case, args, expected) => {
+      expect(await open(process.execPath, args)).toBe(expected);
+    });
+
+    it('reports the error code of a command that cannot be started', async () => {
+      expect(await open(join(root, 'no-such-opener'), [])).toBe('ENOENT');
+      expect(await open('bad\u0000name', [])).toBe('ERR_INVALID_ARG_VALUE');
+    });
+  });
+
+  describe('release metadata', () => {
+    it.each([
+      [
+        'a foreign host',
+        (endpoints: ReturnType<Fixture['endpoints']>) => ({
+          ...endpoints,
+          releaseApi: `${fixture.origin('foreign')}/repos/AnnKuts/synora/releases/tags/`,
+        }),
+      ],
+      [
+        'a protocol other than the pinned one',
+        (endpoints: ReturnType<Fixture['endpoints']>) => ({
+          ...endpoints,
+          protocol: 'https:',
+        }),
+      ],
+    ])('refuses a release API address on %s without any request', async (_case, change) => {
+      publish();
+      const outcome = await run({ deps: { endpoints: change(fixture.endpoints()) } });
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines).toEqual([
+        ...INTRO,
+        'Error: the release metadata address is not allowed.',
+      ]);
+      expect(outcome.fetched).toEqual([]);
+      expect(fixture.requests).toEqual([]);
+    });
+
+    it('sends the GitHub API headers, no token when GITHUB_TOKEN is unset, and plain headers to download hosts', async () => {
+      publish();
+      const outcome = await run();
+      expect(outcome.code).toBe(0);
+      const [api, ...downloadRequests] = fixture.requests;
+      expect(api?.headers).toMatchObject({
+        accept: 'application/vnd.github+json',
+        'x-github-api-version': '2022-11-28',
+        'user-agent': `synora-cli/${VERSION}`,
+      });
+      expect(api?.headers.authorization).toBeUndefined();
+      expect(downloadRequests).toHaveLength(4);
+      for (const request of downloadRequests) {
+        expect(request.headers).toMatchObject({
+          accept: 'application/octet-stream',
+          'user-agent': `synora-cli/${VERSION}`,
+        });
+        expect(request.headers.authorization).toBeUndefined();
+      }
+    });
+
+    it('treats a successful answer with no remaining rate limit as a normal release', async () => {
+      const body = JSON.stringify({ tag_name: TAG, draft: false, assets: [MAIN()] });
+      fixture.route('api', API_PATH, (_request, response) => {
+        response.writeHead(200, {
+          'content-type': 'application/json',
+          'x-ratelimit-remaining': '0',
+        });
+        response.end(body);
+      });
+      const outcome = await run({ input: 'n\n' });
+      expect(outcome.code).toBe(69);
+      expect(outcome.lines).toEqual(DECLINED);
+    });
+
+    it.each<[string, number, Record<string, string>]>([
+      ['no reset time', 403, { 'x-ratelimit-remaining': '0' }],
+      [
+        'an infinite reset time',
+        403,
+        { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': 'Infinity' },
+      ],
+      ['a zero reset time', 403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '0' }],
+      ['retry-after with a leading letter', 429, { 'retry-after': 'x1' }],
+      ['retry-after with a trailing word', 429, { 'retry-after': '60abc' }],
+    ])('says "Try again later." for a rate limit with %s', async (_case, status, headers) => {
+      fixture.route('api', API_PATH, (_request, response) => {
+        response.writeHead(status, headers);
+        response.end('{}');
+      });
+      const outcome = await run();
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines.slice(1)).toEqual([
+        `Error: Cannot download Synora Desktop: the GitHub API rate limit is exhausted (HTTP ${status}).`,
+        'Try again later. Set GITHUB_TOKEN to a GitHub token to raise the limit, or download Synora Desktop manually:',
+        ...MANUAL,
+      ]);
+    });
+
+    it.each<[number, NodeJS.ProcessEnv]>([
+      [401, {}],
+      [500, { GITHUB_TOKEN: TOKEN }],
+      [403, { GITHUB_TOKEN: TOKEN }],
+    ])('gives no token hint for HTTP %i with env %j', async (status, env) => {
+      fixture.route('api', API_PATH, (_request, response) => {
+        response.writeHead(status);
+        response.end('{}');
+      });
+      const outcome = await run({ env });
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines.slice(1)).toEqual([
+        `Error: Cannot download Synora Desktop: GitHub answered HTTP ${status} for release ${TAG}.`,
+        'Run the command again later, or download Synora Desktop manually:',
+        ...MANUAL,
+      ]);
+    });
+
+    it('prints the full advice for unexpected metadata', async () => {
+      fixture.route('api', API_PATH, (_request, response) => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end('not json');
+      });
+      const outcome = await run();
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines.slice(1)).toEqual([
+        `Error: Cannot download Synora Desktop: GitHub returned unexpected metadata for release ${TAG}.`,
+        'Download Synora Desktop manually:',
+        ...MANUAL,
+      ]);
+    });
+
+    it.each<[string, unknown]>([
+      ['null', null],
+      ['a numeric name', { name: 7, size: 1, digest: null }],
+      ['a negative size', { name: 'notes.txt', size: -1, digest: null }],
+      ['a numeric digest', { name: 'notes.txt', size: 1, digest: 5 }],
+    ])('rejects a release with one asset that is %s', async (_case, extra) => {
+      releaseWith([MAIN(), extra]);
+      const outcome = await run();
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines.slice(1)).toEqual([
+        `Error: Cannot download Synora Desktop: GitHub returned unexpected metadata for release ${TAG}.`,
+        'Download Synora Desktop manually:',
+        ...MANUAL,
+      ]);
+      expect(outcome.stderr).toBe('');
+    });
+
+    it.each<[string, unknown]>([
+      ['an empty file', { name: 'empty.txt', size: 0, digest: `sha256:${sha256('')}` }],
+      ['a file without a digest field', { name: 'notes.txt', size: 3 }],
+    ])('accepts a release that also lists %s', async (_case, extra) => {
+      releaseWith([MAIN(), extra]);
+      const outcome = await run({ input: 'n\n' });
+      expect(outcome.code).toBe(69);
+      expect(outcome.lines).toEqual(DECLINED);
+    });
+
+    it('refuses an announced oversize body at once, without waiting for it', async () => {
+      fixture.route('api', API_PATH, (_request, response) => {
+        response.writeHead(200, { 'content-length': METADATA_LIMIT + 1 });
+        response.write('{');
+      });
+      const outcome = await run({ deps: { timeouts: { response: 1500, idle: 1500 } } });
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines[1]).toBe(
+        `Error: Cannot download Synora Desktop: the metadata of release ${TAG} is larger than 5.0 MB (5,000,000 bytes).`,
+      );
+    });
+
+    it('accepts metadata whose Content-Length is exactly the cap', async () => {
+      const json = JSON.stringify({ tag_name: TAG, draft: false, assets: [MAIN()] });
+      const body = Buffer.concat([
+        Buffer.from(json),
+        Buffer.alloc(METADATA_LIMIT - Buffer.byteLength(json), 0x20),
+      ]);
+      fixture.route('api', API_PATH, (_request, response) =>
+        sendBytes(response, body, { chunk: 1_000_000, length: true }),
+      );
+      const outcome = await run({ input: 'n\n' });
+      expect(outcome.code).toBe(69);
+      expect(outcome.lines).toEqual(DECLINED);
+    });
+
+    it.each<[string, string[], string]>([
+      ['none', [], 'none'],
+      ['all names', [ZIP, 'notes.txt'], `${ZIP}, notes.txt`],
+    ])('lists %s when the platform asset is missing', async (_case, names, files) => {
+      releaseWith(names.map((name) => asset({ name, size: 1, digest: null })));
+      const outcome = await run();
+      expect(outcome.code).toBe(69);
+      expect(outcome.lines.slice(1)).toEqual([
+        `Error: Synora Desktop is not available: release ${TAG} has no file for darwin-arm64 (expected ${ASSET}).`,
+        `Files in the release: ${files}`,
+        ...MANUAL,
+      ]);
+    });
+
+    it('explains that there is no build for a platform without an adapter', async () => {
+      publish();
+      const outcome = await run({ detection: { ...MISSING, platform: 'plan9-mips' } });
+      expect(outcome.code).toBe(69);
+      expect(outcome.lines).toEqual(['Error: there is no Synora Desktop build for plan9-mips.']);
+      expect(outcome.fetched).toEqual([]);
+      expect(outcome.stderr).toBe('');
+    });
+  });
+
+  describe('digests and checksums', () => {
+    it.each([`xsha256:${DIGEST}`, `sha256:${DIGEST}ff`])(
+      'fails closed on a digest with extra characters %j',
+      async (digest) => {
+        publish({ digest });
+        const outcome = await run();
+        expect(outcome.code).toBe(1);
+        expect(outcome.lines[1]).toBe(
+          `Error: verification failed: the release does not publish a SHA-256 digest for ${ASSET} (found "${digest}").`,
+        );
+        expect(served('cdn')).toEqual([]);
+        await expectNothingSaved(outcome);
+      },
+    );
+
+    it('reads only whole shasum lines from SHA256SUMS.txt', () => {
+      const hex = sha256('a');
+      expect(
+        parseChecksums(
+          [`0${hex}  a.dmg`, `x${hex}  b.dmg`, `${hex}  c.dmg\rd.dmg`, `${hex}  e.dmg`].join('\n'),
+        ),
+      ).toEqual(new Map([['e.dmg', hex]]));
+    });
+
+    it('treats a password without a user name as credentials', () => {
+      expect(
+        checkUrl(
+          new URL('https://:secret@github.com/x'),
+          GITHUB_ENDPOINTS.protocol,
+          GITHUB_ENDPOINTS.assetHosts,
+        ),
+      ).toBe('credentials');
+    });
+  });
+
+  describe('download transport', () => {
+    it.each<[string, (host: string) => string, string]>([
+      ['a redirect away from the pinned protocol', (host) => `https://${host}/x`, 'is not HTTPS'],
+      ['a redirect with credentials', (host) => `http://user:pw@${host}/x`, 'contains credentials'],
+    ])('names %s', async (_case, target, why) => {
+      publish();
+      const location = target(fixture.host('cdn'));
+      fixture.route('github', DOWNLOAD_PATH(ASSET), (_request, response) =>
+        redirect(response, location),
+      );
+      const outcome = await run();
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines.slice(-4)).toEqual([
+        `Error: Cannot download Synora Desktop: the download address ${new URL(location).href} ${why}; the download was stopped.`,
+        'Download Synora Desktop manually:',
+        ...MANUAL,
+      ]);
+      expect(served('cdn')).toEqual([BLOB_PATH(CHECKSUMS_ASSET)]);
+      await expectNothingSaved(outcome);
+    });
+
+    it('names a redirect without a target', async () => {
+      publish();
+      fixture.route('github', DOWNLOAD_PATH(ASSET), (_request, response) => {
+        response.writeHead(302, { 'content-length': 0 });
+        response.end();
+      });
+      const outcome = await run();
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines.slice(-4)).toEqual([
+        `Error: Cannot download Synora Desktop: a redirect without a valid target for ${ASSET}.`,
+        'Download Synora Desktop manually:',
+        ...MANUAL,
+      ]);
+      await expectNothingSaved(outcome);
+    });
+
+    it('prints the full advice for an HTTP error of the asset host', async () => {
+      publish();
+      fixture.route('cdn', BLOB_PATH(ASSET), (_request, response) => {
+        response.writeHead(500);
+        response.end();
+      });
+      const outcome = await run();
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines.slice(-4)).toEqual([
+        `Error: Cannot download Synora Desktop: HTTP 500 for ${ASSET}.`,
+        'Run the command again later, or download Synora Desktop manually:',
+        ...MANUAL,
+      ]);
+    });
+
+    it('stops a stalled download at once on SIGINT, long before any timeout', async () => {
+      let trigger: (() => void) | null = null;
+      let firedAt = 0;
+      publish({
+        serve: (response) => {
+          response.writeHead(200, { 'content-length': BYTES.length });
+          response.write(BYTES.subarray(0, 10_000), () =>
+            setTimeout(() => {
+              firedAt = Date.now();
+              trigger?.();
+            }, 20),
+          );
+        },
+      });
+      const outcome = await run({
+        deps: { timeouts: { response: 20_000, idle: 20_000 } },
+        onInterrupt: (callback) => {
+          trigger = callback;
+        },
+      });
+      expect(outcome.code).toBe(130);
+      expect(Date.now() - firedAt).toBeLessThan(2000);
+      expect(outcome.lines.at(-1)).toBe('Interrupted; nothing was saved.');
+      await expectNothingSaved(outcome);
+    });
+
+    it('never aborts a finished metadata request later by its timer', async () => {
+      publish();
+      const outcome = await run({
+        input: 'n\n',
+        deps: { timeouts: { response: 300, idle: 300 } },
+      });
+      expect(outcome.code).toBe(69);
+      await pause(600);
+      expect(outcome.fetched).toHaveLength(1);
+      expect(outcome.fetched[0]?.[1].signal?.aborted).toBe(false);
+    });
+
+    it('never aborts a finished metadata request on a later Ctrl+C', async () => {
+      publish();
+      const outcome = await run({
+        input: '',
+        onInterrupt: (trigger) => setTimeout(trigger, 50),
+      });
+      expect(outcome.code).toBe(130);
+      expect(outcome.fetched).toHaveLength(1);
+      expect(outcome.fetched[0]?.[1].signal?.aborted).toBe(false);
+    });
+
+    it('throttles progress to one frame per 100 ms of the injected clock', async () => {
+      publish({ sums: null });
+      const chunked: DownloadDependencies['fetch'] = async (url, init) => {
+        if (!url.endsWith(BLOB_PATH(ASSET))) return fetch(url, init);
+        const chunks = [0, 1, 2, 3, 4].map((index) =>
+          BYTES.subarray(index * 50_000, (index + 1) * 50_000),
+        );
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              const next = chunks.shift();
+              if (next === undefined) controller.close();
+              else controller.enqueue(new Uint8Array(next));
+            },
+          }),
+          { status: 200 },
+        );
+      };
+      const frame = (bytes: string, percent: number) =>
+        `Downloading ${ASSET}: ${bytes} MB of 0.3 MB (${percent}%)\u001b[K`;
+      let clock = 0;
+      const slow = await run({ tty: true, deps: { fetch: chunked, now: () => (clock += 60) } });
+      expect(slow.code).toBe(0);
+      expect(slow.stderr.split('\r').slice(1)).toEqual([
+        frame('0.0', 0),
+        frame('0.1', 40),
+        frame('0.2', 80),
+        `${frame('0.3', 100)}\n`,
+      ]);
+      await rm(join(downloads, ASSET));
+      clock = 0;
+      const steady = await run({ tty: true, deps: { fetch: chunked, now: () => (clock += 100) } });
+      expect(steady.code).toBe(0);
+      expect(steady.stderr.split('\r').slice(1)).toEqual([
+        frame('0.0', 0),
+        frame('0.1', 20),
+        frame('0.1', 40),
+        frame('0.1', 60),
+        frame('0.2', 80),
+        frame('0.3', 100),
+        `${frame('0.3', 100)}\n`,
+      ]);
+    });
+
+    it('shows 100 % for an empty file', async () => {
+      const empty = Buffer.alloc(0);
+      publish({ bytes: empty, sums: null });
+      const outcome = await run({ tty: true });
+      expect(outcome.code).toBe(0);
+      expect(outcome.stderr.split('\r').slice(1)).toEqual([
+        `Downloading ${ASSET}: 0.0 MB of 0.0 MB (100%)\u001b[K`,
+        `Downloading ${ASSET}: 0.0 MB of 0.0 MB (100%)\u001b[K\n`,
+      ]);
+      expect(await readFile(join(downloads, ASSET))).toEqual(empty);
+    });
+  });
+
+  describe('writes and verification on disk', () => {
+    it('fails closed when a write reports more bytes than it was given', async () => {
+      publish();
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            create: async (path) => {
+              const file = await nodeFileSystem.create(path);
+              if (!tempAsset(path)) return file;
+              let head = true;
+              return {
+                write: async (data) => {
+                  if (head) {
+                    head = false;
+                    return file.write(data.subarray(0, 1));
+                  }
+                  head = true;
+                  return (await file.write(data)) + 1;
+                },
+                close: () => file.close(),
+              };
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      expect(
+        outcome.lines.some((line) =>
+          /^Error: Cannot save Synora Desktop to .*synora-.*\.dmg \(no data was written\)\.$/.test(
+            line,
+          ),
+        ),
+      ).toBe(true);
+      await expectNothingSaved(outcome);
+    });
+
+    it('reports a size mismatch without reading the wrong file back', async () => {
+      publish();
+      const hashed: string[] = [];
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            create: async (path) => {
+              const file = await nodeFileSystem.create(path);
+              if (!tempAsset(path)) return file;
+              return {
+                write: async (data) => Math.max(1, (await file.write(data)) - 1),
+                close: () => file.close(),
+              };
+            },
+            hashFile: async (path) => {
+              if (tempAsset(path)) {
+                hashed.push(path);
+                throw Object.assign(new Error('io'), { code: 'EIO' });
+              }
+              return nodeFileSystem.hashFile(path);
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      expect(hashed).toEqual([]);
+      expect(
+        outcome.lines.some((line) =>
+          line.startsWith(`Error: verification failed for ${ASSET}: the saved file has `),
+        ),
+      ).toBe(true);
+      expect(outcome.lines.join('\n')).not.toContain('cannot be read back');
+      await expectNothingSaved(outcome);
+    });
+
+    it('exits 130 when Ctrl+C interrupts a failing read-back', async () => {
+      publish();
+      const signal = interruptible();
+      const outcome = await run({
+        onInterrupt: signal.onInterrupt,
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            hashFile: async (path) => {
+              if (tempAsset(path)) {
+                signal.fire();
+                throw Object.assign(new Error('io'), { code: 'EIO' });
+              }
+              return nodeFileSystem.hashFile(path);
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(130);
+      expect(outcome.lines.at(-1)).toBe('Interrupted; nothing was saved.');
+      expect(outcome.lines.join('\n')).not.toContain('verification failed');
+      await expectNothingSaved(outcome);
+    });
+
+    it('does not request the installer after Ctrl+C during the SHA256SUMS.txt read-back', async () => {
+      publish();
+      const signal = interruptible();
+      const outcome = await run({
+        onInterrupt: signal.onInterrupt,
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            hashFile: async (path) => {
+              const hex = await nodeFileSystem.hashFile(path);
+              if (tempSums(path)) signal.fire();
+              return hex;
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(130);
+      expect(outcome.lines.at(-1)).toBe('Interrupted; nothing was saved.');
+      expect(served('github')).toEqual([DOWNLOAD_PATH(CHECKSUMS_ASSET)]);
+      expect(served('cdn')).toEqual([BLOB_PATH(CHECKSUMS_ASSET)]);
+      await expectNothingSaved(outcome);
+    });
+  });
+
+  describe('saving into the downloads folder', () => {
+    it.each(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS'])(
+      'falls back to a verified copy when hard links fail with %s',
+      async (code) => {
+        publish();
+        const outcome = await run({
+          deps: {
+            fs: {
+              ...nodeFileSystem,
+              link: async () => {
+                throw Object.assign(new Error('no links'), { code });
+              },
+            },
+          },
+        });
+        expect(outcome.code).toBe(0);
+        expect(await readFile(join(downloads, ASSET))).toEqual(BYTES);
+        expect(await tempEntries()).toEqual([]);
+      },
+    );
+
+    it('stops on any other hard link error instead of copying', async () => {
+      publish();
+      const created: string[] = [];
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            link: async () => {
+              throw Object.assign(new Error('io'), { code: 'EIO' });
+            },
+            create: async (path) => {
+              if (path.startsWith(downloads)) created.push(path);
+              return nodeFileSystem.create(path);
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines.slice(-4)).toEqual([
+        `Error: Cannot save Synora Desktop to ${join(downloads, ASSET)} (EIO).`,
+        'Free some disk space or make the folder writable, then run the command again, or download Synora Desktop manually:',
+        ...MANUAL,
+      ]);
+      expect(created).toEqual([]);
+      await expectNothingSaved(outcome);
+    });
+
+    it('tries 1000 names and then reports that no free name is left', async () => {
+      publish();
+      const targets: string[] = [];
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            link: async (_source, target) => {
+              targets.push(target);
+              throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      expect(targets).toHaveLength(1000);
+      expect(targets.at(-1)).toBe(join(downloads, `synora-${VERSION}-arm64 (999).dmg`));
+      expect(outcome.lines).toContain(
+        `Error: Cannot save Synora Desktop to ${join(downloads, ASSET)} (no free file name).`,
+      );
+      await expectNothingSaved(outcome);
+    });
+
+    it('deletes a copy whose file cannot be closed', async () => {
+      publish();
+      const closed: string[] = [];
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            link: EXDEV,
+            create: async (path) => {
+              const file = await nodeFileSystem.create(path);
+              if (!path.startsWith(downloads)) return file;
+              return {
+                write: (data) => file.write(data),
+                close: async () => {
+                  closed.push(path);
+                  await file.close();
+                  throw Object.assign(new Error('io'), { code: 'EIO' });
+                },
+              };
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      expect(closed).toEqual([join(downloads, ASSET)]);
+      expect(outcome.lines).toContain(
+        `Error: Cannot save Synora Desktop to ${join(downloads, ASSET)} (EIO).`,
+      );
+      await expectNothingSaved(outcome);
+    });
+
+    it('exits 130 when Ctrl+C comes with a failing cross-volume copy', async () => {
+      publish();
+      const signal = interruptible();
+      const outcome = await run({
+        onInterrupt: signal.onInterrupt,
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            link: EXDEV,
+            read: (path) =>
+              path.startsWith(temp)
+                ? (async function* () {
+                    yield BYTES.subarray(0, 1000);
+                    signal.fire();
+                    throw Object.assign(new Error('io'), { code: 'EIO' });
+                  })()
+                : nodeFileSystem.read(path),
+          },
+        },
+      });
+      expect(outcome.code).toBe(130);
+      expect(outcome.lines.at(-1)).toBe('Interrupted; nothing was saved.');
+      expect(outcome.lines.join('\n')).not.toContain('Cannot save');
+      await expectNothingSaved(outcome);
+    });
+
+    it('prints the full advice when the copy does not match', async () => {
+      publish();
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            link: EXDEV,
+            hashFile: async (path) =>
+              path.startsWith(downloads) ? sha256('corrupted copy') : nodeFileSystem.hashFile(path),
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines.slice(-4)).toEqual([
+        `Error: verification failed for ${join(downloads, ASSET)}: the copy does not match the verified download. The copy was deleted.`,
+        'Run the command again, or download Synora Desktop manually:',
+        ...MANUAL,
+      ]);
+    });
+  });
+
+  describe('exit codes of unexpected errors', () => {
+    it('does not disguise an unexpected error as an interrupt', async () => {
+      publish();
+      await expect(
+        run({
+          deps: {
+            openFile: async () => {
+              throw new Error('opener crashed');
+            },
+          },
+        }),
+      ).rejects.toThrow('opener crashed');
+    });
+
+    it('maps an unexpected error after Ctrl+C to exit 130', async () => {
+      publish();
+      const signal = interruptible();
+      const outcome = await run({
+        onInterrupt: signal.onInterrupt,
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            readText: async () => {
+              signal.fire();
+              return 42 as unknown as string;
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(130);
+      expect(outcome.lines.at(-1)).toBe('Interrupted; nothing was saved.');
+      await expectNothingSaved(outcome);
     });
   });
 });

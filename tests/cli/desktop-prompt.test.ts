@@ -69,6 +69,26 @@ describe('prompt answers (AC-27.1, AC-27.2)', () => {
     expect(await pending).toBe('interrupted');
   });
 
+  it('ends the prompt line after Ctrl+C on a terminal', async () => {
+    const io = streams(true);
+    const pending = askYesNo(QUESTION, io, new AbortController().signal);
+    io.input.write('\u0003');
+    expect(await pending).toBe('interrupted');
+    expect(io.written()).toContain(QUESTION);
+    expect(io.written().endsWith('\n')).toBe(true);
+  });
+
+  it('writes nothing more once answered, even if the signal aborts later', async () => {
+    const io = streams();
+    const controller = new AbortController();
+    const pending = askYesNo(QUESTION, io, controller.signal);
+    io.input.write('y\n');
+    expect(await pending).toBe('yes');
+    controller.abort();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(io.written()).toBe(QUESTION);
+  });
+
   it('reports a SIGINT that aborts the signal as interrupted', async () => {
     const io = streams();
     const controller = new AbortController();
