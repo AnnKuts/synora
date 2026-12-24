@@ -61,7 +61,7 @@
     "postpack": "npm run build:lib",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tools/graph-viewer/tsconfig.json && tsc --noEmit -p tools/graph-viewer/electron/tsconfig.json",
     "test": "vitest run",
-    "test:e2e:electron": "electron tools/graph-viewer/tests/note-management.electron.cjs",
+    "test:e2e:electron": "node tools/graph-viewer/tests/run-electron-e2e.cjs",
     "test:fuzz": "node tests/support/run-fuzz.mjs",
     "test:compat": "vitest run --config vitest.compat.config.ts",
     "test:compat:fuzz": "node tests/support/run-fuzz.mjs --config vitest.compat.config.ts",

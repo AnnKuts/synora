@@ -1,10 +1,13 @@
-// Run with Electron after build:desktop. Only the OS pickers and Trash are substituted; note reads are delayed.
+// Run through run-electron-e2e.cjs after build:desktop. Only the OS pickers and Trash are substituted; note reads are delayed.
 const { app, dialog, ipcMain, shell } = require('electron');
 const fs = require('node:fs');
 const { join } = require('node:path');
-const { tmpdir } = require('node:os');
 const assert = require('node:assert/strict');
-const root = fs.mkdtempSync(join(tmpdir(), 'synora-e2e-'));
+const root = process.env.SYNORA_E2E_ROOT;
+if (!root || !fs.existsSync(root)) {
+  console.error('Start the E2E with npm run test:e2e:electron (SYNORA_E2E_ROOT is missing)');
+  process.exit(2);
+}
 const first = join(root, 'First');
 const second = join(root, 'Second');
 for (const dir of [first, second]) fs.mkdirSync(dir);
@@ -323,7 +326,6 @@ async function handOffScenarios(window) {
 let activeWindow = null;
 const cleanup = () => {
   if (activeWindow && !activeWindow.isDestroyed()) activeWindow.destroy();
-  fs.rmSync(root, { recursive: true, force: true });
 };
 const guard = setTimeout(() => {
   console.error('Electron E2E timed out after 45s');
