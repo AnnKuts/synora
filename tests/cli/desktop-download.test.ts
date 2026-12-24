@@ -13,6 +13,7 @@ import {
   formatBytes,
   GITHUB_ENDPOINTS,
   MAX_REDIRECTS,
+  METADATA_LIMIT,
   nodeFileSystem,
   offerDownload,
   parseChecksums,
@@ -907,9 +908,9 @@ describe('saving into the downloads folder (Q-7)', () => {
           link: async () => {
             throw Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
           },
-          copyExclusive: async (source, target) => {
-            copied.push(target);
-            await nodeFileSystem.copyExclusive(source, target);
+          create: async (path) => {
+            if (path.startsWith(downloads)) copied.push(path);
+            return nodeFileSystem.create(path);
           },
         },
       },
@@ -947,7 +948,8 @@ describe('saving into the downloads folder (Q-7)', () => {
           link: async () => {
             throw Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
           },
-          hashFile: async () => sha256('corrupted copy'),
+          hashFile: async (path) =>
+            path.startsWith(downloads) ? sha256('corrupted copy') : nodeFileSystem.hashFile(path),
         },
       },
     });
@@ -961,6 +963,7 @@ describe('saving into the downloads folder (Q-7)', () => {
 
   it('deletes a partial copy when the target volume is full', async () => {
     publish();
+    let writes = 0;
     const outcome = await run({
       deps: {
         fs: {
@@ -968,13 +971,22 @@ describe('saving into the downloads folder (Q-7)', () => {
           link: async () => {
             throw Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
           },
-          copyExclusive: async (_source, target) => {
-            await writeFile(target, 'partial');
-            throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+          create: async (path) => {
+            const file = await nodeFileSystem.create(path);
+            if (!path.startsWith(downloads)) return file;
+            return {
+              write: async (data) => {
+                writes += 1;
+                if (writes > 1) throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+                return file.write(data);
+              },
+              close: () => file.close(),
+            };
           },
         },
       },
     });
+    expect(writes).toBe(2);
     expect(outcome.code).toBe(1);
     expect(outcome.lines).toContain(
       `Error: Cannot save Synora Desktop to ${join(downloads, ASSET)} (ENOSPC).`,
@@ -1192,5 +1204,609 @@ describe('helpers', () => {
     expect(shellQuote('my notes')).toBe("'my notes'");
     expect(shellQuote("it's")).toBe(`'it'\\''s'`);
     expect(shellQuote('$HOME')).toBe("'$HOME'");
+  });
+});
+
+describe('CP-C fix round', () => {
+  const EXDEV = async (): Promise<void> => {
+    throw Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
+  };
+  const tempAsset = (path: string): boolean => path.startsWith(temp) && path.endsWith(ASSET);
+
+  async function expectNothingSaved(outcome: Outcome): Promise<void> {
+    expect(await tempEntries()).toEqual([]);
+    expect(await downloadEntries()).toEqual([]);
+    expect(outcome.opened).toEqual([]);
+  }
+
+  describe('SF-1: short writes and the file on disk (NFR-18)', () => {
+    it('keeps writing until every byte of a short write is on disk', async () => {
+      publish();
+      let writes = 0;
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            create: async (path) => {
+              const file = await nodeFileSystem.create(path);
+              return {
+                write: async (data) => {
+                  writes += 1;
+                  return file.write(data.subarray(0, 1000));
+                },
+                close: () => file.close(),
+              };
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(0);
+      expect(writes).toBeGreaterThanOrEqual(BYTES.length / 1000);
+      expect(await readFile(join(downloads, ASSET))).toEqual(BYTES);
+    });
+
+    it('fails closed when a write makes no progress', async () => {
+      publish();
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            create: async (path) => {
+              const file = await nodeFileSystem.create(path);
+              if (!tempAsset(path)) return file;
+              return { write: async () => 0, close: () => file.close() };
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      expect(
+        outcome.lines.some((line) =>
+          /^Error: Cannot save Synora Desktop to .*synora-.*\.dmg \(no data was written\)\.$/.test(
+            line,
+          ),
+        ),
+      ).toBe(true);
+      await expectNothingSaved(outcome);
+    });
+
+    it('fails closed when a write reports fewer bytes than it wrote', async () => {
+      publish();
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            create: async (path) => {
+              const file = await nodeFileSystem.create(path);
+              if (!tempAsset(path)) return file;
+              return {
+                write: async (data) => Math.max(1, (await file.write(data)) - 1),
+                close: () => file.close(),
+              };
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      const line = outcome.lines.find((entry) =>
+        entry.startsWith(`Error: verification failed for ${ASSET}: the saved file has `),
+      );
+      expect(line).toMatch(
+        new RegExp(
+          `^Error: verification failed for ${ASSET.replace(/\./g, '\\.')}: the saved file has \\d+ bytes, but the release lists ${BYTES.length}\\. The downloaded data was deleted\\.$`,
+        ),
+      );
+      expect(line).not.toContain(`has ${BYTES.length} bytes`);
+      await expectNothingSaved(outcome);
+    });
+
+    it('fails closed when the file on disk differs from the downloaded bytes', async () => {
+      publish();
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            create: async (path) => {
+              const file = await nodeFileSystem.create(path);
+              if (!tempAsset(path)) return file;
+              return {
+                write: async (data) => {
+                  const altered = Uint8Array.from(data);
+                  altered[0] = (altered[0] as number) ^ 0xff;
+                  return file.write(altered);
+                },
+                close: () => file.close(),
+              };
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      const line = outcome.lines.find((entry) =>
+        entry.startsWith(`Error: verification failed for ${ASSET}: the saved file has SHA-256 `),
+      );
+      expect(line).toMatch(
+        new RegExp(
+          `^Error: verification failed for ${ASSET.replace(/\./g, '\\.')}: the saved file has SHA-256 [0-9a-f]{64}, but the release digest is ${DIGEST}\\. The downloaded data was deleted\\.$`,
+        ),
+      );
+      expect(line).not.toContain(`SHA-256 ${DIGEST}`);
+      await expectNothingSaved(outcome);
+    });
+
+    it('fails closed when the temporary file cannot be read back', async () => {
+      publish();
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            hashFile: async (path) => {
+              if (tempAsset(path)) throw Object.assign(new Error('io'), { code: 'EIO' });
+              return nodeFileSystem.hashFile(path);
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines).toContain(
+        `Error: verification failed for ${ASSET}: the saved file cannot be read back (EIO). The downloaded data was deleted.`,
+      );
+      await expectNothingSaved(outcome);
+    });
+  });
+
+  describe('SF-2: only files this process created are deleted (Q-7)', () => {
+    const OLD = syntheticBytes(4096, 3);
+    const SECOND = `synora-${VERSION}-arm64 (1).dmg`;
+
+    it('keeps an existing file when the copy source cannot be opened (EXDEV, EMFILE)', async () => {
+      publish();
+      await writeFile(join(downloads, ASSET), OLD);
+      const created: string[] = [];
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            link: EXDEV,
+            create: async (path) => {
+              if (path.startsWith(downloads)) created.push(path);
+              return nodeFileSystem.create(path);
+            },
+            read: (path) =>
+              path.startsWith(temp)
+                ? (async function* () {
+                    yield* [];
+                    throw Object.assign(new Error('too many files'), { code: 'EMFILE' });
+                  })()
+                : nodeFileSystem.read(path),
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines).toContain(
+        `Error: Cannot save Synora Desktop to ${join(downloads, SECOND)} (EMFILE).`,
+      );
+      expect(created).toEqual([join(downloads, ASSET), join(downloads, SECOND)]);
+      expect(await downloadEntries()).toEqual([ASSET]);
+      expect(await readFile(join(downloads, ASSET))).toEqual(OLD);
+      expect(await tempEntries()).toEqual([]);
+      expect(outcome.opened).toEqual([]);
+    });
+
+    it('removes its own partial copy and keeps the existing file when reading fails midway', async () => {
+      publish();
+      await writeFile(join(downloads, ASSET), OLD);
+      let written = 0;
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            link: EXDEV,
+            create: async (path) => {
+              const file = await nodeFileSystem.create(path);
+              if (!path.startsWith(downloads)) return file;
+              return {
+                write: async (data) => {
+                  const count = await file.write(data);
+                  written += count;
+                  return count;
+                },
+                close: () => file.close(),
+              };
+            },
+            read: (path) =>
+              path.startsWith(temp)
+                ? (async function* () {
+                    yield BYTES.subarray(0, 1000);
+                    throw Object.assign(new Error('io'), { code: 'EIO' });
+                  })()
+                : nodeFileSystem.read(path),
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      expect(written).toBe(1000);
+      expect(outcome.lines).toContain(
+        `Error: Cannot save Synora Desktop to ${join(downloads, SECOND)} (EIO).`,
+      );
+      expect(await downloadEntries()).toEqual([ASSET]);
+      expect(await readFile(join(downloads, ASSET))).toEqual(OLD);
+      expect(await tempEntries()).toEqual([]);
+    });
+
+    it('never deletes a destination it could not create', async () => {
+      publish();
+      await writeFile(join(downloads, ASSET), OLD);
+      const unlinked: string[] = [];
+      const outcome = await run({
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            link: EXDEV,
+            create: async (path) => {
+              if (path.startsWith(downloads)) {
+                throw Object.assign(new Error('denied'), { code: 'EACCES' });
+              }
+              return nodeFileSystem.create(path);
+            },
+            unlink: async (path) => {
+              unlinked.push(path);
+              await nodeFileSystem.unlink(path);
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines).toContain(
+        `Error: Cannot save Synora Desktop to ${join(downloads, ASSET)} (EACCES).`,
+      );
+      expect(unlinked).toEqual([]);
+      expect(await readFile(join(downloads, ASSET))).toEqual(OLD);
+    });
+  });
+
+  describe('SF-3: install steps come from the platform adapter (D-110)', () => {
+    const fake: PlatformAdapter = {
+      ...macOSArm64,
+      installSteps: (path, rerun, state) => [`steps ${JSON.stringify(state)}`, path, rerun],
+    };
+    const RERUN = "synora open '/Users/me/my notes'";
+
+    it.each([
+      [null, { opened: true }],
+      ['exited with code 1', { opened: false, problem: 'open exited with code 1' }],
+    ])('prints the adapter steps when the opener reports %j', async (problem, state) => {
+      publish();
+      const saved = join(downloads, ASSET);
+      const outcome = await run({
+        deps: { platforms: { 'darwin-arm64': fake }, openFile: async () => problem },
+      });
+      expect(outcome.code).toBe(0);
+      expect(outcome.lines.slice(-4)).toEqual([
+        `Downloaded and verified: ${saved}`,
+        `steps ${JSON.stringify(state)}`,
+        saved,
+        RERUN,
+      ]);
+      const after = outcome.lines.slice(outcome.lines.indexOf(`Downloaded and verified: ${saved}`));
+      expect(after.join('\n')).not.toMatch(/disk image|Finder|Applications|Eject/);
+    });
+
+    it('keeps the macOS wording for every opener outcome', () => {
+      const tail = [
+        '  1. In the disk image window, drag synora to Applications.',
+        '  2. Eject the disk image.',
+        `  3. Run again: ${RERUN}`,
+      ];
+      expect(macOSArm64.installSteps('/d/x.dmg', RERUN, { opened: true })).toEqual([
+        'Synora Desktop is not installed yet. The disk image was opened; to finish:',
+        ...tail,
+      ]);
+      expect(
+        macOSArm64.installSteps('/d/x.dmg', RERUN, { opened: false, problem: 'open failed' }),
+      ).toEqual([
+        'Could not open the disk image (open failed). Synora Desktop is not installed yet; to finish:',
+        '  0. Open /d/x.dmg in Finder.',
+        ...tail,
+      ]);
+      expect(macOSArm64.installSteps('/d/x.dmg', RERUN, { opened: false, problem: null })).toEqual([
+        'Synora Desktop is not installed yet; to finish:',
+        '  0. Open /d/x.dmg in Finder.',
+        ...tail,
+      ]);
+    });
+  });
+
+  describe('N-1: Ctrl+C after the download', () => {
+    function interruptible() {
+      let fire: () => void = () => undefined;
+      return {
+        onInterrupt: (trigger: () => void) => {
+          fire = trigger;
+        },
+        fire: () => fire(),
+      };
+    }
+
+    it('removes its own partial copy and exits 130 when interrupted during the cross-volume copy', async () => {
+      publish();
+      const signal = interruptible();
+      let chunks = 0;
+      const outcome = await run({
+        onInterrupt: signal.onInterrupt,
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            link: EXDEV,
+            read: (path) =>
+              (async function* () {
+                for await (const chunk of nodeFileSystem.read(path)) {
+                  chunks += 1;
+                  if (chunks === 2) signal.fire();
+                  yield chunk;
+                }
+              })(),
+          },
+        },
+      });
+      expect(outcome.code).toBe(130);
+      expect(chunks).toBe(2);
+      expect(outcome.lines.at(-1)).toBe('Interrupted; nothing was saved.');
+      await expectNothingSaved(outcome);
+    });
+
+    it('deletes the copy and exits 130 when interrupted during its re-hash', async () => {
+      publish();
+      const signal = interruptible();
+      const outcome = await run({
+        onInterrupt: signal.onInterrupt,
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            link: EXDEV,
+            hashFile: async (path) => {
+              const hex = await nodeFileSystem.hashFile(path);
+              if (path.startsWith(downloads)) signal.fire();
+              return hex;
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(130);
+      expect(outcome.lines.at(-1)).toBe('Interrupted; nothing was saved.');
+      await expectNothingSaved(outcome);
+    });
+
+    it('saves nothing and exits 130 when interrupted during the re-hash of the temporary file', async () => {
+      publish();
+      const signal = interruptible();
+      const outcome = await run({
+        onInterrupt: signal.onInterrupt,
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            hashFile: async (path) => {
+              const hex = await nodeFileSystem.hashFile(path);
+              if (tempAsset(path)) signal.fire();
+              return hex;
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(130);
+      expect(outcome.lines.at(-1)).toBe('Interrupted; nothing was saved.');
+      await expectNothingSaved(outcome);
+    });
+
+    const KEPT = (saved: string) => [
+      `Downloaded and verified: ${saved}`,
+      'Interrupted; the verified download was kept.',
+      'Synora Desktop is not installed yet; to finish:',
+      `  0. Open ${saved} in Finder.`,
+      '  1. In the disk image window, drag synora to Applications.',
+      '  2. Eject the disk image.',
+      "  3. Run again: synora open '/Users/me/my notes'",
+    ];
+
+    it('keeps the placed file, skips the opener and exits 130 when interrupted right after placing', async () => {
+      publish();
+      const signal = interruptible();
+      const saved = join(downloads, ASSET);
+      const outcome = await run({
+        onInterrupt: signal.onInterrupt,
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            link: async (source, target) => {
+              await nodeFileSystem.link(source, target);
+              signal.fire();
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(130);
+      expect(outcome.opened).toEqual([]);
+      expect(outcome.lines.slice(-7)).toEqual(KEPT(saved));
+      expect(await readFile(saved)).toEqual(BYTES);
+      expect(await tempEntries()).toEqual([]);
+    });
+
+    it('keeps a verified cross-volume copy and exits 130 when interrupted after it is placed', async () => {
+      publish();
+      const signal = interruptible();
+      const saved = join(downloads, ASSET);
+      const outcome = await run({
+        onInterrupt: signal.onInterrupt,
+        deps: {
+          fs: { ...nodeFileSystem, link: EXDEV },
+          openFile: async () => {
+            signal.fire();
+            return null;
+          },
+        },
+      });
+      expect(outcome.code).toBe(130);
+      expect(outcome.lines.slice(-7)).toEqual(KEPT(saved));
+      expect(await readFile(saved)).toEqual(BYTES);
+      expect(await downloadEntries()).toEqual([ASSET]);
+      expect(await tempEntries()).toEqual([]);
+    });
+
+    it('prints the saved path and the steps and exits 130 when interrupted while the opener runs', async () => {
+      publish();
+      const signal = interruptible();
+      const saved = join(downloads, ASSET);
+      const calls: string[][] = [];
+      const outcome = await run({
+        onInterrupt: signal.onInterrupt,
+        deps: {
+          openFile: async (command, args) => {
+            calls.push([command, ...args]);
+            signal.fire();
+            return null;
+          },
+        },
+      });
+      expect(outcome.code).toBe(130);
+      expect(calls).toEqual([['open', saved]]);
+      expect(outcome.lines.slice(-7)).toEqual(KEPT(saved));
+      expect(await readFile(saved)).toEqual(BYTES);
+    });
+  });
+
+  describe('N-2: SHA256SUMS.txt digest is checked before the prompt', () => {
+    it.each([
+      [null, ''],
+      ['sha512:abc', ' (found "sha512:abc")'],
+      ['', ' (found "")'],
+    ])('fails before prompting when its digest is %j', async (sumsDigest, found) => {
+      publish({ sumsDigest });
+      const outcome = await run();
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines.slice(1)).toEqual([
+        `Error: verification failed: the release does not publish a SHA-256 digest for ${CHECKSUMS_ASSET}${found}.`,
+        'Nothing was downloaded. Download Synora Desktop manually and check it yourself:',
+        ...MANUAL,
+      ]);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.temps).toEqual([]);
+      expect(served('github')).toEqual([]);
+      expect(served('cdn')).toEqual([]);
+    });
+  });
+
+  describe('N-3: missing download address', () => {
+    it.each([
+      ['missing', ASSET, undefined],
+      ['empty', ASSET, ''],
+      ['missing', CHECKSUMS_ASSET, undefined],
+    ])('names a %s address of %s without printing an empty URL', async (_kind, name, url) => {
+      const sums = checksums({ [ASSET]: DIGEST });
+      const assets = [
+        { ...asset({ name: ASSET, size: BYTES.length, digest: `sha256:${DIGEST}` }) },
+        {
+          ...asset({
+            name: CHECKSUMS_ASSET,
+            size: Buffer.byteLength(sums),
+            digest: `sha256:${sha256(sums)}`,
+          }),
+        },
+      ].map((entry) => {
+        if (entry.name !== name) return entry;
+        const { browser_download_url: _dropped, ...rest } = entry;
+        return url === undefined ? rest : { ...rest, browser_download_url: url };
+      });
+      fixture.route('api', API_PATH, (_request, response) =>
+        sendJson(response, 200, { tag_name: TAG, draft: false, assets }),
+      );
+      const outcome = await run();
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines.slice(1)).toEqual([
+        `Error: Cannot download Synora Desktop: release ${TAG} lists no download address for ${name}.`,
+        'Nothing was downloaded. Download Synora Desktop manually:',
+        ...MANUAL,
+      ]);
+      expect(outcome.lines.join('\n')).not.toContain('address  ');
+      expect(outcome.stderr).toBe('');
+      expect(outcome.temps).toEqual([]);
+      expect(served('github')).toEqual([]);
+    });
+  });
+
+  describe('N-5: secondary rate limit', () => {
+    it.each([
+      [403, { 'retry-after': '60', 'x-ratelimit-remaining': '4999' }],
+      [429, { 'retry-after': '60', 'x-ratelimit-reset': '1767225600' }],
+    ])(
+      'reports HTTP %i with retry-after as the rate limit with the retry time and the token hint',
+      async (status, headers) => {
+        fixture.route('api', API_PATH, (_request, response) => {
+          response.writeHead(status, headers);
+          response.end('{"message":"You have exceeded a secondary rate limit"}');
+        });
+        const outcome = await run();
+        expect(outcome.code).toBe(1);
+        expect(outcome.lines.slice(1)).toEqual([
+          `Error: Cannot download Synora Desktop: the GitHub API rate limit is exhausted (HTTP ${status}).`,
+          'Try again after 1970-01-01T00:01:00.000Z (in 60 seconds). Set GITHUB_TOKEN to a GitHub token to raise the limit, or download Synora Desktop manually:',
+          ...MANUAL,
+        ]);
+      },
+    );
+
+    it('accepts an HTTP date in retry-after', async () => {
+      fixture.route('api', API_PATH, (_request, response) => {
+        response.writeHead(403, { 'retry-after': 'Fri, 01 Jan 2027 00:00:00 GMT' });
+        response.end('{}');
+      });
+      const outcome = await run();
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines[2]).toBe(
+        'Try again after 2027-01-01T00:00:00.000Z. Set GITHUB_TOKEN to a GitHub token to raise the limit, or download Synora Desktop manually:',
+      );
+    });
+  });
+
+  describe('N-4: release metadata size cap', () => {
+    it.each([true, false])(
+      'refuses metadata larger than the cap (Content-Length: %s)',
+      async (length) => {
+        const body = Buffer.alloc(METADATA_LIMIT + 1, 0x20);
+        fixture.route('api', API_PATH, (_request, response) =>
+          sendBytes(response, body, { chunk: 1_000_000, length }),
+        );
+        const outcome = await run();
+        expect(outcome.code).toBe(1);
+        expect(outcome.lines.slice(1)).toEqual([
+          `Error: Cannot download Synora Desktop: the metadata of release ${TAG} is larger than 5.0 MB (5,000,000 bytes).`,
+          'Download Synora Desktop manually:',
+          ...MANUAL,
+        ]);
+        expect(outcome.stderr).toBe('');
+      },
+    );
+
+    it('accepts metadata of exactly the cap', async () => {
+      const json = JSON.stringify({
+        tag_name: TAG,
+        draft: false,
+        assets: [asset({ name: ASSET, size: BYTES.length, digest: `sha256:${DIGEST}` })],
+      });
+      const body = Buffer.concat([
+        Buffer.from(json),
+        Buffer.alloc(METADATA_LIMIT - Buffer.byteLength(json), 0x20),
+      ]);
+      fixture.route('api', API_PATH, (_request, response) =>
+        sendBytes(response, body, { chunk: 1_000_000, length: false }),
+      );
+      const outcome = await run({ input: 'n\n' });
+      expect(outcome.code).toBe(69);
+      expect(outcome.lines).toEqual([
+        ...INTRO,
+        ...PROMPT_LINES,
+        'Not downloading. Install Synora Desktop from the release page:',
+        ...MANUAL,
+      ]);
+    });
   });
 });

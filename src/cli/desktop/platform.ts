@@ -18,12 +18,15 @@ export interface InstallerOpener {
   args: string[];
 }
 
+export type InstallerState = { opened: true } | { opened: false; problem: string | null };
+
 export interface PlatformAdapter {
   candidates(homedir: string): string[];
   executable(candidate: string): string;
   readProtocol(candidate: string, run: CommandRunner): ProtocolReading;
   assetName(version: string): string;
   openInstaller(path: string): InstallerOpener;
+  installSteps(path: string, rerun: string, state: InstallerState): string[];
 }
 
 export type PlatformTable = Readonly<Record<string, PlatformAdapter | undefined>>;
@@ -65,6 +68,19 @@ export const macOSArm64: PlatformAdapter = {
   },
   assetName: (version) => `synora-${version}-arm64.dmg`,
   openInstaller: (path) => ({ command: 'open', args: [path] }),
+  installSteps: (path, rerun, state) => [
+    ...(state.opened
+      ? ['Synora Desktop is not installed yet. The disk image was opened; to finish:']
+      : [
+          state.problem === null
+            ? 'Synora Desktop is not installed yet; to finish:'
+            : `Could not open the disk image (${state.problem}). Synora Desktop is not installed yet; to finish:`,
+          `  0. Open ${path} in Finder.`,
+        ]),
+    '  1. In the disk image window, drag synora to Applications.',
+    '  2. Eject the disk image.',
+    `  3. Run again: ${rerun}`,
+  ],
 };
 
 export const PLATFORMS: PlatformTable = { 'darwin-arm64': macOSArm64 };

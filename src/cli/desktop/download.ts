@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, constants as fsConstants } from 'node:fs';
-import { copyFile, link, mkdtemp, open, readFile, rm, unlink } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { link, mkdtemp, open, readFile, rm, stat, unlink } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { describe, RELEASES_PAGE, releaseUrl } from './diagnostics.js';
@@ -17,6 +17,7 @@ const EXIT_INTERRUPTED = 130;
 export const MAX_REDIRECTS = 5;
 export const PROGRESS_INTERVAL_MS = 100;
 export const CHECKSUMS_ASSET = 'SHA256SUMS.txt';
+export const METADATA_LIMIT = 5_000_000;
 
 export interface DownloadEndpoints {
   releaseApi: string;
@@ -37,7 +38,7 @@ export const GITHUB_ENDPOINTS: DownloadEndpoints = {
 };
 
 export interface WritableFile {
-  write(data: Uint8Array): Promise<unknown>;
+  write(data: Uint8Array): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -46,8 +47,9 @@ export interface DownloadFileSystem {
   rm(path: string): Promise<void>;
   create(path: string): Promise<WritableFile>;
   link(source: string, target: string): Promise<void>;
-  copyExclusive(source: string, target: string): Promise<void>;
+  read(path: string): AsyncIterable<Uint8Array>;
   unlink(path: string): Promise<void>;
+  size(path: string): Promise<number>;
   hashFile(path: string): Promise<string>;
   readText(path: string): Promise<string>;
 }
@@ -84,7 +86,7 @@ interface ReleaseAsset {
   name: string;
   size: number;
   digest: string | null;
-  url: string;
+  url: string | null;
 }
 
 interface Release {
@@ -109,11 +111,15 @@ export const nodeFileSystem: DownloadFileSystem = {
   rm: (path) => rm(path, { recursive: true, force: true }),
   create: async (path) => {
     const handle = await open(path, 'wx', 0o600);
-    return { write: (data) => handle.write(data), close: () => handle.close() };
+    return {
+      write: async (data) => (await handle.write(data, 0, data.byteLength)).bytesWritten,
+      close: () => handle.close(),
+    };
   },
   link: (source, target) => link(source, target),
-  copyExclusive: (source, target) => copyFile(source, target, fsConstants.COPYFILE_EXCL),
+  read: (path) => createReadStream(path),
   unlink: (path) => unlink(path),
+  size: async (path) => (await stat(path)).size,
   readText: (path) => readFile(path, 'utf8'),
   hashFile: (path) =>
     new Promise((resolvePromise, reject) => {
@@ -259,7 +265,10 @@ function readRelease(body: unknown, tag: string): Release | null {
         name: asset.name,
         size: asset.size,
         digest: typeof raw['digest'] === 'string' ? raw['digest'] : null,
-        url: typeof raw['browser_download_url'] === 'string' ? raw['browser_download_url'] : '',
+        url:
+          typeof raw['browser_download_url'] === 'string' && raw['browser_download_url'] !== ''
+            ? raw['browser_download_url']
+            : null,
       };
     }),
   };
@@ -319,6 +328,46 @@ function notPublished(session: Session, tag: string): Failure {
   ]);
 }
 
+function retryTime(header: string | null, now: number): string | null {
+  if (header === null) return null;
+  const text = header.trim();
+  if (/^\d+$/.test(text)) {
+    const seconds = Number(text);
+    return `Try again after ${new Date(now + seconds * 1000).toISOString()} (in ${seconds} seconds).`;
+  }
+  const date = Date.parse(text);
+  return Number.isFinite(date) ? `Try again after ${new Date(date).toISOString()}.` : null;
+}
+
+function resetTime(header: string | null): string | null {
+  const reset = Number(header);
+  return Number.isFinite(reset) && reset > 0
+    ? `The limit resets at ${new Date(reset * 1000).toISOString()}.`
+    : null;
+}
+
+async function readLimited(response: Response, limit: number): Promise<string | null> {
+  const announced = Number(response.headers.get('content-length') ?? Number.NaN);
+  if (Number.isFinite(announced) && announced > limit) {
+    await response.body?.cancel();
+    return null;
+  }
+  const reader = response.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (reader !== undefined) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
 async function fetchRelease(session: Session): Promise<Release> {
   const { deps, version } = session;
   const tag = `v${version}`;
@@ -348,13 +397,16 @@ async function fetchRelease(session: Session): Promise<Release> {
       throw notPublished(session, tag);
     }
     const remaining = response.headers.get('x-ratelimit-remaining');
-    if (response.status === 429 || (response.status === 403 && remaining === '0')) {
+    const retryAfter = response.headers.get('retry-after');
+    if (
+      response.status === 429 ||
+      (response.status === 403 && (remaining === '0' || retryAfter !== null))
+    ) {
       await response.body?.cancel();
-      const reset = Number(response.headers.get('x-ratelimit-reset'));
       const when =
-        Number.isFinite(reset) && reset > 0
-          ? `The limit resets at ${new Date(reset * 1000).toISOString()}.`
-          : 'Try again later.';
+        retryTime(retryAfter, deps.now()) ??
+        resetTime(response.headers.get('x-ratelimit-reset')) ??
+        'Try again later.';
       throw new Failure(EXIT_FAILURE, [
         `Error: Cannot download Synora Desktop: the GitHub API rate limit is exhausted (HTTP ${response.status}).`,
         `${when} Set GITHUB_TOKEN to a GitHub token to raise the limit, or download Synora Desktop manually:`,
@@ -372,7 +424,14 @@ async function fetchRelease(session: Session): Promise<Release> {
         ...manual(session),
       ]);
     }
-    const text = await response.text();
+    const text = await readLimited(response, METADATA_LIMIT);
+    if (text === null) {
+      throw new Failure(EXIT_FAILURE, [
+        `Error: Cannot download Synora Desktop: the metadata of release ${tag} is larger than ${formatBytes(METADATA_LIMIT)}.`,
+        'Download Synora Desktop manually:',
+        ...manual(session),
+      ]);
+    }
     let body: unknown;
     try {
       body = JSON.parse(text);
@@ -410,6 +469,17 @@ function expectedDigest(session: Session, asset: ReleaseAsset): string {
   return match[1] as string;
 }
 
+function requireUrl(session: Session, asset: ReleaseAsset): string {
+  if (asset.url === null) {
+    throw new Failure(EXIT_FAILURE, [
+      `Error: Cannot download Synora Desktop: release v${session.version} lists no download address for ${asset.name}.`,
+      'Nothing was downloaded. Download Synora Desktop manually:',
+      ...manual(session),
+    ]);
+  }
+  return asset.url;
+}
+
 function blocked(session: Session, url: string, problem: Exclude<UrlProblem, null>): Failure {
   const why =
     problem === 'protocol'
@@ -430,9 +500,10 @@ async function openAsset(
   signal: AbortSignal,
 ): Promise<Response> {
   const { endpoints } = session.deps;
-  const first = parseUrl(asset.url);
+  const address = requireUrl(session, asset);
+  const first = parseUrl(address);
   if (first === null) {
-    throw blocked(session, asset.url, 'host');
+    throw blocked(session, address, 'host');
   }
   let current: URL = first;
   for (let hop = 0; ; hop += 1) {
@@ -485,6 +556,60 @@ function diskFailure(session: Session, path: string, error: unknown): Failure {
     'Free some disk space or make the folder writable, then run the command again, or download Synora Desktop manually:',
     ...manual(session),
   ]);
+}
+
+class IncompleteWrite extends Error {
+  constructor() {
+    super('no data was written');
+  }
+}
+
+async function writeAll(file: WritableFile, data: Uint8Array): Promise<void> {
+  let offset = 0;
+  while (offset < data.byteLength) {
+    const written = await file.write(data.subarray(offset));
+    if (!Number.isSafeInteger(written) || written <= 0 || written > data.byteLength - offset) {
+      throw new IncompleteWrite();
+    }
+    offset += written;
+  }
+}
+
+async function verifySaved(
+  session: Session,
+  asset: ReleaseAsset,
+  digest: string,
+  path: string,
+): Promise<void> {
+  const { fs } = session.deps;
+  let size: number;
+  let actual: string | null = null;
+  try {
+    size = await fs.size(path);
+    if (size === asset.size) actual = await fs.hashFile(path);
+  } catch (error) {
+    if (session.interrupt.aborted) throw new Interrupted();
+    throw verificationFailure(
+      session,
+      asset,
+      `the saved file cannot be read back (${errorCode(error) ?? (error as Error).message})`,
+    );
+  }
+  if (session.interrupt.aborted) throw new Interrupted();
+  if (size !== asset.size) {
+    throw verificationFailure(
+      session,
+      asset,
+      `the saved file has ${size} bytes, but the release lists ${asset.size}`,
+    );
+  }
+  if (actual !== digest) {
+    throw verificationFailure(
+      session,
+      asset,
+      `the saved file has SHA-256 ${actual}, but the release digest is ${digest}`,
+    );
+  }
 }
 
 async function download(
@@ -546,7 +671,7 @@ async function download(
       }
       hash.update(value);
       try {
-        await file.write(value);
+        await writeAll(file, value);
       } catch (error) {
         await reader.cancel().catch(() => undefined);
         throw diskFailure(session, path, error);
@@ -576,6 +701,7 @@ async function download(
     if (lineOpen) deps.stderr.write('\n');
     if (file !== null) await file.close().catch(() => undefined);
   }
+  await verifySaved(session, asset, digest, path);
 }
 
 const LINK_UNSUPPORTED = new Set(['EXDEV', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS']);
@@ -584,6 +710,53 @@ export function candidateName(name: string, index: number): string {
   if (index === 0) return name;
   const extension = extname(name);
   return `${name.slice(0, name.length - extension.length)} (${index})${extension}`;
+}
+
+async function copyInto(
+  session: Session,
+  source: string,
+  target: string,
+  file: WritableFile,
+  digest: string,
+): Promise<void> {
+  const { fs } = session.deps;
+  let failure: unknown = null;
+  try {
+    for await (const chunk of fs.read(source)) {
+      if (session.interrupt.aborted) throw new Interrupted();
+      await writeAll(file, chunk);
+    }
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    await file.close();
+  } catch (error) {
+    failure ??= error;
+  }
+  if (failure !== null || session.interrupt.aborted) {
+    await fs.unlink(target).catch(() => undefined);
+    if (failure instanceof Interrupted || session.interrupt.aborted) throw new Interrupted();
+    throw diskFailure(session, target, failure);
+  }
+  let copied: string | null;
+  try {
+    copied = await fs.hashFile(target);
+  } catch {
+    copied = null;
+  }
+  if (session.interrupt.aborted) {
+    await fs.unlink(target).catch(() => undefined);
+    throw new Interrupted();
+  }
+  if (copied !== digest) {
+    await fs.unlink(target).catch(() => undefined);
+    throw new Failure(EXIT_FAILURE, [
+      `Error: verification failed for ${target}: the copy does not match the verified download. The copy was deleted.`,
+      'Run the command again, or download Synora Desktop manually:',
+      ...manual(session),
+    ]);
+  }
 }
 
 async function place(
@@ -607,40 +780,31 @@ async function place(
         copy = true;
       }
     }
+    let file: WritableFile;
     try {
-      await fs.copyExclusive(source, target);
+      file = await fs.create(target);
     } catch (error) {
       if (errorCode(error) === 'EEXIST') continue;
-      await fs.unlink(target).catch(() => undefined);
       throw diskFailure(session, target, error);
     }
-    let copied: string | null;
-    try {
-      copied = await fs.hashFile(target);
-    } catch {
-      copied = null;
-    }
-    if (copied !== digest) {
-      await fs.unlink(target).catch(() => undefined);
-      throw new Failure(EXIT_FAILURE, [
-        `Error: verification failed for ${target}: the copy does not match the verified download. The copy was deleted.`,
-        'Run the command again, or download Synora Desktop manually:',
-        ...manual(session),
-      ]);
-    }
+    await copyInto(session, source, target, file, digest);
     return target;
   }
   throw diskFailure(session, join(downloadsDir, name), new Error('no free file name'));
 }
 
+interface Checksums {
+  asset: ReleaseAsset;
+  digest: string;
+}
+
 async function verifiedChecksums(
   session: Session,
-  release: Release,
+  checksums: Checksums | null,
   directory: string,
 ): Promise<Map<string, string> | null> {
-  const asset = release.assets.find((entry) => entry.name === CHECKSUMS_ASSET);
-  if (asset === undefined) return null;
-  const digest = expectedDigest(session, asset);
+  if (checksums === null) return null;
+  const { asset, digest } = checksums;
   const path = join(directory, CHECKSUMS_ASSET);
   await download(session, asset, digest, path, false);
   let text: string;
@@ -702,6 +866,13 @@ async function flow(
     ]);
   }
   const digest = expectedDigest(session, asset);
+  requireUrl(session, asset);
+  const listedSums = release.assets.find((entry) => entry.name === CHECKSUMS_ASSET);
+  let checksums: Checksums | null = null;
+  if (listedSums !== undefined) {
+    checksums = { asset: listedSums, digest: expectedDigest(session, listedSums) };
+    requireUrl(session, listedSums);
+  }
   const answer = await confirm(session, asset, offer.detection.platform);
   if (answer === 'interrupted') return interrupted(session);
   if (answer === 'no') {
@@ -717,7 +888,7 @@ async function flow(
   }
   let saved: string;
   try {
-    const sums = await verifiedChecksums(session, release, directory);
+    const sums = await verifiedChecksums(session, checksums, directory);
     const temporary = join(directory, name);
     await download(session, asset, digest, temporary, deps.stderr.isTTY === true);
     if (sums !== null) {
@@ -738,21 +909,32 @@ async function flow(
     await deps.fs.rm(directory).catch(() => undefined);
   }
   session.output(`Downloaded and verified: ${saved}`);
+  const rerun = `synora ${offer.argv.map(shellQuote).join(' ')}`;
+  if (session.interrupt.aborted) return keptAfterInterrupt(session, adapter, saved, rerun);
   const opener = adapter.openInstaller(saved);
   const problem = await deps.openFile(opener.command, opener.args);
-  const rerun = `synora ${offer.argv.map(shellQuote).join(' ')}`;
-  if (problem === null) {
-    session.output('Synora Desktop is not installed yet. The disk image was opened; to finish:');
-  } else {
-    session.output(
-      `Could not open the disk image (${opener.command} ${problem}). Synora Desktop is not installed yet; to finish:`,
-    );
-    session.output(`  0. Open ${saved} in Finder.`);
-  }
-  session.output('  1. In the disk image window, drag synora to Applications.');
-  session.output('  2. Eject the disk image.');
-  session.output(`  3. Run again: ${rerun}`);
+  if (session.interrupt.aborted) return keptAfterInterrupt(session, adapter, saved, rerun);
+  adapter
+    .installSteps(
+      saved,
+      rerun,
+      problem === null
+        ? { opened: true }
+        : { opened: false, problem: `${opener.command} ${problem}` },
+    )
+    .forEach(session.output);
   return EXIT_OK;
+}
+
+function keptAfterInterrupt(
+  session: Session,
+  adapter: PlatformAdapter,
+  saved: string,
+  rerun: string,
+): number {
+  session.output('Interrupted; the verified download was kept.');
+  adapter.installSteps(saved, rerun, { opened: false, problem: null }).forEach(session.output);
+  return EXIT_INTERRUPTED;
 }
 
 export async function offerDownload(

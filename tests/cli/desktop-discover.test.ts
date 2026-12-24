@@ -37,6 +37,7 @@ function fakeAdapter(readings: Record<string, ProtocolReading> = {}): PlatformAd
       },
     assetName: (version) => `fake-${version}`,
     openInstaller: (path) => ({ command: 'fake-open', args: [path] }),
+    installSteps: (path, rerun) => [`fake ${path}`, rerun],
   };
 }
 
