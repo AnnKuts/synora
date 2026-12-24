@@ -14,6 +14,7 @@ import {
 import { type NoteService, openVault } from '../note-service.js';
 import type { UnsavedChoice, VaultAction, VaultOpenResult } from '../src/desktop-api.js';
 import type { EntryDeleteResult, ExternalChange } from '../src/note-source.js';
+import { latestRequest, type OpenRequest } from '../src/open-request.js';
 import type { GraphSnapshot } from '../src/snapshot.js';
 import { defaultVaultDirectory, prepareNewVault } from '../vault-directory.js';
 import { watchFolder } from '../vault-watch.js';
@@ -29,6 +30,8 @@ import {
   GET_GRAPH_CHANNEL,
   LIST_FOLDERS_CHANNEL,
   MENU_ACTION_CHANNEL,
+  OPEN_REQUEST_CHANNEL,
+  OPEN_VAULT_AT_CHANNEL,
   OPEN_VAULT_CHANNEL,
   READ_NOTE_CHANNEL,
   RENAME_NOTE_CHANNEL,
@@ -42,15 +45,21 @@ import {
 import {
   APP_SCHEME,
   CONTENT_SECURITY_POLICY,
-  directoryArgument,
+  developmentUserData,
+  directoryRequestHandler,
   duplicateRequestHandler,
   entryRequestHandlers,
   fileRequestHandlers,
   pathRequestHandler,
   graphRequestHandler,
+  type LaunchRequest,
+  launchRequest,
   noteRequestHandlers,
   RENDERER_ENTRY,
   rendererFile,
+  rendererUrl,
+  secondInstanceRequest,
+  singleInstanceData,
   vaultImageRequest,
   vaultRequestHandler,
 } from './protocol.js';
@@ -59,7 +68,20 @@ const rendererRoot = join(__dirname, '..', 'desktop');
 const preloadScript = join(__dirname, 'preload.cjs');
 const appIcon = join(__dirname, APP_ICON);
 
+const defaultUserData = join(app.getPath('appData'), app.getName());
 app.setName('synora');
+const developmentProfile = developmentUserData({
+  packaged: app.isPackaged,
+  explicit: app.commandLine.hasSwitch('user-data-dir'),
+  appData: app.getPath('appData'),
+  userData: app.getPath('userData'),
+  defaultUserData,
+});
+if (developmentProfile !== null) {
+  app.setPath('userData', developmentProfile);
+}
+const launch = launchRequest(process.argv);
+const primaryInstance = app.requestSingleInstanceLock(singleInstanceData(launch));
 app.setAboutPanelOptions({ applicationName: 'synora', iconPath: appIcon });
 const developmentUrl = app.isPackaged ? undefined : process.env['SYNORA_VIEWER_URL'];
 
@@ -86,6 +108,35 @@ async function serveRenderer(request: Request): Promise<Response> {
 }
 
 let vault: NoteService | null = null;
+let mainWindow: BrowserWindow | null = null;
+let rendererReady = false;
+const openRequests = latestRequest<OpenRequest>();
+
+function deliverOpenRequest(request: OpenRequest): void {
+  if (mainWindow !== null && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(OPEN_REQUEST_CHANNEL, request);
+  }
+}
+
+function handOff(request: LaunchRequest): void {
+  if (mainWindow !== null && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) {
+      mainWindow.restore();
+    }
+    mainWindow.show();
+    mainWindow.focus();
+  }
+  if (app.isReady()) {
+    app.focus({ steal: true });
+  }
+  if (request.directory !== null) {
+    openRequests.offer(
+      { directory: request.directory, view: request.view },
+      mainWindow === null || !rendererReady,
+      deliverOpenRequest,
+    );
+  }
+}
 
 function currentVault(): NoteService {
   if (vault === null) {
@@ -275,7 +326,7 @@ async function chooseNewVault(window: BrowserWindow): Promise<string | null> {
 }
 
 async function start(): Promise<void> {
-  const directory = directoryArgument(process.argv);
+  const directory = launch.directory;
   app.dock?.setIcon(appIcon);
   if (directory !== null) {
     await useVault(directory);
@@ -348,6 +399,7 @@ async function start(): Promise<void> {
       sandbox: true,
     },
   });
+  mainWindow = window;
   ipcMain.handle(
     START_NOTE_CHANNEL,
     vaultRequestHandler(async (): Promise<VaultOpenResult> => {
@@ -372,6 +424,18 @@ async function start(): Promise<void> {
         openChosen(
           window,
           () => chooseExistingVault(window),
+          async () => null,
+        ),
+      developmentUrl,
+    ),
+  );
+  ipcMain.handle(
+    OPEN_VAULT_AT_CHANNEL,
+    directoryRequestHandler(
+      (target) =>
+        openChosen(
+          window,
+          async () => target,
           async () => null,
         ),
       developmentUrl,
@@ -412,7 +476,18 @@ async function start(): Promise<void> {
   );
   Menu.setApplicationMenu(vaultMenu(window));
   watchVault(window);
-  window.on('closed', () => stopWatching());
+  window.on('closed', () => {
+    stopWatching();
+    mainWindow = null;
+    rendererReady = false;
+  });
+  window.webContents.on('did-start-loading', () => {
+    rendererReady = false;
+  });
+  window.webContents.on('did-finish-load', () => {
+    rendererReady = true;
+    openRequests.drain(deliverOpenRequest);
+  });
   window.on('page-title-updated', (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -440,15 +515,24 @@ async function start(): Promise<void> {
     process.stderr.write(`Error: renderer stopped (${details.reason})\n`);
     app.exit(1);
   });
-  await window.loadURL(developmentUrl ?? RENDERER_ENTRY);
+  await window.loadURL(
+    rendererUrl(developmentUrl ?? RENDERER_ENTRY, directory === null ? null : launch.view),
+  );
 }
 
 app.on('window-all-closed', () => app.quit());
 
-app
-  .whenReady()
-  .then(start)
-  .catch((error: unknown) => {
-    process.stderr.write(`Error: ${(error as Error).message}\n`);
-    app.exit(1);
-  });
+if (!primaryInstance) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, argv, _cwd, additionalData) =>
+    handOff(secondInstanceRequest(argv, additionalData)),
+  );
+  app
+    .whenReady()
+    .then(start)
+    .catch((error: unknown) => {
+      process.stderr.write(`Error: ${(error as Error).message}\n`);
+      app.exit(1);
+    });
+}

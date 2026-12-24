@@ -69,9 +69,11 @@ PNG and SVG supply the Dock and UI branding. Fonts and their licenses are bundle
 Before distributing a build:
 
 0. Run `./tools/release/verify-macos-app.sh` after `npm run package:desktop`. It checks the
-   architecture, the version, the signature (`codesign --verify --deep --strict`), that no update
-   feed is packaged, the DMG and ZIP, and launches a copy of the app outside the checkout without
-   Node.js on `PATH` until it reports the example vault. CI and the release workflow run it too.
+   architecture, the version, the `SynoraLaunchProtocol` integer in `Info.plist`, the signature
+   (`codesign --verify --deep --strict`), that no update feed is packaged, the DMG and ZIP, and
+   launches a copy of the app outside the checkout without Node.js on `PATH` until it reports the
+   example vault. The launch uses its own temporary `--user-data-dir`, so it neither hands off to a
+   running synora nor writes to your profile. CI and the release workflow run it too.
 1. Run `npm run typecheck` and the desktop build, protocol and note-service tests:
    `npx vitest run tools/graph-viewer/tests/desktop-build.test.ts tools/graph-viewer/tests/electron-protocol.test.ts tools/graph-viewer/tests/note-service.test.ts`.
 2. Copy the app outside the checkout and launch it through Finder with no arguments. Verify the

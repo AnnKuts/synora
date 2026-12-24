@@ -10,6 +10,7 @@ import type {
   Leftover,
   LeftoverRecoverResult,
 } from './note-source.js';
+import type { OpenRequest } from './open-request.js';
 import type { GraphSnapshot } from './snapshot.js';
 
 export type VaultOpenResult =
@@ -30,9 +31,13 @@ export interface VaultControls {
   closeVault(): Promise<void>;
   confirmUnsaved(): Promise<UnsavedChoice>;
   onMenuAction(listener: (action: VaultAction) => void): () => void;
+  openVaultAt?(directory: string): Promise<VaultOpenResult>;
+  onOpenRequest?(listener: (request: OpenRequest) => void): () => void;
 }
 
 export interface SynoraDesktopApi extends VaultControls {
+  openVaultAt(directory: string): Promise<VaultOpenResult>;
+  onOpenRequest(listener: (request: OpenRequest) => void): () => void;
   startNote(): Promise<VaultOpenResult>;
   getGraph(): Promise<GraphSnapshot | null>;
   readNote(id: string): Promise<NoteReadResult>;

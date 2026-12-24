@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest';
 import {
   APP_ORIGIN,
   CONTENT_SECURITY_POLICY,
+  DEVELOPMENT_PROFILE,
+  developmentUserData,
   directoryArgument,
+  directoryRequestHandler,
+  LAUNCH_PROTOCOL,
+  launchRequest,
+  rendererUrl,
+  secondInstanceRequest,
+  singleInstanceData,
   graphRequestHandler,
   isTrustedSender,
   noteRequestHandlers,
@@ -133,6 +141,163 @@ describe('directoryArgument', () => {
     expect(directoryArgument(['electron', 'main.cjs'])).toBeNull();
     expect(directoryArgument(['electron', 'main.cjs', '--dir'])).toBeNull();
     expect(directoryArgument(['electron', 'main.cjs', '--dir', '--inspect'])).toBeNull();
+  });
+});
+
+describe('launchRequest (AC-25.1, AC-25.2, AC-25.6)', () => {
+  const app = '/Applications/synora.app/Contents/MacOS/synora';
+
+  it('reads --dir alone, without a view', () => {
+    expect(launchRequest([app, '--dir', '/notes/vault'])).toEqual({
+      directory: '/notes/vault',
+      view: null,
+    });
+  });
+
+  it('reads --dir with --view graph in either order', () => {
+    const expected = { directory: '/notes/vault', view: 'graph' };
+
+    expect(launchRequest([app, '--dir', '/notes/vault', '--view', 'graph'])).toEqual(expected);
+    expect(launchRequest([app, '--view', 'graph', '--dir', '/notes/vault'])).toEqual(expected);
+  });
+
+  it('ignores an unknown or missing view value', () => {
+    for (const view of [['--view', 'notes'], ['--view', 'Graph'], ['--view'], ['--view', '--x']]) {
+      expect(launchRequest([app, '--dir', '/v', ...view])).toEqual({ directory: '/v', view: null });
+    }
+  });
+
+  it('finds both arguments among interleaved Chromium and Electron flags', () => {
+    const argv = [
+      app,
+      '--enable-logging',
+      '--user-data-dir=/tmp/profile',
+      '--dir',
+      '/notes/vault',
+      '--no-sandbox',
+      '--view',
+      'graph',
+      '--inspect=9229',
+      '-psn_0_12345',
+    ];
+
+    expect(launchRequest(argv)).toEqual({ directory: '/notes/vault', view: 'graph' });
+  });
+
+  it('opens nothing without --dir, even with a view', () => {
+    expect(launchRequest([app])).toEqual({ directory: null, view: null });
+    expect(launchRequest([app, '--view', 'graph'])).toEqual({ directory: null, view: 'graph' });
+  });
+
+  it('keeps paths with spaces, NFC and NFD byte for byte', () => {
+    for (const directory of [
+      '/Users/me/My Notes/vault one',
+      '/Users/me/Caf\u00e9',
+      '/Users/me/Cafe\u0301',
+      '/Users/me/\u0423\u0447\u0438\u0306\u043b\u0438\u0449\u0435',
+    ]) {
+      const fromArgv = launchRequest([app, '--dir', directory, '--view', 'graph']);
+      const handedOff = launchRequest(singleInstanceData(fromArgv));
+
+      expect(fromArgv.directory).toBe(directory);
+      expect(handedOff).toEqual({ directory, view: 'graph' });
+    }
+  });
+
+  it('builds the single-instance data with the launch protocol', () => {
+    expect(LAUNCH_PROTOCOL).toBe(1);
+    expect(singleInstanceData({ directory: '/v', view: 'graph' })).toEqual({
+      protocol: 1,
+      directory: '/v',
+      view: 'graph',
+    });
+    expect(singleInstanceData({ directory: null, view: null })).toEqual({
+      protocol: 1,
+      directory: null,
+      view: null,
+    });
+  });
+
+  it('takes a second launch only from additionalData, never from its argv', () => {
+    const argv = [app, '--dir', '/from/argv', '--view', 'graph'];
+
+    expect(
+      secondInstanceRequest(argv, { protocol: 1, directory: '/from/data', view: null }),
+    ).toEqual({ directory: '/from/data', view: null });
+    expect(secondInstanceRequest(argv, undefined)).toEqual({ directory: null, view: null });
+    expect(secondInstanceRequest(argv, {})).toEqual({ directory: null, view: null });
+  });
+
+  it('rejects additionalData from another protocol, a relative path or a wrong type', () => {
+    expect(launchRequest({ protocol: 2, directory: '/v', view: 'graph' })).toEqual({
+      directory: null,
+      view: null,
+    });
+    expect(launchRequest({ protocol: 1, directory: 'relative/v', view: 'graph' })).toEqual({
+      directory: null,
+      view: 'graph',
+    });
+    expect(launchRequest({ protocol: 1, directory: 42 })).toEqual({ directory: null, view: null });
+    expect(launchRequest({ protocol: 1, directory: '/v', view: 'notes' })).toEqual({
+      directory: '/v',
+      view: null,
+    });
+    expect(launchRequest(null)).toEqual({ directory: null, view: null });
+  });
+});
+
+describe('development profile (AC-25.7)', () => {
+  const location = {
+    packaged: false,
+    explicit: false,
+    appData: '/Users/me/Library/Application Support',
+    userData: '/Users/me/Library/Application Support/Electron',
+    defaultUserData: '/Users/me/Library/Application Support/Electron',
+  };
+
+  it('moves an unpackaged build with the default profile to synora-dev', () => {
+    expect(developmentUserData(location)).toBe(
+      join('/Users/me/Library/Application Support', DEVELOPMENT_PROFILE),
+    );
+    expect(DEVELOPMENT_PROFILE).toBe('synora-dev');
+  });
+
+  it('keeps the packaged profile, --user-data-dir and a profile set before main runs', () => {
+    expect(developmentUserData({ ...location, packaged: true })).toBeNull();
+    expect(developmentUserData({ ...location, explicit: true })).toBeNull();
+    expect(developmentUserData({ ...location, userData: '/tmp/e2e/profile' })).toBeNull();
+  });
+});
+
+describe('renderer start URL', () => {
+  it('adds the view query only for a requested view', () => {
+    expect(rendererUrl(RENDERER_ENTRY, null)).toBe(RENDERER_ENTRY);
+    expect(rendererUrl(RENDERER_ENTRY, 'graph')).toBe(`${RENDERER_ENTRY}?view=graph`);
+    expect(rendererUrl('http://localhost:5173/', 'graph')).toBe(
+      'http://localhost:5173/?view=graph',
+    );
+  });
+});
+
+describe('open vault at a directory request', () => {
+  const trusted = { senderFrame: { url: RENDERER_ENTRY } };
+
+  it('runs only for the trusted page with one absolute directory', async () => {
+    const calls: string[] = [];
+    const handler = directoryRequestHandler(async (directory) => {
+      calls.push(directory);
+      return directory;
+    }, undefined);
+
+    expect(await handler(trusted, '/Users/me/Cafe\u0301')).toBe('/Users/me/Cafe\u0301');
+    await expect(handler({ senderFrame: { url: 'https://example.com/' } }, '/v')).rejects.toThrow(
+      'untrusted',
+    );
+    await expect(handler(trusted)).rejects.toThrow('one absolute directory');
+    await expect(handler(trusted, 'relative')).rejects.toThrow('one absolute directory');
+    await expect(handler(trusted, '/a', '/b')).rejects.toThrow('one absolute directory');
+    await expect(handler(trusted, 42)).rejects.toThrow('one absolute directory');
+    expect(calls).toEqual(['/Users/me/Cafe\u0301']);
   });
 });
 

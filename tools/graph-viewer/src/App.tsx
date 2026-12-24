@@ -33,9 +33,11 @@ import { Toolbar } from './components/Toolbar.js';
 import {
   clickOpensNote,
   fittedWidths,
+  launchLayout,
   type Layout,
   loadLayout,
   sideColumnShown,
+  storedLayout,
   storeLayout,
   withDetailsHeight,
   withExplorerWidth,
@@ -60,6 +62,7 @@ import { browserStorage, load2D, load3D, store2D, store3D } from './layout-store
 import type { GraphSnapshot } from './snapshot.js';
 import { tagIndex } from './tags.js';
 import { mayLeaveVault } from './vault-switch.js';
+import { type LaunchView, latestRequest, type OpenRequest } from './open-request.js';
 import { followDisk, overwrite, renameBlocker, restore } from './conflict-actions.js';
 
 const SAVE_KEY = 's';
@@ -70,7 +73,7 @@ const REVEAL_LABEL =
 
 export interface VaultSwitching {
   controls: VaultControls;
-  onChange: (snapshot: GraphSnapshot | null) => void;
+  onChange: (snapshot: GraphSnapshot | null, view?: LaunchView | null) => void;
 }
 
 function editingLayout(current: Layout): Layout {
@@ -87,22 +90,26 @@ export function App({
   source,
   initialLayout,
   initialNote,
+  requestedView = null,
   vault: switching,
 }: {
   snapshot: GraphSnapshot;
   source: NoteSource;
   initialLayout?: Layout;
   initialNote?: NoteData | undefined;
+  requestedView?: LaunchView | null;
   vault?: VaultSwitching;
 }) {
   const [snapshot, setSnapshot] = useState(initial);
   const [session, dispatch] = useReducer(noteSession, INITIAL_SESSION, (state) =>
     initialNote ? noteSession(state, { type: 'created', note: initialNote }) : state,
   );
-  const [layout, setLayout] = useState<Layout>(() => {
+  const [opening] = useState(() => {
     const current = initialLayout ?? loadLayout();
-    return initialNote ? editingLayout(current) : current;
+    return launchLayout(initialNote ? editingLayout(current) : current, requestedView);
   });
+  const [layout, setLayout] = useState<Layout>(opening.layout);
+  const storedMode = useRef(opening.storedMode);
   const [windowWidth, setWindowWidth] = useState(() =>
     typeof window === 'undefined' ? Number.POSITIVE_INFINITY : window.innerWidth,
   );
@@ -504,7 +511,11 @@ export function App({
       setActiveTag(null);
     }
   }, [activeTag, activeEntry]);
-  useEffect(() => storeLayout(layout), [layout]);
+  useEffect(() => {
+    const stored = storedLayout(layout, storedMode.current);
+    storedMode.current = stored.storedMode;
+    storeLayout(stored.layout);
+  }, [layout]);
   useEffect(() => {
     const onResize = () => setWindowWidth(window.innerWidth);
     window.addEventListener('resize', onResize);
@@ -588,6 +599,13 @@ export function App({
   const [vaultMenu, setVaultMenu] = useState<MenuAnchor | null>(null);
   const closeVaultMenu = useCallback(() => setVaultMenu(null), []);
   const vaultBusy = useRef(false);
+  const vaultLeft = useRef(false);
+  const [openRequests] = useState(() => latestRequest<OpenRequest>());
+  const latestOpenRequest = useRef<(request: OpenRequest) => Promise<void>>(async () => undefined);
+  const finishVaultTask = () => {
+    vaultBusy.current = false;
+    openRequests.drain((request) => void latestOpenRequest.current(request));
+  };
   const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
   const [duplicateRequest, setDuplicateRequest] = useState<{
     id: string;
@@ -631,7 +649,7 @@ export function App({
     } catch (error) {
       setDuplicateError(String(error));
     } finally {
-      vaultBusy.current = false;
+      finishVaultTask();
     }
   };
   const runVaultAction = async (action: VaultAction) => {
@@ -646,17 +664,43 @@ export function App({
       }
       if (action === 'close') {
         await controls.closeVault();
+        vaultLeft.current = true;
         onChange(null);
         return;
       }
       const result = await (action === 'open' ? controls.openVault() : controls.createVault());
       if (result.ok) {
+        vaultLeft.current = true;
         onChange(result.snapshot);
       }
     } finally {
-      vaultBusy.current = false;
+      finishVaultTask();
     }
   };
+  const openRequested = async (request: OpenRequest) => {
+    const openAt = switching?.controls.openVaultAt;
+    if (switching === undefined || openAt === undefined || vaultBusy.current) {
+      return;
+    }
+    vaultBusy.current = true;
+    try {
+      const { controls, onChange } = switching;
+      if (
+        !vaultLeft.current &&
+        !(await mayLeaveVault(dirty, () => controls.confirmUnsaved(), saveNow))
+      ) {
+        return;
+      }
+      const result = await openAt(request.directory);
+      if (result.ok) {
+        vaultLeft.current = true;
+        onChange(result.snapshot, request.view);
+      }
+    } finally {
+      finishVaultTask();
+    }
+  };
+  latestOpenRequest.current = openRequested;
   const latestVaultAction = useRef(runVaultAction);
   latestVaultAction.current = runVaultAction;
   const vaultControls = switching?.controls;
@@ -666,6 +710,17 @@ export function App({
         void latestVaultAction.current(action);
       }),
     [vaultControls],
+  );
+  useEffect(
+    () =>
+      vaultControls?.onOpenRequest?.((request) =>
+        openRequests.offer(
+          request,
+          vaultBusy.current,
+          (next) => void latestOpenRequest.current(next),
+        ),
+      ),
+    [vaultControls, openRequests],
   );
   const applyExternal = (change: ExternalChange) => {
     setSnapshot(change.snapshot);

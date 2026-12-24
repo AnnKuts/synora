@@ -27,6 +27,8 @@ mac:
   identity: '-'
   hardenedRuntime: false
   notarize: false
+  extendInfo:
+    SynoraLaunchProtocol: 1
 dmg:
   sign: false
 artifactName: ${productName}-${version}-${arch}.${ext}

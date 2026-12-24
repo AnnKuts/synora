@@ -18,3 +18,5 @@ export const DELETE_ENTRY_CHANNEL = 'synora:delete-entry';
 export const GRAPH_CHANGED_CHANNEL = 'synora:graph-changed';
 export const LIST_LEFTOVERS_CHANNEL = 'synora:list-leftovers';
 export const RECOVER_LEFTOVER_CHANNEL = 'synora:recover-leftover';
+export const OPEN_VAULT_AT_CHANNEL = 'synora:open-vault-at';
+export const OPEN_REQUEST_CHANNEL = 'desktop:open-request';

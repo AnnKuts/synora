@@ -4,13 +4,16 @@ import logo from '../../../../assets/brand/logo.svg';
 import type { VaultAction, VaultOpenResult } from '../desktop-api.js';
 import type { GraphSnapshot } from '../snapshot.js';
 import type { NoteContent } from '../note-source.js';
+import { type LaunchView, latestRequest, type OpenRequest } from '../open-request.js';
 import { Icon } from './Icon.js';
 
 interface WelcomeProps {
   onOpenVault: () => Promise<VaultOpenResult>;
   onCreateVault: () => Promise<VaultOpenResult>;
-  onOpened: (snapshot: GraphSnapshot, note?: NoteContent) => void;
+  onOpened: (snapshot: GraphSnapshot, note?: NoteContent, view?: LaunchView | null) => void;
   onMenuAction?: (listener: (action: VaultAction) => void) => () => void;
+  onOpenVaultAt?: (directory: string) => Promise<VaultOpenResult>;
+  onOpenRequest?: (listener: (request: OpenRequest) => void) => () => void;
 }
 
 export function menuOpener(
@@ -21,12 +24,27 @@ export function menuOpener(
   return action === 'open' ? openVault : action === 'create' ? createVault : null;
 }
 
-export function Welcome({ onOpenVault, onCreateVault, onOpened, onMenuAction }: WelcomeProps) {
+export function Welcome({
+  onOpenVault,
+  onCreateVault,
+  onOpened,
+  onMenuAction,
+  onOpenVaultAt,
+  onOpenRequest,
+}: WelcomeProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [openRequests] = useState(() => latestRequest<OpenRequest>());
 
   const running = useRef(false);
-  const run = (action: () => Promise<VaultOpenResult>) => {
+  const openRequested = (request: OpenRequest) => {
+    if (onOpenVaultAt !== undefined) {
+      latestRun.current(() => onOpenVaultAt(request.directory), request.view);
+    }
+  };
+  const latestOpenRequest = useRef(openRequested);
+  latestOpenRequest.current = openRequested;
+  const run = (action: () => Promise<VaultOpenResult>, view: LaunchView | null = null) => {
     if (running.current) return;
     running.current = true;
     setBusy(true);
@@ -36,7 +54,7 @@ export function Welcome({ onOpenVault, onCreateVault, onOpened, onMenuAction }: 
         (result) => {
           setBusy(false);
           if (result.ok) {
-            onOpened(result.snapshot, result.note);
+            onOpened(result.snapshot, result.note, view);
           } else if (!result.cancelled) {
             setMessage(result.message);
           }
@@ -48,6 +66,7 @@ export function Welcome({ onOpenVault, onCreateVault, onOpened, onMenuAction }: 
       )
       .finally(() => {
         running.current = false;
+        openRequests.drain((request) => latestOpenRequest.current(request));
       });
   };
   const latestRun = useRef(run);
@@ -62,6 +81,14 @@ export function Welcome({ onOpenVault, onCreateVault, onOpened, onMenuAction }: 
         }
       }),
     [onMenuAction, onOpenVault, onCreateVault],
+  );
+
+  useEffect(
+    () =>
+      onOpenRequest?.((request) =>
+        openRequests.offer(request, running.current, (next) => latestOpenRequest.current(next)),
+      ),
+    [onOpenRequest, openRequests],
   );
 
   return (

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { SynoraDesktopApi, VaultAction } from '../src/desktop-api.js';
 import type { ExternalChange } from '../src/note-source.js';
+import { latestRequest, type OpenRequest, openRequestOf } from '../src/open-request.js';
 import {
   CLOSE_VAULT_CHANNEL,
   CONFIRM_UNSAVED_CHANNEL,
@@ -12,6 +13,8 @@ import {
   GET_GRAPH_CHANNEL,
   LIST_FOLDERS_CHANNEL,
   MENU_ACTION_CHANNEL,
+  OPEN_REQUEST_CHANNEL,
+  OPEN_VAULT_AT_CHANNEL,
   OPEN_VAULT_CHANNEL,
   READ_NOTE_CHANNEL,
   RENAME_NOTE_CHANNEL,
@@ -25,12 +28,36 @@ import {
 
 const MENU_ACTIONS = new Set<unknown>(['open', 'create', 'close']);
 
+const openRequests = latestRequest<OpenRequest>();
+let openListener: ((request: OpenRequest) => void) | null = null;
+const deliverOpen = (request: OpenRequest) => openListener?.(request);
+ipcRenderer.on(OPEN_REQUEST_CHANNEL, (_event: IpcRendererEvent, value: unknown) => {
+  const request = openRequestOf(value);
+  if (request !== null) {
+    openRequests.offer(request, openListener === null, deliverOpen);
+  }
+});
+
 const api: SynoraDesktopApi = {
   startNote: () => ipcRenderer.invoke(START_NOTE_CHANNEL),
   getGraph: () => ipcRenderer.invoke(GET_GRAPH_CHANNEL),
   readNote: (id) => ipcRenderer.invoke(READ_NOTE_CHANNEL, id),
   saveNote: (id, text, baseline) => ipcRenderer.invoke(SAVE_NOTE_CHANNEL, id, text, baseline),
   openVault: () => ipcRenderer.invoke(OPEN_VAULT_CHANNEL),
+  openVaultAt: (directory) => ipcRenderer.invoke(OPEN_VAULT_AT_CHANNEL, directory),
+  onOpenRequest: (listener) => {
+    openListener = listener;
+    queueMicrotask(() => {
+      if (openListener !== null) {
+        openRequests.drain(deliverOpen);
+      }
+    });
+    return () => {
+      if (openListener === listener) {
+        openListener = null;
+      }
+    };
+  },
   createVault: () => ipcRenderer.invoke(CREATE_VAULT_CHANNEL),
   closeVault: () => ipcRenderer.invoke(CLOSE_VAULT_CHANNEL),
   confirmUnsaved: () => ipcRenderer.invoke(CONFIRM_UNSAVED_CHANNEL),

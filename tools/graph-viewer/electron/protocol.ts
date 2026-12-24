@@ -1,5 +1,6 @@
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { NoteService } from '../note-service.js';
+import { type LaunchView, launchView, VIEW_QUERY } from '../src/open-request.js';
 import { VAULT_IMAGE_ROUTE } from '../src/vault-image.js';
 import type { GraphSnapshot } from '../src/snapshot.js';
 
@@ -9,10 +10,73 @@ export const RENDERER_ENTRY = `${APP_ORIGIN}/desktop.html`;
 export const CONTENT_SECURITY_POLICY =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-export function directoryArgument(argv: readonly string[]): string | null {
-  const index = argv.indexOf('--dir');
+export const LAUNCH_PROTOCOL = 1;
+export const DEVELOPMENT_PROFILE = 'synora-dev';
+
+export interface LaunchRequest {
+  directory: string | null;
+  view: LaunchView | null;
+}
+
+function argumentAfter(argv: readonly string[], flag: string): string | null {
+  const index = argv.indexOf(flag);
   const value = index === -1 ? undefined : argv[index + 1];
-  return value === undefined || value.startsWith('--') ? null : resolve(value);
+  return value === undefined || value.startsWith('--') ? null : value;
+}
+
+export function directoryArgument(argv: readonly string[]): string | null {
+  const value = argumentAfter(argv, '--dir');
+  return value === null ? null : resolve(value);
+}
+
+export function launchRequest(source: unknown): LaunchRequest {
+  if (Array.isArray(source)) {
+    const argv = source.filter((item): item is string => typeof item === 'string');
+    return { directory: directoryArgument(argv), view: launchView(argumentAfter(argv, '--view')) };
+  }
+  if (typeof source !== 'object' || source === null) {
+    return { directory: null, view: null };
+  }
+  const record = source as Record<string, unknown>;
+  const directory = record['directory'];
+  if (record['protocol'] !== LAUNCH_PROTOCOL || typeof directory !== 'string') {
+    return { directory: null, view: null };
+  }
+  return {
+    directory: isAbsolute(directory) ? directory : null,
+    view: launchView(record['view']),
+  };
+}
+
+export function secondInstanceRequest(_argv: readonly string[], additionalData: unknown) {
+  return launchRequest(additionalData);
+}
+
+export function singleInstanceData(request: LaunchRequest) {
+  return { protocol: LAUNCH_PROTOCOL, directory: request.directory, view: request.view };
+}
+
+export interface ProfileLocation {
+  packaged: boolean;
+  explicit: boolean;
+  appData: string;
+  userData: string;
+  defaultUserData: string;
+}
+
+export function developmentUserData(location: ProfileLocation): string | null {
+  return location.packaged || location.explicit || location.userData !== location.defaultUserData
+    ? null
+    : join(location.appData, DEVELOPMENT_PROFILE);
+}
+
+export function rendererUrl(base: string, view: LaunchView | null): string {
+  if (view === null) {
+    return base;
+  }
+  const url = new URL(base);
+  url.searchParams.set(VIEW_QUERY, view);
+  return url.toString();
 }
 
 function originOf(url: string): string | null {
@@ -185,6 +249,19 @@ export function duplicateRequestHandler<T>(
       return action(args[0] as string, args[1] as string);
     }
     throw new Error('The duplicate request takes a note id and an optional folder');
+  };
+}
+
+export function directoryRequestHandler<T>(
+  action: (directory: string) => Promise<T>,
+  developmentUrl: string | undefined,
+): (event: GraphRequest, ...args: unknown[]) => Promise<T> {
+  return async (event, ...args) => {
+    checkSender(event, developmentUrl, 'Vault');
+    if (!strings(args, 1) || !isAbsolute(args[0] as string)) {
+      throw new Error('The vault request takes one absolute directory');
+    }
+    return action(args[0] as string);
   };
 }
 
