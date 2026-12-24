@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 interface PackFile {
   path: string;
   size: number;
+  sourceMapReference?: boolean;
 }
 
 interface PackageInput {
@@ -106,6 +107,19 @@ describe('verify-package rules on synthetic listings', () => {
       'file not in the allowlist: docs/guide.md',
       'file not in the allowlist: dist/cli/cli.ts',
       'file not in the allowlist: data/ucd/18.0.0/extra.txt',
+    ]);
+  });
+
+  it('rejects shipped files that reference a source map', () => {
+    const result = check({
+      files: BASE_FILES.map((file) => ({
+        ...file,
+        sourceMapReference: file.path === 'dist/index.js' || file.path === 'dist/index.d.ts',
+      })),
+    });
+    expect(result.violations).toEqual([
+      'source map reference in shipped file: dist/index.js',
+      'source map reference in shipped file: dist/index.d.ts',
     ]);
   });
 

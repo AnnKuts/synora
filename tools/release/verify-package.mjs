@@ -108,7 +108,9 @@ export function readPackage(tarballPath) {
       other.push(entry.path);
       continue;
     }
-    files.push({ path, size: entry.size });
+    const sourceMapReference =
+      /\.(?:c|m)?js$|\.d\.(?:c|m)?ts$/.test(path) && entry.data.includes('sourceMappingURL=');
+    files.push({ path, size: entry.size, sourceMapReference });
     if (path === 'package.json') manifest = JSON.parse(entry.data.toString('utf8'));
   }
   return { tarballBytes: statSync(tarballPath).size, files, other, manifest, bytes };
@@ -127,6 +129,9 @@ export function checkPackage({ tarballBytes, files, other = [], manifest }) {
     } else if (!ALLOWED.some((pattern) => pattern.test(path))) {
       violations.push(`file not in the allowlist: ${path}`);
     }
+  }
+  for (const { path, sourceMapReference } of files) {
+    if (sourceMapReference === true) violations.push(`source map reference in shipped file: ${path}`);
   }
   for (const path of REQUIRED_FILES) {
     if (!paths.has(path)) violations.push(`required file missing: ${path}`);
