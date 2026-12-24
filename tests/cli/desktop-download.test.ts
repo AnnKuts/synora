@@ -1,0 +1,1196 @@
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { DesktopLocation } from '../../src/cli/desktop/discover.js';
+import {
+  CHECKSUMS_ASSET,
+  candidateName,
+  checkUrl,
+  type DownloadDependencies,
+  type DownloadOffer,
+  formatBytes,
+  GITHUB_ENDPOINTS,
+  MAX_REDIRECTS,
+  nodeFileSystem,
+  offerDownload,
+  parseChecksums,
+  shellQuote,
+} from '../../src/cli/desktop/download.js';
+import { macOSArm64, type PlatformAdapter } from '../../src/cli/desktop/platform.js';
+import {
+  type Fixture,
+  redirect,
+  sendBytes,
+  sendJson,
+  sha256,
+  startFixture,
+  syntheticBytes,
+} from './release-fixture.js';
+
+const VERSION = '0.2.0-beta.7';
+const TAG = `v${VERSION}`;
+const ASSET = `synora-${VERSION}-arm64.dmg`;
+const ZIP = `synora-${VERSION}-arm64.zip`;
+const BYTES = syntheticBytes(250_000);
+const DIGEST = sha256(BYTES);
+const RELEASE_PAGE = `https://github.com/AnnKuts/synora/releases/tag/${TAG}`;
+const ALL_RELEASES = 'https://github.com/AnnKuts/synora/releases';
+const MANUAL = [`  Release:      ${RELEASE_PAGE}`, `  All releases: ${ALL_RELEASES}`];
+const API_PATH = `/repos/AnnKuts/synora/releases/tags/${TAG}`;
+const DOWNLOAD_PATH = (name: string) => `/AnnKuts/synora/releases/download/${TAG}/${name}`;
+const BLOB_PATH = (name: string) => `/blob/${encodeURIComponent(name)}?sig=1`;
+const TOKEN = 'ghp_secret_test_token';
+
+const MISSING: DownloadOffer['detection'] = {
+  status: 'missing',
+  platform: 'darwin-arm64',
+  searched: ['/Applications/synora.app', '/Users/me/Applications/synora.app'],
+};
+
+let fixture: Fixture;
+let root: string;
+let temp: string;
+let downloads: string;
+
+beforeEach(async () => {
+  fixture = await startFixture();
+  root = await mkdtemp(join(tmpdir(), 'synora-download-test-'));
+  temp = join(root, 'tmp');
+  downloads = join(root, 'Downloads');
+  await mkdir(temp);
+  await mkdir(downloads);
+});
+
+afterEach(async () => {
+  await fixture.close();
+  await chmod(downloads, 0o700).catch(() => undefined);
+  await rm(root, { recursive: true, force: true });
+});
+
+interface AssetSpec {
+  name: string;
+  size: number;
+  digest?: string | null;
+  url?: string;
+}
+
+function asset({ name, size, digest, url }: AssetSpec) {
+  return {
+    name,
+    size,
+    digest: digest === undefined ? null : digest,
+    browser_download_url: url ?? `${fixture.origin('github')}${DOWNLOAD_PATH(name)}`,
+  };
+}
+
+function checksums(entries: Record<string, string>): string {
+  return Object.entries(entries)
+    .map(([name, hex]) => `${hex}  ${name}\n`)
+    .join('');
+}
+
+interface Publish {
+  bytes?: Buffer;
+  digest?: string | null;
+  size?: number;
+  sums?: string | null;
+  sumsDigest?: string | null;
+  extra?: AssetSpec[];
+  serve?: (response: import('node:http').ServerResponse) => void;
+}
+
+function publish({
+  bytes = BYTES,
+  digest = `sha256:${sha256(bytes)}`,
+  size = bytes.length,
+  sums = checksums({ [ASSET]: sha256(bytes), [ZIP]: sha256('zip') }),
+  sumsDigest,
+  extra = [],
+  serve,
+}: Publish = {}) {
+  const assets: AssetSpec[] = [
+    { name: ASSET, size, digest },
+    { name: ZIP, size: 3, digest: `sha256:${sha256('zip')}` },
+    ...extra,
+  ];
+  if (sums !== null) {
+    assets.push({
+      name: CHECKSUMS_ASSET,
+      size: Buffer.byteLength(sums),
+      digest: sumsDigest === undefined ? `sha256:${sha256(sums)}` : sumsDigest,
+    });
+    fixture.route('github', DOWNLOAD_PATH(CHECKSUMS_ASSET), (_request, response) =>
+      redirect(response, `${fixture.origin('cdn')}${BLOB_PATH(CHECKSUMS_ASSET)}`),
+    );
+    fixture.route('cdn', BLOB_PATH(CHECKSUMS_ASSET), (_request, response) =>
+      sendBytes(response, Buffer.from(sums)),
+    );
+  }
+  fixture.route('api', API_PATH, (_request, response) =>
+    sendJson(response, 200, {
+      tag_name: TAG,
+      draft: false,
+      prerelease: true,
+      html_url: RELEASE_PAGE,
+      assets: assets.map(asset),
+    }),
+  );
+  fixture.route('github', DOWNLOAD_PATH(ASSET), (_request, response) =>
+    redirect(response, `${fixture.origin('cdn')}${BLOB_PATH(ASSET)}`),
+  );
+  fixture.route('cdn', BLOB_PATH(ASSET), (_request, response) =>
+    serve === undefined ? sendBytes(response, bytes) : serve(response),
+  );
+}
+
+interface Run {
+  input?: string | null;
+  terminal?: boolean;
+  tty?: boolean;
+  env?: NodeJS.ProcessEnv;
+  detection?: DownloadOffer['detection'];
+  argv?: string[];
+  deps?: Partial<DownloadDependencies>;
+  onInterrupt?: (trigger: () => void) => void;
+}
+
+interface Outcome {
+  code: number;
+  lines: string[];
+  stderr: string;
+  transcript: string;
+  opened: Array<[string, string[]]>;
+  fetched: Array<[string, RequestInit]>;
+  temps: string[];
+}
+
+async function run({
+  input = '\n',
+  terminal = false,
+  tty = false,
+  env = {},
+  detection = MISSING,
+  argv = ['open', '/Users/me/my notes'],
+  deps = {},
+  onInterrupt,
+}: Run = {}): Promise<Outcome> {
+  const stdin = new PassThrough();
+  if (input === null) stdin.end();
+  else stdin.write(input);
+  let stderr = '';
+  let transcript = '';
+  const errorStream = Object.assign(new PassThrough(), { isTTY: tty });
+  errorStream.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString('utf8');
+    transcript += chunk.toString('utf8');
+  });
+  const lines: string[] = [];
+  const opened: Array<[string, string[]]> = [];
+  const fetched: Array<[string, RequestInit]> = [];
+  const temps: string[] = [];
+  let handler: (() => void) | null = null;
+  const code = await offerDownload(
+    {
+      detection,
+      version: VERSION,
+      argv,
+      output: {
+        error: (line) => {
+          lines.push(line);
+          transcript += `${line}\n`;
+        },
+      },
+    },
+    {
+      env,
+      fetch: (url, init) => {
+        fetched.push([url, init]);
+        return fetch(url, init);
+      },
+      endpoints: fixture.endpoints(),
+      tmpdir: temp,
+      downloadsDir: downloads,
+      fs: {
+        ...nodeFileSystem,
+        mkdtemp: async (prefix) => {
+          const path = await nodeFileSystem.mkdtemp(prefix);
+          temps.push(path);
+          return path;
+        },
+      },
+      stdin,
+      stderr: errorStream,
+      terminal,
+      now: () => 0,
+      onInterrupt: (callback) => {
+        handler = callback;
+        onInterrupt?.(() => handler?.());
+        return () => {
+          handler = null;
+        };
+      },
+      openFile: async (command, args) => {
+        opened.push([command, args]);
+        return null;
+      },
+      timeouts: { response: 5000, idle: 5000 },
+      ...deps,
+    },
+  );
+  stdin.destroy();
+  expect(handler).toBeNull();
+  return { code, lines, stderr, transcript, opened, fetched, temps };
+}
+
+async function tempEntries(): Promise<string[]> {
+  return readdir(temp);
+}
+
+async function downloadEntries(): Promise<string[]> {
+  return (await readdir(downloads)).sort();
+}
+
+function served(server: string): string[] {
+  return fixture.requests.filter((entry) => entry.server === server).map((entry) => entry.path);
+}
+
+const PROMPT_LINES = [
+  'A matching Synora Desktop is available from the official GitHub release:',
+  `  Version:   ${VERSION}`,
+  '  Platform:  darwin arm64',
+  `  File:      ${ASSET}`,
+  '  Size:      250.0 kB (250,000 bytes)',
+  `  Release:   ${RELEASE_PAGE}`,
+];
+
+const INTRO = [
+  'Synora Desktop is not available: no installed app was found (searched: /Applications/synora.app, /Users/me/Applications/synora.app)',
+];
+
+describe('accepted download (AC-27.1, AC-27.3, AC-27.4)', () => {
+  it('shows the offer, downloads, verifies, saves without overwriting, opens and explains the manual steps', async () => {
+    publish();
+    const outcome = await run({ input: '\n' });
+    const saved = join(downloads, ASSET);
+    expect(outcome.code).toBe(0);
+    expect(outcome.lines).toEqual([
+      ...INTRO,
+      ...PROMPT_LINES,
+      `Downloaded and verified: ${saved}`,
+      'Synora Desktop is not installed yet. The disk image was opened; to finish:',
+      '  1. In the disk image window, drag synora to Applications.',
+      '  2. Eject the disk image.',
+      "  3. Run again: synora open '/Users/me/my notes'",
+    ]);
+    expect(outcome.stderr).toBe('Download Synora Desktop? (Y/n) ');
+    expect(outcome.lines.join('\n')).not.toMatch(
+      /(?:is|was|has been) installed|installed successfully/i,
+    );
+    expect(await readFile(saved)).toEqual(BYTES);
+    expect(outcome.opened).toEqual([['open', [saved]]]);
+    expect(outcome.temps).toHaveLength(1);
+    expect(outcome.temps[0]?.startsWith(join(temp, 'synora-'))).toBe(true);
+    expect(await tempEntries()).toEqual([]);
+    expect(await downloadEntries()).toEqual([ASSET]);
+    expect(fixture.requests.map(({ server, path }) => [server, path])).toEqual([
+      ['api', API_PATH],
+      ['github', DOWNLOAD_PATH(CHECKSUMS_ASSET)],
+      ['cdn', BLOB_PATH(CHECKSUMS_ASSET)],
+      ['github', DOWNLOAD_PATH(ASSET)],
+      ['cdn', BLOB_PATH(ASSET)],
+    ]);
+    expect(outcome.fetched.map(([, init]) => init.redirect)).toEqual(Array(5).fill('manual'));
+    expect(served('foreign')).toEqual([]);
+  });
+
+  it.each(['y\n', 'Y\n', '\n', 'yes\n'])('accepts %j', async (input) => {
+    publish();
+    const outcome = await run({ input });
+    expect(outcome.code).toBe(0);
+    expect(await downloadEntries()).toEqual([ASSET]);
+  });
+
+  it('requests the release by the exact tag of the CLI version, never latest', async () => {
+    publish();
+    await run({ input: 'n\n' });
+    expect(served('api')).toEqual([API_PATH]);
+    expect(fixture.requests.some((entry) => entry.path.includes('latest'))).toBe(false);
+  });
+
+  it('downloads without SHA256SUMS.txt when the release has none', async () => {
+    publish({ sums: null });
+    const outcome = await run();
+    expect(outcome.code).toBe(0);
+    expect(served('cdn')).toEqual([BLOB_PATH(ASSET)]);
+    expect(await readFile(join(downloads, ASSET))).toEqual(BYTES);
+  });
+
+  it('follows exactly five redirects between allowed hosts', async () => {
+    publish();
+    fixture.route('github', DOWNLOAD_PATH(ASSET), (_request, response) =>
+      redirect(response, `${fixture.origin('cdn')}/hop/1`),
+    );
+    for (let hop = 1; hop < MAX_REDIRECTS; hop += 1) {
+      const target = hop === MAX_REDIRECTS - 1 ? BLOB_PATH(ASSET) : `/hop/${hop + 1}`;
+      fixture.route('cdn', `/hop/${hop}`, (_request, response) =>
+        redirect(response, target, hop % 2 === 0 ? 307 : 301),
+      );
+    }
+    const outcome = await run();
+    expect(outcome.code).toBe(0);
+    expect(served('cdn').filter((path) => path !== BLOB_PATH(CHECKSUMS_ASSET))).toEqual([
+      '/hop/1',
+      '/hop/2',
+      '/hop/3',
+      '/hop/4',
+      BLOB_PATH(ASSET),
+    ]);
+  });
+
+  it('explains the update for an incompatible app and leaves the old app alone (Q-17)', async () => {
+    publish();
+    const location: DesktopLocation = {
+      kind: 'installed',
+      path: '/Applications/synora.app',
+      executable: '/Applications/synora.app/Contents/MacOS/synora',
+      leadingArgs: [],
+      version: '0.1.1-beta',
+      protocol: 0,
+    };
+    const outcome = await run({
+      input: 'n\n',
+      detection: {
+        status: 'incompatible',
+        platform: 'darwin-arm64',
+        requiredProtocol: 1,
+        candidates: [{ location, unreadable: null }],
+      },
+    });
+    expect(outcome.code).toBe(69);
+    expect(outcome.lines.slice(0, 2)).toEqual([
+      'Synora Desktop is not available: the app at /Applications/synora.app (version 0.1.1-beta) is too old for this CLI (launch protocol 0, required 1)',
+      `This CLI needs Synora Desktop ${VERSION}. Downloading it does not change the installed app; replace that app yourself after quitting it.`,
+    ]);
+    expect(outcome.opened).toEqual([]);
+  });
+
+  it('takes the asset name and the opener from the platform adapter (D-110)', async () => {
+    const adapter: PlatformAdapter = {
+      ...macOSArm64,
+      assetName: (version) => `synora-${version}-test.pkg`,
+      openInstaller: (path) => ({ command: 'test-opener', args: ['--reveal', path] }),
+    };
+    const name = `synora-${VERSION}-test.pkg`;
+    fixture.route('api', API_PATH, (_request, response) =>
+      sendJson(response, 200, {
+        tag_name: TAG,
+        draft: false,
+        assets: [asset({ name, size: BYTES.length, digest: `sha256:${DIGEST}` })],
+      }),
+    );
+    fixture.route('github', DOWNLOAD_PATH(name), (_request, response) =>
+      sendBytes(response, BYTES),
+    );
+    const outcome = await run({
+      detection: { ...MISSING, platform: 'test-os' },
+      deps: { platforms: { 'test-os': adapter } },
+    });
+    expect(outcome.code).toBe(0);
+    expect(outcome.opened).toEqual([['test-opener', ['--reveal', join(downloads, name)]]]);
+    expect(outcome.lines).toContain('  Platform:  test os');
+    expect(await downloadEntries()).toEqual([name]);
+  });
+
+  it('quotes the rerun command so it can be pasted', async () => {
+    publish();
+    const outcome = await run({ argv: ['visualize', "Tom's notes"] });
+    expect(outcome.lines).toContain(`  3. Run again: synora visualize 'Tom'\\''s notes'`);
+  });
+});
+
+describe('declined or interrupted prompt (AC-27.2, AC-27.5)', () => {
+  it.each([
+    ['n\n', false],
+    ['N\n', false],
+    [null, false],
+  ])('declines on %j: no asset request, release URL, exit 69', async (input, terminal) => {
+    publish();
+    const outcome = await run({ input, terminal });
+    expect(outcome.code).toBe(69);
+    expect(outcome.lines).toEqual([
+      ...INTRO,
+      ...PROMPT_LINES,
+      'Not downloading. Install Synora Desktop from the release page:',
+      ...MANUAL,
+    ]);
+    expect(served('github')).toEqual([]);
+    expect(served('cdn')).toEqual([]);
+    expect(outcome.temps).toEqual([]);
+    expect(await downloadEntries()).toEqual([]);
+  });
+
+  it('exits 130 on Ctrl+C at the prompt without downloading', async () => {
+    publish();
+    const outcome = await run({ input: '\u0003', terminal: true });
+    expect(outcome.code).toBe(130);
+    expect(outcome.lines.at(-1)).toBe('Interrupted; nothing was saved.');
+    expect(served('github')).toEqual([]);
+    expect(outcome.temps).toEqual([]);
+  });
+
+  it('exits 130 on SIGINT at the prompt', async () => {
+    publish();
+    const outcome = await run({
+      input: '',
+      onInterrupt: (trigger) => setTimeout(trigger, 50),
+    });
+    expect(outcome.code).toBe(130);
+    expect(served('github')).toEqual([]);
+  });
+
+  it('aborts a running download on SIGINT, removes the temporary directory and exits 130', async () => {
+    let trigger: (() => void) | null = null;
+    publish({
+      serve: (response) => {
+        response.writeHead(200, { 'content-length': BYTES.length });
+        response.write(BYTES.subarray(0, 10_000), () => setTimeout(() => trigger?.(), 20));
+      },
+    });
+    const outcome = await run({
+      onInterrupt: (callback) => {
+        trigger = callback;
+      },
+    });
+    expect(outcome.code).toBe(130);
+    expect(outcome.lines.at(-1)).toBe('Interrupted; nothing was saved.');
+    expect(outcome.temps).toHaveLength(1);
+    expect(await tempEntries()).toEqual([]);
+    expect(await downloadEntries()).toEqual([]);
+    expect(outcome.opened).toEqual([]);
+  });
+});
+
+describe('release lookup failures (requirements §9)', () => {
+  it('reports a missing release with exit 69 and no prompt', async () => {
+    const outcome = await run();
+    expect(outcome.code).toBe(69);
+    expect(outcome.lines).toEqual([
+      ...INTRO,
+      `Error: Synora Desktop is not available: there is no published release ${TAG} on GitHub.`,
+      `Synora Desktop ${VERSION} may not be released yet; see the releases page:`,
+      ...MANUAL,
+    ]);
+    expect(outcome.stderr).toBe('');
+    expect(outcome.temps).toEqual([]);
+  });
+
+  it('treats a draft release like a missing one', async () => {
+    fixture.route('api', API_PATH, (_request, response) =>
+      sendJson(response, 200, { tag_name: TAG, draft: true, assets: [] }),
+    );
+    const outcome = await run();
+    expect(outcome.code).toBe(69);
+    expect(outcome.lines).toContain(
+      `Error: Synora Desktop is not available: there is no published release ${TAG} on GitHub.`,
+    );
+  });
+
+  it('lists the available files when the platform asset is missing (exit 69)', async () => {
+    fixture.route('api', API_PATH, (_request, response) =>
+      sendJson(response, 200, {
+        tag_name: TAG,
+        draft: false,
+        assets: [asset({ name: ZIP, size: 3, digest: `sha256:${sha256('zip')}` })],
+      }),
+    );
+    const outcome = await run();
+    expect(outcome.code).toBe(69);
+    expect(outcome.lines.slice(1)).toEqual([
+      `Error: Synora Desktop is not available: release ${TAG} has no file for darwin-arm64 (expected ${ASSET}).`,
+      `Files in the release: ${ZIP}`,
+      ...MANUAL,
+    ]);
+    expect(outcome.stderr).toBe('');
+  });
+
+  it.each([
+    [403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1767225600' }],
+    [429, { 'x-ratelimit-reset': '1767225600' }],
+  ])(
+    'reports the rate limit (HTTP %i) with the reset time and the token hint',
+    async (status, headers) => {
+      fixture.route('api', API_PATH, (_request, response) => {
+        response.writeHead(status, headers);
+        response.end('{"message":"API rate limit exceeded"}');
+      });
+      const outcome = await run();
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines.slice(1)).toEqual([
+        `Error: Cannot download Synora Desktop: the GitHub API rate limit is exhausted (HTTP ${status}).`,
+        'The limit resets at 2026-01-01T00:00:00.000Z. Set GITHUB_TOKEN to a GitHub token to raise the limit, or download Synora Desktop manually:',
+        ...MANUAL,
+      ]);
+    },
+  );
+
+  it('reports another 403 as an HTTP error, not as the rate limit', async () => {
+    fixture.route('api', API_PATH, (_request, response) => {
+      response.writeHead(403, { 'x-ratelimit-remaining': '42' });
+      response.end('{}');
+    });
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines[1]).toBe(
+      `Error: Cannot download Synora Desktop: GitHub answered HTTP 403 for release ${TAG}.`,
+    );
+  });
+
+  it('asks to check GITHUB_TOKEN when GitHub rejects it', async () => {
+    fixture.route('api', API_PATH, (_request, response) => {
+      response.writeHead(401);
+      response.end('{}');
+    });
+    const outcome = await run({ env: { GITHUB_TOKEN: TOKEN } });
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain('Check the token in GITHUB_TOKEN, or unset it.');
+  });
+
+  it('does not follow a redirect of the metadata request', async () => {
+    fixture.route('api', API_PATH, (_request, response) =>
+      redirect(response, `${fixture.origin('foreign')}/elsewhere`),
+    );
+    const outcome = await run({ env: { GITHUB_TOKEN: TOKEN } });
+    expect(outcome.code).toBe(1);
+    expect(served('foreign')).toEqual([]);
+  });
+
+  it.each([
+    ['not JSON', 'not json'],
+    ['another tag', JSON.stringify({ tag_name: 'v9.9.9', assets: [] })],
+    ['assets missing', JSON.stringify({ tag_name: TAG })],
+    ['a malformed asset', JSON.stringify({ tag_name: TAG, assets: [{ name: ASSET, size: '1' }] })],
+  ])('rejects unexpected metadata: %s', async (_case, body) => {
+    fixture.route('api', API_PATH, (_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(body);
+    });
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines[1]).toBe(
+      `Error: Cannot download Synora Desktop: GitHub returned unexpected metadata for release ${TAG}.`,
+    );
+  });
+
+  it('reports a refused connection as a network error', async () => {
+    const endpoints = fixture.endpoints();
+    await fixture.close();
+    const outcome = await run({ deps: { endpoints } });
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines.slice(1)).toEqual([
+      'Error: Cannot download Synora Desktop: network error while reading the release metadata (ECONNREFUSED).',
+      'Check the connection and run the command again, or download Synora Desktop manually:',
+      ...MANUAL,
+    ]);
+  });
+
+  it.each([
+    [new TypeError('fetch failed', { cause: new Error('bad port') }), 'bad port'],
+    [new TypeError('fetch failed'), 'fetch failed'],
+  ])('names the underlying reason of a failed request (%s)', async (error, reason) => {
+    const outcome = await run({ deps: { fetch: () => Promise.reject(error) } });
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines[1]).toBe(
+      `Error: Cannot download Synora Desktop: network error while reading the release metadata (${reason}).`,
+    );
+  });
+
+  it('times out when the API does not answer', async () => {
+    fixture.route('api', API_PATH, () => undefined);
+    const outcome = await run({ deps: { timeouts: { response: 100, idle: 100 } } });
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines[1]).toBe(
+      'Error: Cannot download Synora Desktop: network error while reading the release metadata (the connection timed out).',
+    );
+  });
+});
+
+describe('integrity and transport failures (NFR-18, AC-27.3)', () => {
+  async function expectNothingLeft(outcome: Outcome): Promise<void> {
+    expect(await tempEntries()).toEqual([]);
+    expect(await downloadEntries()).toEqual([]);
+    expect(outcome.opened).toEqual([]);
+  }
+
+  it('fails closed when the release publishes no digest, before prompting or downloading', async () => {
+    publish({ digest: null });
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines.slice(1)).toEqual([
+      `Error: verification failed: the release does not publish a SHA-256 digest for ${ASSET}.`,
+      'Nothing was downloaded. Download Synora Desktop manually and check it yourself:',
+      ...MANUAL,
+    ]);
+    expect(outcome.stderr).toBe('');
+    expect(served('cdn')).toEqual([]);
+    await expectNothingLeft(outcome);
+  });
+
+  it.each(['sha512:abc', `sha256:${DIGEST.toUpperCase()}`, `sha256:${DIGEST.slice(1)}`, ''])(
+    'fails closed on an unusable digest %j',
+    async (digest) => {
+      publish({ digest });
+      const outcome = await run();
+      expect(outcome.code).toBe(1);
+      expect(outcome.lines[1]).toBe(
+        `Error: verification failed: the release does not publish a SHA-256 digest for ${ASSET} (found "${digest}").`,
+      );
+      expect(served('cdn')).toEqual([]);
+    },
+  );
+
+  it('deletes the data when the SHA-256 differs from the digest', async () => {
+    const other = `sha256:${sha256('something else')}`;
+    publish({ digest: other, sums: null });
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines.slice(-4)).toEqual([
+      `Error: verification failed for ${ASSET}: SHA-256 ${DIGEST} does not match the release digest ${other.slice(7)}. The downloaded data was deleted.`,
+      'Run the command again, or download Synora Desktop manually:',
+      ...MANUAL,
+    ]);
+    await expectNothingLeft(outcome);
+  });
+
+  it('deletes the data when SHA256SUMS.txt disagrees with the file', async () => {
+    const listed = sha256('tampered');
+    publish({ sums: checksums({ [ASSET]: listed }) });
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: verification failed for ${ASSET}: ${CHECKSUMS_ASSET} lists ${listed}, but the file has ${DIGEST}. The downloaded data was deleted.`,
+    );
+    await expectNothingLeft(outcome);
+  });
+
+  it('fails when SHA256SUMS.txt has no entry for the file', async () => {
+    publish({ sums: checksums({ [ZIP]: sha256('zip') }) });
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: verification failed for ${ASSET}: ${CHECKSUMS_ASSET} has no entry for it. The downloaded data was deleted.`,
+    );
+    await expectNothingLeft(outcome);
+  });
+
+  it('fails when SHA256SUMS.txt itself does not match its digest', async () => {
+    publish({ sumsDigest: `sha256:${sha256('other sums')}` });
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(
+      outcome.lines.some((line) =>
+        line.startsWith(`Error: verification failed for ${CHECKSUMS_ASSET}: SHA-256`),
+      ),
+    ).toBe(true);
+    expect(served('cdn')).toEqual([BLOB_PATH(CHECKSUMS_ASSET)]);
+    await expectNothingLeft(outcome);
+  });
+
+  it('fails when SHA256SUMS.txt has no digest', async () => {
+    publish({ sumsDigest: null });
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: verification failed: the release does not publish a SHA-256 digest for ${CHECKSUMS_ASSET}.`,
+    );
+    expect(served('cdn')).toEqual([]);
+  });
+
+  it('aborts a body larger than the listed size without a Content-Length', async () => {
+    const bigger = Buffer.concat([BYTES, Buffer.alloc(10)]);
+    publish({ serve: (response) => sendBytes(response, bigger, { length: false }) });
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: verification failed for ${ASSET}: received more than the ${BYTES.length} bytes listed in the release. The downloaded data was deleted.`,
+    );
+    await expectNothingLeft(outcome);
+  });
+
+  it('refuses a Content-Length above the listed size before writing anything', async () => {
+    publish({
+      serve: (response) => {
+        response.writeHead(200, { 'content-length': BYTES.length + 1 });
+        response.end(Buffer.concat([BYTES, Buffer.alloc(1)]));
+      },
+    });
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: verification failed for ${ASSET}: the server announced ${BYTES.length + 1} bytes, but the release lists ${BYTES.length}. The downloaded data was deleted.`,
+    );
+    await expectNothingLeft(outcome);
+  });
+
+  it('fails on a body shorter than the listed size', async () => {
+    publish({ size: BYTES.length + 5, sums: null, digest: `sha256:${DIGEST}` });
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: verification failed for ${ASSET}: received ${BYTES.length} bytes, but the release lists ${BYTES.length + 5}. The downloaded data was deleted.`,
+    );
+    await expectNothingLeft(outcome);
+  });
+
+  it('reports a connection reset in the middle of the download', async () => {
+    publish({
+      serve: (response) => {
+        response.writeHead(200, { 'content-length': BYTES.length });
+        response.write(BYTES.subarray(0, 20_000), () => response.socket?.destroy());
+      },
+    });
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(
+      outcome.lines.some((line) =>
+        line.startsWith(
+          `Error: Cannot download Synora Desktop: network error while downloading ${ASSET} (`,
+        ),
+      ),
+    ).toBe(true);
+    await expectNothingLeft(outcome);
+  });
+
+  it('times out a stalled download', async () => {
+    publish({
+      serve: (response) => {
+        response.writeHead(200, { 'content-length': BYTES.length });
+        response.write(BYTES.subarray(0, 20_000));
+      },
+    });
+    const outcome = await run({ deps: { timeouts: { response: 5000, idle: 150 } } });
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: Cannot download Synora Desktop: network error while downloading ${ASSET} (the connection timed out).`,
+    );
+    await expectNothingLeft(outcome);
+  });
+
+  it('stops at a redirect to a host outside the allowlist without contacting it', async () => {
+    publish();
+    fixture.route('github', DOWNLOAD_PATH(ASSET), (_request, response) =>
+      redirect(response, `${fixture.origin('foreign')}${BLOB_PATH(ASSET)}`),
+    );
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: Cannot download Synora Desktop: the download address ${fixture.origin('foreign')}${BLOB_PATH(ASSET)} is not an allowed GitHub download host; the download was stopped.`,
+    );
+    expect(served('foreign')).toEqual([]);
+    await expectNothingLeft(outcome);
+  });
+
+  it('refuses an asset URL outside the allowlist without contacting it', async () => {
+    fixture.route('api', API_PATH, (_request, response) =>
+      sendJson(response, 200, {
+        tag_name: TAG,
+        draft: false,
+        assets: [
+          asset({
+            name: ASSET,
+            size: BYTES.length,
+            digest: `sha256:${DIGEST}`,
+            url: `${fixture.origin('foreign')}/x.dmg`,
+          }),
+        ],
+      }),
+    );
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(served('foreign')).toEqual([]);
+    await expectNothingLeft(outcome);
+  });
+
+  it('refuses the API host as a download host', async () => {
+    publish();
+    fixture.route('github', DOWNLOAD_PATH(ASSET), (_request, response) =>
+      redirect(response, `${fixture.origin('api')}/asset`),
+    );
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(served('api')).toEqual([API_PATH]);
+  });
+
+  it('stops after more than five redirects', async () => {
+    publish();
+    fixture.route('github', DOWNLOAD_PATH(ASSET), (_request, response) =>
+      redirect(response, `${fixture.origin('cdn')}/loop`),
+    );
+    fixture.route('cdn', '/loop', (_request, response) =>
+      redirect(response, `${fixture.origin('cdn')}/loop`),
+    );
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: Cannot download Synora Desktop: more than ${MAX_REDIRECTS} redirects for ${ASSET}.`,
+    );
+    expect(served('cdn').filter((path) => path === '/loop')).toHaveLength(MAX_REDIRECTS);
+    await expectNothingLeft(outcome);
+  });
+
+  it('reports an HTTP error of the asset host', async () => {
+    publish();
+    fixture.route('cdn', BLOB_PATH(ASSET), (_request, response) => {
+      response.writeHead(500);
+      response.end();
+    });
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: Cannot download Synora Desktop: HTTP 500 for ${ASSET}.`,
+    );
+    await expectNothingLeft(outcome);
+  });
+});
+
+describe('GITHUB_TOKEN (NFR-18)', () => {
+  it('is sent only to the API host, never to download hosts or on redirects', async () => {
+    publish();
+    const outcome = await run({ env: { GITHUB_TOKEN: TOKEN } });
+    expect(outcome.code).toBe(0);
+    expect(
+      fixture.requests.map(({ server, headers }) => [server, headers.authorization ?? null]),
+    ).toEqual([
+      ['api', `Bearer ${TOKEN}`],
+      ['github', null],
+      ['cdn', null],
+      ['github', null],
+      ['cdn', null],
+    ]);
+    expect(JSON.stringify(fixture.requests.slice(1).map((entry) => entry.headers))).not.toContain(
+      TOKEN,
+    );
+  });
+
+  it('is not sent when it is empty', async () => {
+    publish();
+    await run({ input: 'n\n', env: { GITHUB_TOKEN: '' } });
+    expect(fixture.requests[0]?.headers.authorization).toBeUndefined();
+  });
+});
+
+describe('saving into the downloads folder (Q-7)', () => {
+  it('never overwrites an existing file', async () => {
+    publish();
+    await writeFile(join(downloads, ASSET), 'old');
+    await writeFile(join(downloads, `synora-${VERSION}-arm64 (1).dmg`), 'older');
+    const outcome = await run();
+    const saved = join(downloads, `synora-${VERSION}-arm64 (2).dmg`);
+    expect(outcome.code).toBe(0);
+    expect(outcome.lines).toContain(`Downloaded and verified: ${saved}`);
+    expect(await readFile(join(downloads, ASSET), 'utf8')).toBe('old');
+    expect(await readFile(join(downloads, `synora-${VERSION}-arm64 (1).dmg`), 'utf8')).toBe(
+      'older',
+    );
+    expect(await readFile(saved)).toEqual(BYTES);
+    expect(outcome.opened).toEqual([['open', [saved]]]);
+  });
+
+  it('copies, re-verifies and removes the temporary file across volumes (EXDEV)', async () => {
+    publish();
+    const copied: string[] = [];
+    const outcome = await run({
+      deps: {
+        fs: {
+          ...nodeFileSystem,
+          link: async () => {
+            throw Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
+          },
+          copyExclusive: async (source, target) => {
+            copied.push(target);
+            await nodeFileSystem.copyExclusive(source, target);
+          },
+        },
+      },
+    });
+    expect(outcome.code).toBe(0);
+    expect(copied).toEqual([join(downloads, ASSET)]);
+    expect(await readFile(join(downloads, ASSET))).toEqual(BYTES);
+    expect(await tempEntries()).toEqual([]);
+  });
+
+  it('keeps existing files when copying across volumes too', async () => {
+    publish();
+    await writeFile(join(downloads, ASSET), 'old');
+    const outcome = await run({
+      deps: {
+        fs: {
+          ...nodeFileSystem,
+          link: async () => {
+            throw Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
+          },
+        },
+      },
+    });
+    expect(outcome.code).toBe(0);
+    expect(await readFile(join(downloads, ASSET), 'utf8')).toBe('old');
+    expect(await readFile(join(downloads, `synora-${VERSION}-arm64 (1).dmg`))).toEqual(BYTES);
+  });
+
+  it('deletes a copy whose re-hash does not match', async () => {
+    publish();
+    const outcome = await run({
+      deps: {
+        fs: {
+          ...nodeFileSystem,
+          link: async () => {
+            throw Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
+          },
+          hashFile: async () => sha256('corrupted copy'),
+        },
+      },
+    });
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: verification failed for ${join(downloads, ASSET)}: the copy does not match the verified download. The copy was deleted.`,
+    );
+    expect(await downloadEntries()).toEqual([]);
+    expect(await tempEntries()).toEqual([]);
+  });
+
+  it('deletes a partial copy when the target volume is full', async () => {
+    publish();
+    const outcome = await run({
+      deps: {
+        fs: {
+          ...nodeFileSystem,
+          link: async () => {
+            throw Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
+          },
+          copyExclusive: async (_source, target) => {
+            await writeFile(target, 'partial');
+            throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+          },
+        },
+      },
+    });
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: Cannot save Synora Desktop to ${join(downloads, ASSET)} (ENOSPC).`,
+    );
+    expect(await downloadEntries()).toEqual([]);
+    expect(await tempEntries()).toEqual([]);
+  });
+
+  it('names the folder when it is not writable', async () => {
+    publish();
+    await chmod(downloads, 0o500);
+    const outcome = await run();
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines.slice(-4)).toEqual([
+      `Error: Cannot save Synora Desktop to ${join(downloads, ASSET)} (EACCES).`,
+      'Free some disk space or make the folder writable, then run the command again, or download Synora Desktop manually:',
+      ...MANUAL,
+    ]);
+    expect(await tempEntries()).toEqual([]);
+  });
+
+  it('names the folder when it does not exist', async () => {
+    publish();
+    const missing = join(root, 'no-such-folder');
+    const outcome = await run({ deps: { downloadsDir: missing } });
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: Cannot save Synora Desktop to ${join(missing, ASSET)} (ENOENT).`,
+    );
+    expect(await tempEntries()).toEqual([]);
+  });
+
+  it('removes the temporary directory when the temporary disk is full', async () => {
+    publish();
+    const outcome = await run({
+      deps: {
+        fs: {
+          ...nodeFileSystem,
+          create: async () => ({
+            write: async () => {
+              throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+            },
+            close: async () => undefined,
+          }),
+        },
+      },
+    });
+    expect(outcome.code).toBe(1);
+    expect(
+      outcome.lines.some((line) =>
+        /^Error: Cannot save Synora Desktop to .*synora-.* \(ENOSPC\)\.$/.test(line),
+      ),
+    ).toBe(true);
+    expect(await tempEntries()).toEqual([]);
+    expect(await downloadEntries()).toEqual([]);
+  });
+
+  it('reports a temporary directory that cannot be created', async () => {
+    publish();
+    const outcome = await run({ deps: { tmpdir: join(root, 'missing-tmp') } });
+    expect(outcome.code).toBe(1);
+    expect(outcome.lines).toContain(
+      `Error: Cannot save Synora Desktop to ${join(root, 'missing-tmp')} (ENOENT).`,
+    );
+  });
+});
+
+describe('opener and progress', () => {
+  it('prints the verified path and the manual steps when the opener fails, exit 0', async () => {
+    publish();
+    const saved = join(downloads, ASSET);
+    const outcome = await run({ deps: { openFile: async () => 'exited with code 1' } });
+    expect(outcome.code).toBe(0);
+    expect(outcome.lines.slice(-6)).toEqual([
+      `Downloaded and verified: ${saved}`,
+      'Could not open the disk image (open exited with code 1). Synora Desktop is not installed yet; to finish:',
+      `  0. Open ${saved} in Finder.`,
+      '  1. In the disk image window, drag synora to Applications.',
+      '  2. Eject the disk image.',
+      "  3. Run again: synora open '/Users/me/my notes'",
+    ]);
+    expect(await readFile(saved)).toEqual(BYTES);
+  });
+
+  it('renders progress on a TTY stderr only at the start, the end and every 100 ms', async () => {
+    publish({ sums: null });
+    const constant = await run({ tty: true });
+    const frames = constant.stderr.split('\r').slice(1);
+    expect(frames).toEqual([
+      `Downloading ${ASSET}: 0.0 MB of 0.3 MB (0%)\u001b[K`,
+      `Downloading ${ASSET}: 0.3 MB of 0.3 MB (100%)\u001b[K\n`,
+    ]);
+    await rm(join(downloads, ASSET));
+    let clock = 0;
+    const moving = await run({ tty: true, deps: { now: () => (clock += 100) } });
+    expect(moving.stderr.split('\r').length - 1).toBeGreaterThan(2);
+  });
+
+  it('renders no progress when stderr is not a TTY', async () => {
+    publish();
+    let clock = 0;
+    const outcome = await run({ tty: false, deps: { now: () => (clock += 1000) } });
+    expect(outcome.code).toBe(0);
+    expect(outcome.stderr).toBe('Download Synora Desktop? (Y/n) ');
+  });
+});
+
+describe('production endpoints (NFR-18, release channel)', () => {
+  it('pins the exact host allowlist and the release API of the repository', () => {
+    expect(GITHUB_ENDPOINTS).toEqual({
+      releaseApi: 'https://api.github.com/repos/AnnKuts/synora/releases/tags/',
+      apiHost: 'api.github.com',
+      assetHosts: [
+        'github.com',
+        'release-assets.githubusercontent.com',
+        'objects.githubusercontent.com',
+      ],
+      protocol: 'https:',
+    });
+  });
+
+  it('asks the real API for exactly v<cliVersion>, with the token, whatever the environment says', async () => {
+    const calls: Array<[string, RequestInit]> = [];
+    const lines: string[] = [];
+    const code = await offerDownload(
+      {
+        detection: MISSING,
+        version: VERSION,
+        argv: ['open'],
+        output: { error: (line) => lines.push(line) },
+      },
+      {
+        env: {
+          GITHUB_TOKEN: TOKEN,
+          GITHUB_API_URL: 'http://127.0.0.1:1',
+          SYNORA_RELEASE_TAG: 'v0.0.1',
+          SYNORA_RELEASE_HOST: 'evil.example',
+        },
+        fetch: async (url, init) => {
+          calls.push([url, init]);
+          return new Response('{"message":"Not Found"}', { status: 404 });
+        },
+        tmpdir: temp,
+        downloadsDir: downloads,
+        stdin: new PassThrough(),
+        stderr: Object.assign(new PassThrough(), { isTTY: false }),
+        onInterrupt: () => () => undefined,
+      },
+    );
+    expect(code).toBe(69);
+    expect(calls.map(([url]) => url)).toEqual([
+      `https://api.github.com/repos/AnnKuts/synora/releases/tags/${TAG}`,
+    ]);
+    const [, init] = calls[0] as [string, RequestInit];
+    expect(init.redirect).toBe('manual');
+    expect(init.headers).toMatchObject({
+      authorization: `Bearer ${TOKEN}`,
+      accept: 'application/vnd.github+json',
+    });
+  });
+
+  it.each([
+    ['https://github.com/AnnKuts/synora/releases/download/v1/a.dmg', null],
+    ['https://release-assets.githubusercontent.com/x', null],
+    ['https://objects.githubusercontent.com/x', null],
+    ['http://github.com/x', 'protocol'],
+    ['https://api.github.com/x', 'host'],
+    ['https://github.com:8443/x', 'host'],
+    ['https://github.com.evil.example/x', 'host'],
+    ['https://evilgithub.com/x', 'host'],
+    ['https://user:pass@github.com/x', 'credentials'],
+    ['https://token@github.com/x', 'credentials'],
+    ['file:///etc/passwd', 'protocol'],
+  ])('checks %s as %s', (url, problem) => {
+    expect(checkUrl(new URL(url), GITHUB_ENDPOINTS.protocol, GITHUB_ENDPOINTS.assetHosts)).toBe(
+      problem,
+    );
+  });
+});
+
+describe('helpers', () => {
+  it.each([
+    [0, '0 bytes'],
+    [999, '999 bytes'],
+    [1000, '1.0 kB (1,000 bytes)'],
+    [250_000, '250.0 kB (250,000 bytes)'],
+    [117_312_345, '117.3 MB (117,312,345 bytes)'],
+    [1_234_567_890, '1.2 GB (1,234,567,890 bytes)'],
+  ])('formats %i bytes as %s', (bytes, text) => {
+    expect(formatBytes(bytes)).toBe(text);
+  });
+
+  it('parses SHA256SUMS.txt in shasum format', () => {
+    const a = sha256('a');
+    const b = sha256('b');
+    expect(
+      parseChecksums(`${a}  synora-1-arm64.dmg\n${b.toUpperCase()} *synora 2.zip\r\nnoise\n`),
+    ).toEqual(
+      new Map([
+        ['synora-1-arm64.dmg', a],
+        ['synora 2.zip', b],
+      ]),
+    );
+  });
+
+  it('names collisions like Finder', () => {
+    expect(candidateName('synora-1-arm64.dmg', 0)).toBe('synora-1-arm64.dmg');
+    expect(candidateName('synora-1-arm64.dmg', 2)).toBe('synora-1-arm64 (2).dmg');
+    expect(candidateName('README', 1)).toBe('README (1)');
+  });
+
+  it('quotes shell words only when needed', () => {
+    expect(shellQuote('visualize')).toBe('visualize');
+    expect(shellQuote('./notes/a-b_c.md')).toBe('./notes/a-b_c.md');
+    expect(shellQuote('my notes')).toBe("'my notes'");
+    expect(shellQuote("it's")).toBe(`'it'\\''s'`);
+    expect(shellQuote('$HOME')).toBe("'$HOME'");
+  });
+});

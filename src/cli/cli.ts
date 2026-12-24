@@ -6,7 +6,8 @@ import { ScanError } from '../scanner/markdown-scanner.js';
 import type { LinkInfo } from '../types/index.js';
 import { UnicodeDataNotFoundError } from '../unicode/ucd-reader.js';
 import { launchFailure, readCliVersion, unavailableDiagnostic } from './desktop/diagnostics.js';
-import { detectDesktop } from './desktop/discover.js';
+import { type DesktopUnavailable, detectDesktop } from './desktop/discover.js';
+import type { DownloadDependencies, DownloadOffer } from './desktop/download.js';
 import {
   type DesktopDependencies,
   type DesktopRequest,
@@ -30,10 +31,18 @@ export const EXIT_FAILURE = 1;
 export const EXIT_USAGE = 2;
 export const EXIT_UNAVAILABLE = 69;
 
+export interface TerminalStreams {
+  stdin: { isTTY?: boolean };
+  stdout: { isTTY?: boolean };
+  stderr: { isTTY?: boolean };
+}
+
 export interface CliDependencies {
   launchViewer?: ViewerLauncher;
   desktop?: Partial<DesktopDependencies>;
   cliVersion?: () => string;
+  terminal?: TerminalStreams;
+  download?: Partial<DownloadDependencies>;
 }
 
 export const HELP = `synora - knowledge graph engine for Markdown notes
@@ -174,6 +183,7 @@ async function visualize(
   view: DesktopRequest['view'],
   output: CliOutput,
   dependencies: CliDependencies,
+  argv: readonly string[],
 ): Promise<number> {
   const absolute = resolve(directory);
   const problem = checkDirectory(absolute);
@@ -181,7 +191,7 @@ async function visualize(
     output.error(`Error: cannot read directory ${absolute} (${problem})`);
     return EXIT_FAILURE;
   }
-  return launch({ directory: absolute, view }, output, dependencies);
+  return launch({ directory: absolute, view }, output, dependencies, argv);
 }
 
 async function runViewer(
@@ -199,10 +209,30 @@ async function runViewer(
   }
 }
 
+export function offersDownload(
+  detection: DesktopUnavailable,
+  env: NodeJS.ProcessEnv,
+  terminal: TerminalStreams,
+): detection is DownloadOffer['detection'] {
+  const fixable =
+    detection.status === 'missing' ||
+    (detection.status === 'incompatible' &&
+      detection.candidates.every(({ location }) => location.kind === 'installed'));
+  return (
+    fixable &&
+    env['CI'] === undefined &&
+    env['SYNORA_NO_DOWNLOAD'] === undefined &&
+    terminal.stdin.isTTY === true &&
+    terminal.stdout.isTTY === true &&
+    terminal.stderr.isTTY === true
+  );
+}
+
 async function launch(
   request: DesktopRequest,
   output: CliOutput,
   dependencies: CliDependencies,
+  argv: readonly string[],
 ): Promise<number> {
   if (dependencies.launchViewer !== undefined) {
     return runViewer(dependencies.launchViewer, request, output);
@@ -224,11 +254,18 @@ async function launch(
     case 'invalid-override':
       output.error(`Error: SYNORA_DESKTOP_PATH ${detection.reason}`);
       return EXIT_FAILURE;
-    default:
-      unavailableDiagnostic(detection, (dependencies.cliVersion ?? readCliVersion)()).forEach(
-        (line) => output.error(line),
-      );
+    default: {
+      const version = (dependencies.cliVersion ?? readCliVersion)();
+      if (offersDownload(detection, desktop.env, dependencies.terminal ?? process)) {
+        const { offerDownload } = await import('./desktop/download.js');
+        return offerDownload(
+          { detection, version, argv, output },
+          { env: desktop.env, ...dependencies.download },
+        );
+      }
+      unavailableDiagnostic(detection, version).forEach((line) => output.error(line));
       return EXIT_UNAVAILABLE;
+    }
   }
 }
 
@@ -283,8 +320,8 @@ async function dispatch(
     }
     const [target] = targets;
     return target === undefined
-      ? launch({ directory: null, view: null }, output, dependencies)
-      : visualize(target, null, output, dependencies);
+      ? launch({ directory: null, view: null }, output, dependencies, argv)
+      : visualize(target, null, output, dependencies, argv);
   }
   if (dir !== undefined) {
     return usageError(output, '"--dir" is only used with "open"');
@@ -299,7 +336,7 @@ async function dispatch(
         `"visualize" expects 0 argument(s) after the directory, got ${rest.length}`,
       );
     }
-    return visualize(directory, 'graph', output, dependencies);
+    return visualize(directory, 'graph', output, dependencies, argv);
   }
   const command = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (command === undefined) {

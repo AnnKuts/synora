@@ -20,7 +20,7 @@ export function readCliVersion(
   }
 }
 
-interface Description {
+export interface Description {
   reason: string;
   details: string[];
   advice: string;
@@ -38,7 +38,7 @@ function listed({ location, unreadable }: IncompatibleCandidate): string {
   return `  ${location.path}: ${unreadable === null ? found(location) : unreadableReason(unreadable)}`;
 }
 
-function describe(detection: DesktopUnavailable, version: string): Description {
+export function describe(detection: DesktopUnavailable, version: string): Description {
   const install = `Install Synora Desktop ${version} from the release page below`;
   switch (detection.status) {
     case 'unsupported':
