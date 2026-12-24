@@ -52,15 +52,20 @@ Commands:
   components <directory>             list weakly connected components
   cycles <directory>                 show one directed cycle, if any
   visualize <directory>              open <directory> in Synora Desktop, in Graph View
-  open [directory]                   open Synora Desktop: the welcome screen, or <directory>
-                                     as the vault (also: open --dir <directory>)
+  open [directory]                   open <directory> as the vault in Synora Desktop
+                                     (also: open --dir <directory>); without a directory,
+                                     show the welcome screen, or bring a running Synora
+                                     Desktop to the front
 
 Notes are identified by their path relative to <directory>, e.g. CS/Algorithms.md.
 Every command builds the graph from <directory> again; nothing is stored between runs.
 
 Synora Desktop is taken from SYNORA_DESKTOP_PATH (an app or executable), a built
-repository checkout, or /Applications/synora.app, then ~/Applications/synora.app.
-The command returns once Synora Desktop has started.
+repository checkout, or the first compatible app of /Applications/synora.app and
+~/Applications/synora.app.
+open and visualize return once Synora Desktop has started or the request has been
+passed to the running Synora Desktop. Exit 0 does not mean the folder was opened:
+the app may ask about unsaved changes and reports problems in its own window.
 
 Options:
   -h, --help                         show this help

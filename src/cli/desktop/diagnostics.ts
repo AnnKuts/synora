@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { DesktopLocation, DesktopUnavailable } from './discover.js';
+import type { DesktopLocation, DesktopUnavailable, IncompatibleCandidate } from './discover.js';
 
 export const RELEASES_PAGE = 'https://github.com/AnnKuts/synora/releases';
 
@@ -20,40 +20,78 @@ export function readCliVersion(
   }
 }
 
-function describe(detection: DesktopUnavailable, version: string): [string, string] {
+interface Description {
+  reason: string;
+  details: string[];
+  advice: string;
+}
+
+function unreadableReason(unreadable: string): string {
+  return `cannot be checked for compatibility (${unreadable})`;
+}
+
+function found({ version, protocol }: DesktopLocation): string {
+  return `version ${version ?? 'unknown'}, launch protocol ${protocol ?? 0}`;
+}
+
+function listed({ location, unreadable }: IncompatibleCandidate): string {
+  return `  ${location.path}: ${unreadable === null ? found(location) : unreadableReason(unreadable)}`;
+}
+
+function describe(detection: DesktopUnavailable, version: string): Description {
   const install = `Install Synora Desktop ${version} from the release page below`;
   switch (detection.status) {
     case 'unsupported':
-      return [
-        `there is no Synora Desktop build for ${detection.platform}`,
-        'Set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable to use one anyway.',
-      ];
+      return {
+        reason: `there is no Synora Desktop build for ${detection.platform}`,
+        details: [],
+        advice: 'Set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable to use one anyway.',
+      };
     case 'missing':
-      return [
-        `no installed app was found (searched: ${detection.searched.join(', ')})`,
-        `${install}, or set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable.`,
-      ];
+      return {
+        reason: `no installed app was found (searched: ${detection.searched.join(', ')})`,
+        details: [],
+        advice: `${install}, or set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable.`,
+      };
     case 'incompatible': {
-      const { location } = detection;
-      const replace = `${install} and replace the app at ${location.path} with it (quit the old app first); this CLI leaves the existing installation untouched.`;
-      if (detection.unreadable !== null) {
-        return [
-          `the app at ${location.path} cannot be checked for compatibility (${detection.unreadable})`,
-          replace,
-        ];
+      const { candidates, requiredProtocol } = detection;
+      const [first] = candidates;
+      if (candidates.length === 1 && first !== undefined) {
+        const { path } = first.location;
+        if (first.location.kind === 'override') {
+          const which =
+            first.unreadable === null
+              ? `is too old for this CLI (${found(first.location)}, required ${requiredProtocol})`
+              : unreadableReason(first.unreadable);
+          return {
+            reason: `SYNORA_DESKTOP_PATH points to ${path}, which ${which}`,
+            details: [],
+            advice: `Point SYNORA_DESKTOP_PATH to a Synora Desktop app with launch protocol ${requiredProtocol} or later, or unset it to use the installed app.`,
+          };
+        }
+        return {
+          reason:
+            first.unreadable === null
+              ? `the app at ${path} (version ${first.location.version ?? 'unknown'}) is too old for this CLI (launch protocol ${first.location.protocol ?? 0}, required ${requiredProtocol})`
+              : `the app at ${path} ${unreadableReason(first.unreadable)}`,
+          details: [],
+          advice: `${install} and replace the app at ${path} with it (quit the old app first); this CLI leaves the existing installation untouched.`,
+        };
       }
-      return [
-        `the app at ${location.path} (version ${location.version ?? 'unknown'}) is too old for this CLI (launch protocol ${location.protocol ?? 0}, required ${detection.requiredProtocol})`,
-        replace,
-      ];
+      return {
+        reason: `none of the installed apps can be used by this CLI (required launch protocol ${requiredProtocol}):`,
+        details: candidates.map(listed),
+        advice: `${install} and replace one of these apps with it (quit the old app first); this CLI leaves the existing installations untouched.`,
+      };
     }
   }
 }
 
 export function unavailableDiagnostic(detection: DesktopUnavailable, version: string): string[] {
-  const [reason, advice] = describe(detection, version);
+  const { reason, details, advice } = describe(detection, version);
   return [
     `Error: Synora Desktop is not available: ${reason}`,
+    ...details,
     advice,
     `  CLI version:  ${version}`,
     `  Platform:     ${detection.platform}`,

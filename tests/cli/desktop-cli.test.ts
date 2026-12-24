@@ -60,6 +60,23 @@ function plutil(protocol: string | null, version = '0.2.0'): CommandRunner {
   };
 }
 
+function plutilByBundle(
+  bundles: Record<string, { version: string; protocol: string | null } | null>,
+): CommandRunner {
+  return (command, args) => {
+    const bundle = Object.keys(bundles).find(
+      (path) => args.at(-1) === `${path}/Contents/Info.plist`,
+    );
+    const values = bundle === undefined ? null : bundles[bundle];
+    if (command !== 'plutil' || values === null || values === undefined) {
+      return { status: 1, stdout: '' };
+    }
+    return plutil(values.protocol, values.version)(command, args);
+  };
+}
+
+const HOME_APP = `${HOME}/Applications/synora.app`;
+
 interface Scenario {
   entries?: Record<string, EntryKind>;
   env?: NodeJS.ProcessEnv;
@@ -224,6 +241,144 @@ describe('synora open with SYNORA_DESKTOP_PATH', () => {
   });
 });
 
+describe('apps in /Applications and ~/Applications (CP-B decision: first compatible wins)', () => {
+  const both = { [APP]: 'directory' as const, [HOME_APP]: 'directory' as const };
+
+  it('launches the compatible ~/Applications app when the /Applications app is incompatible', async () => {
+    const { deps, spawned } = desktop({
+      entries: both,
+      run: plutilByBundle({
+        [APP]: { version: '0.1.1-beta', protocol: null },
+        [HOME_APP]: { version: '0.2.0', protocol: '1' },
+      }),
+    });
+    expect(await run(['open', vault], { desktop: deps })).toEqual({
+      code: EXIT_OK,
+      out: [],
+      error: [],
+    });
+    expect(spawned.map(({ command, args }) => [command, ...args])).toEqual([
+      [`${HOME_APP}/Contents/MacOS/synora`, '--dir', vault],
+    ]);
+  });
+
+  it('launches the /Applications app when both are compatible', async () => {
+    const { deps, spawned } = desktop({
+      entries: both,
+      run: plutilByBundle({
+        [APP]: { version: '0.2.0', protocol: '1' },
+        [HOME_APP]: { version: '0.2.0', protocol: '1' },
+      }),
+    });
+    expect((await run(['open'], { desktop: deps })).code).toBe(EXIT_OK);
+    expect(spawned.map(({ command }) => command)).toEqual([EXECUTABLE]);
+  });
+
+  it('exits 69 listing both apps when neither is compatible', async () => {
+    const { deps, spawned } = desktop({
+      entries: both,
+      run: plutilByBundle({ [APP]: { version: '0.1.1-beta', protocol: null }, [HOME_APP]: null }),
+    });
+    expect(await run(['visualize', vault], { desktop: deps })).toEqual({
+      code: EXIT_UNAVAILABLE,
+      out: [],
+      error: [
+        'Error: Synora Desktop is not available: none of the installed apps can be used by this CLI (required launch protocol 1):',
+        `  ${APP}: version 0.1.1-beta, launch protocol 0`,
+        `  ${HOME_APP}: cannot be checked for compatibility (CFBundleShortVersionString cannot be read from ${HOME_APP}/Contents/Info.plist)`,
+        `Install Synora Desktop ${VERSION} from the release page below and replace one of these apps with it (quit the old app first); this CLI leaves the existing installations untouched.`,
+        ...footer('darwin-arm64'),
+      ],
+    });
+    expect(spawned).toEqual([]);
+  });
+});
+
+describe('SYNORA_DESKTOP_PATH diagnostics (CP-B decision)', () => {
+  const custom = '/custom/synora.app';
+  const bundle = {
+    [custom]: 'directory' as const,
+    [`${custom}/Contents/MacOS/synora`]: 'executable' as const,
+    ...installed,
+  };
+  const advice =
+    'Point SYNORA_DESKTOP_PATH to a Synora Desktop app with launch protocol 1 or later, or unset it to use the installed app.';
+
+  it.each<[string, CommandRunner, string]>([
+    [
+      'an incompatible bundle',
+      plutilByBundle({ [custom]: { version: '0.1.1-beta', protocol: null } }),
+      `SYNORA_DESKTOP_PATH points to ${custom}, which is too old for this CLI (version 0.1.1-beta, launch protocol 0, required 1)`,
+    ],
+    [
+      'an unreadable bundle',
+      plutilByBundle({ [custom]: null, [APP]: { version: '0.2.0', protocol: '1' } }),
+      `SYNORA_DESKTOP_PATH points to ${custom}, which cannot be checked for compatibility (CFBundleShortVersionString cannot be read from ${custom}/Contents/Info.plist)`,
+    ],
+  ])(
+    'names the variable, the path and the reason for %s, even with a compatible installed app',
+    async (_case, plist, reason) => {
+      const { deps, spawned } = desktop({
+        entries: bundle,
+        env: { SYNORA_DESKTOP_PATH: custom },
+        run: plist,
+      });
+      expect(await run(['open', vault], { desktop: deps })).toEqual({
+        code: EXIT_UNAVAILABLE,
+        out: [],
+        error: [
+          `Error: Synora Desktop is not available: ${reason}`,
+          advice,
+          ...footer('darwin-arm64'),
+        ],
+      });
+      expect(spawned).toEqual([]);
+    },
+  );
+
+  it.each<[string, Record<string, EntryKind>, string, string]>([
+    ['missing', installed, '/gone/synora.app', 'points to nothing: /gone/synora.app'],
+    [
+      'not executable',
+      { '/tmp/notes.txt': 'file', ...installed },
+      '/tmp/notes.txt',
+      'is not executable: /tmp/notes.txt',
+    ],
+    [
+      'a bundle without its executable',
+      { [custom]: 'directory', ...installed },
+      custom,
+      `does not contain the executable ${custom}/Contents/MacOS/synora`,
+    ],
+  ])(
+    'keeps the exit-1 message for an override that is %s',
+    async (_case, entries, path, reason) => {
+      const { deps, spawned } = desktop({ entries, env: { SYNORA_DESKTOP_PATH: path } });
+      expect(await run(['open', vault], { desktop: deps })).toEqual({
+        code: EXIT_FAILURE,
+        out: [],
+        error: [`Error: SYNORA_DESKTOP_PATH ${reason}`],
+      });
+      expect(spawned).toEqual([]);
+    },
+  );
+
+  it('launches an override executable without a protocol check', async () => {
+    const commands: string[] = [];
+    const { deps, spawned } = desktop({
+      entries: { '/opt/synora': 'executable', ...installed },
+      env: { SYNORA_DESKTOP_PATH: '/opt/synora' },
+      run: (command, args) => {
+        commands.push(command);
+        return plutil(null, '0.1.1-beta')(command, args);
+      },
+    });
+    expect((await run(['open', vault], { desktop: deps })).code).toBe(EXIT_OK);
+    expect(spawned.map(({ command }) => command)).toEqual(['/opt/synora']);
+    expect(commands).not.toContain('plutil');
+  });
+});
+
 describe('development checkout (AC-24.1, AC-25.3)', () => {
   const prepare = vi.mocked(defaultViewerLauncher);
 
@@ -377,5 +532,22 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
     expect(HELP).toContain('SYNORA_DESKTOP_PATH');
     expect(HELP).toContain('69 Synora Desktop not available');
     expect(HELP).toContain('in Graph View');
+  });
+
+  it('says what exit 0 of open and visualize means and what open without a directory does (CP-B)', () => {
+    const text = HELP.replace(/\s+/g, ' ');
+    expect(text).toContain(
+      'open and visualize return once Synora Desktop has started or the request has been passed to the running Synora Desktop.',
+    );
+    expect(text).toContain(
+      'Exit 0 does not mean the folder was opened: the app may ask about unsaved changes and reports problems in its own window.',
+    );
+    expect(text).toContain(
+      'without a directory, show the welcome screen, or bring a running Synora Desktop to the front',
+    );
+    expect(text).toContain(
+      'the first compatible app of /Applications/synora.app and ~/Applications/synora.app',
+    );
+    expect(text).not.toContain('returns once Synora Desktop has started.');
   });
 });

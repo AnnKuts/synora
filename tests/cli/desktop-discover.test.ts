@@ -178,37 +178,129 @@ describe('detectDesktop — compatibility (AC-24.3)', () => {
     ],
   ])('%s', (_case, reading, status, unreadable) => {
     const result = detectDesktop(
-      deps(installed, { platforms: { 'fake-cpu': fakeAdapter({ '/opt/first': reading }) } }),
+      deps(
+        { '/opt/first': 'directory' },
+        { platforms: { 'fake-cpu': fakeAdapter({ '/opt/first': reading }) } },
+      ),
     );
     expect(result.status).toBe(status);
     if (result.status === 'incompatible') {
       expect(result).toEqual({
         status: 'incompatible',
         platform: 'fake-cpu',
-        location: location(
-          'installed',
-          '/opt/first',
-          '/opt/first/bin/synora',
-          reading.version,
-          reading.readable ? reading.protocol : null,
-        ),
         requiredProtocol: 1,
-        unreadable,
+        candidates: [
+          {
+            location: location(
+              'installed',
+              '/opt/first',
+              '/opt/first/bin/synora',
+              reading.version,
+              reading.readable ? reading.protocol : null,
+            ),
+            unreadable,
+          },
+        ],
       });
     }
   });
 
-  it('decides on the first installed app and does not look further (first match wins)', () => {
+  it('skips an incompatible first candidate (CP-B decision: first compatible installation wins)', () => {
+    const read: string[] = [];
+    const adapter = fakeAdapter({
+      '/opt/first': { readable: true, version: '0.1.0', protocol: 0 },
+    });
+    const result = detectDesktop(
+      deps(installed, {
+        platforms: {
+          'fake-cpu': {
+            ...adapter,
+            readProtocol: (candidate, run) => {
+              read.push(candidate);
+              return adapter.readProtocol(candidate, run);
+            },
+          },
+        },
+      }),
+    );
+    expect(result).toEqual({
+      status: 'found',
+      location: location('installed', `${HOME}/second`, `${HOME}/second/bin/synora`, '9.9.9', 1),
+    });
+    expect(read).toEqual(['/opt/first', `${HOME}/second`]);
+  });
+
+  it('stops at the first compatible candidate without reading the next one', () => {
+    const read: string[] = [];
+    const adapter = fakeAdapter();
+    detectDesktop(
+      deps(installed, {
+        platforms: {
+          'fake-cpu': {
+            ...adapter,
+            readProtocol: (candidate, run) => {
+              read.push(candidate);
+              return adapter.readProtocol(candidate, run);
+            },
+          },
+        },
+      }),
+    );
+    expect(read).toEqual(['/opt/first']);
+  });
+
+  it('lists all incompatible candidates when none is compatible (CP-B decision)', () => {
     const result = detectDesktop(
       deps(installed, {
         platforms: {
           'fake-cpu': fakeAdapter({
             '/opt/first': { readable: true, version: '0.1.0', protocol: 0 },
+            [`${HOME}/second`]: { readable: false, version: null, reason: 'broken plist' },
           }),
         },
       }),
     );
-    expect(result).toMatchObject({ status: 'incompatible', location: { path: '/opt/first' } });
+    expect(result).toEqual({
+      status: 'incompatible',
+      platform: 'fake-cpu',
+      requiredProtocol: 1,
+      candidates: [
+        {
+          location: location('installed', '/opt/first', '/opt/first/bin/synora', '0.1.0', 0),
+          unreadable: null,
+        },
+        {
+          location: location(
+            'installed',
+            `${HOME}/second`,
+            `${HOME}/second/bin/synora`,
+            null,
+            null,
+          ),
+          unreadable: 'broken plist',
+        },
+      ],
+    });
+  });
+
+  it('lists only the candidates that exist', () => {
+    const result = detectDesktop(
+      deps(
+        { [`${HOME}/second`]: 'directory' },
+        {
+          platforms: {
+            'fake-cpu': fakeAdapter({
+              [`${HOME}/second`]: { readable: true, version: '0.1.1', protocol: 0 },
+            }),
+          },
+        },
+      ),
+    );
+    expect(result).toMatchObject({
+      status: 'incompatible',
+      candidates: [{ location: { path: `${HOME}/second`, protocol: 0 } }],
+    });
+    expect(result.status === 'incompatible' && result.candidates).toHaveLength(1);
   });
 
   it('requires the protocol the app advertises', () => {
@@ -275,9 +367,49 @@ describe('detectDesktop — SYNORA_DESKTOP_PATH', () => {
         },
       ),
     );
-    expect(result).toMatchObject({
+    expect(result).toEqual({
       status: 'incompatible',
-      location: { kind: 'override', protocol: 0 },
+      platform: 'fake-cpu',
+      requiredProtocol: 1,
+      candidates: [
+        {
+          location: location('override', '/b/app', '/b/app/bin/synora', '0.1.1', 0),
+          unreadable: null,
+        },
+      ],
+    });
+  });
+
+  it('lets an incompatible override decide even when an installed app is compatible', () => {
+    const result = detectDesktop(
+      deps(
+        {
+          '/b/app': 'directory',
+          '/b/app/bin/synora': 'executable',
+          [DEV]: 'file',
+          '/opt/first': 'directory',
+          [`${HOME}/second`]: 'directory',
+        },
+        {
+          env: { SYNORA_DESKTOP_PATH: '/b/app' },
+          platforms: {
+            'fake-cpu': fakeAdapter({
+              '/b/app': { readable: false, version: null, reason: 'broken plist' },
+            }),
+          },
+        },
+      ),
+    );
+    expect(result).toEqual({
+      status: 'incompatible',
+      platform: 'fake-cpu',
+      requiredProtocol: 1,
+      candidates: [
+        {
+          location: location('override', '/b/app', '/b/app/bin/synora', null, null),
+          unreadable: 'broken plist',
+        },
+      ],
     });
   });
 

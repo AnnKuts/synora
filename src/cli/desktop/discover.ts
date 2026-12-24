@@ -19,14 +19,18 @@ export interface DesktopLocation {
   protocol: number | null;
 }
 
+export interface IncompatibleCandidate {
+  location: DesktopLocation;
+  unreadable: string | null;
+}
+
 export type DesktopDetection =
   | { status: 'found'; location: DesktopLocation }
   | {
       status: 'incompatible';
       platform: string;
-      location: DesktopLocation;
       requiredProtocol: number;
-      unreadable: string | null;
+      candidates: IncompatibleCandidate[];
     }
   | { status: 'missing'; platform: string; searched: string[] }
   | { status: 'unsupported'; platform: string }
@@ -50,11 +54,10 @@ export interface DiscoveryDependencies {
 
 function checkBundle(
   kind: DesktopLocation['kind'],
-  platform: string,
   path: string,
   adapter: PlatformAdapter,
   run: CommandRunner,
-): DesktopDetection {
+): { found: DesktopLocation } | { incompatible: IncompatibleCandidate } {
   const reading = adapter.readProtocol(path, run);
   const location: DesktopLocation = {
     kind,
@@ -65,24 +68,24 @@ function checkBundle(
     protocol: reading.readable ? reading.protocol : null,
   };
   if (!reading.readable) {
-    return {
-      status: 'incompatible',
-      platform,
-      location,
-      requiredProtocol: REQUIRED_LAUNCH_PROTOCOL,
-      unreadable: reading.reason,
-    };
+    return { incompatible: { location, unreadable: reading.reason } };
   }
   if (reading.protocol < REQUIRED_LAUNCH_PROTOCOL) {
-    return {
-      status: 'incompatible',
-      platform,
-      location,
-      requiredProtocol: REQUIRED_LAUNCH_PROTOCOL,
-      unreadable: null,
-    };
+    return { incompatible: { location, unreadable: null } };
   }
-  return { status: 'found', location };
+  return { found: location };
+}
+
+function incompatibleDetection(
+  platform: string,
+  candidates: IncompatibleCandidate[],
+): DesktopDetection {
+  return {
+    status: 'incompatible',
+    platform,
+    requiredProtocol: REQUIRED_LAUNCH_PROTOCOL,
+    candidates,
+  };
 }
 
 function detectOverride(
@@ -126,7 +129,10 @@ function detectOverride(
       reason: `does not contain the executable ${executable}`,
     };
   }
-  return checkBundle('override', platform, path, adapter, deps.run);
+  const checked = checkBundle('override', path, adapter, deps.run);
+  return 'found' in checked
+    ? { status: 'found', location: checked.found }
+    : incompatibleDetection(platform, [checked.incompatible]);
 }
 
 export function detectDesktop(deps: DiscoveryDependencies): DesktopDetection {
@@ -153,9 +159,17 @@ export function detectDesktop(deps: DiscoveryDependencies): DesktopDetection {
     return { status: 'unsupported', platform };
   }
   const searched = adapter.candidates(deps.homedir);
-  const candidate = searched.find((path) => deps.inspect(path) !== null);
-  if (candidate === undefined) {
+  const incompatible: IncompatibleCandidate[] = [];
+  for (const path of searched) {
+    if (deps.inspect(path) === null) continue;
+    const checked = checkBundle('installed', path, adapter, deps.run);
+    if ('found' in checked) {
+      return { status: 'found', location: checked.found };
+    }
+    incompatible.push(checked.incompatible);
+  }
+  if (incompatible.length === 0) {
     return { status: 'missing', platform, searched };
   }
-  return checkBundle('installed', platform, candidate, adapter, deps.run);
+  return incompatibleDetection(platform, incompatible);
 }
