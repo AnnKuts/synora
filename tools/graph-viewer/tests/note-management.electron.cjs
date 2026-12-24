@@ -1,5 +1,5 @@
-// Run with Electron after build:desktop. Only the OS pickers and Trash are substituted.
-const { app, dialog, shell } = require('electron');
+// Run with Electron after build:desktop. Only the OS pickers and Trash are substituted; note reads are delayed.
+const { app, dialog, ipcMain, shell } = require('electron');
 const fs = require('node:fs');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
@@ -25,6 +25,21 @@ process.stdout.write = (chunk, ...rest) => {
   if (String(chunk).startsWith('synora: ')) scans += 1;
   return writeOut(chunk, ...rest);
 };
+const READ_NOTE_CHANNEL = 'synora:read-note';
+const READ_LATENCY_MS = 150;
+let lateReads = 0;
+const handle = ipcMain.handle.bind(ipcMain);
+ipcMain.handle = (channel, listener) =>
+  handle(
+    channel,
+    channel === READ_NOTE_CHANNEL
+      ? async (...args) => {
+          await new Promise((resolve) => setTimeout(resolve, READ_LATENCY_MS));
+          lateReads += 1;
+          return listener(...args);
+        }
+      : listener,
+  );
 shell.trashItem = async (path) => {
   assert.equal(path, join(first, 'Named.md'));
   fs.unlinkSync(path);
@@ -223,7 +238,7 @@ async function handOffScenarios(window) {
     `
     await until(() => one('[title="Root copy.md"]'), 'Root copy row');
     one('[title="Root copy.md"]').click();
-    await until(() => button('Edit'), 'Edit');
+    await until(() => button('Edit') && !button('Edit').disabled, 'Edit');
     button('Edit').click();
     await until(() => one('textarea'), 'editor');
     const original = one('textarea').value;
@@ -285,7 +300,7 @@ async function handOffScenarios(window) {
     const during = pressed();
     button('Open note').click();
     await until(() => pressed() !== 'Graph', 'leaving the one-shot Graph View');
-    await until(() => button('Edit'), 'opened note');
+    await until(() => button('Edit') && !button('Edit').disabled, 'opened note');
     return {
       during,
       pressed: pressed(),
@@ -339,6 +354,7 @@ app.once('browser-window-created', (_, window) => {
         'Nested.md',
       ]);
       await handOffScenarios(window);
+      assert.ok(lateReads > 0, 'note reads were not delayed: the read channel name changed');
       console.log('Note management Electron scenarios passed');
       clearTimeout(guard);
       cleanup();
