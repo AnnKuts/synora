@@ -678,11 +678,13 @@ export function App({
     }
   };
   const showRequestedView = (view: LaunchView | null) => {
-    const next = requestedLayout(layout, storedMode.current, view);
-    if (next.layout !== layout) {
-      storedMode.current = next.storedMode;
-      setLayout(next.layout);
-    }
+    setLayout((current) => {
+      const next = requestedLayout(current, storedMode.current, view);
+      if (next.layout !== current) {
+        storedMode.current = next.storedMode;
+      }
+      return next.layout;
+    });
   };
   const openRequested = async (request: OpenRequest) => {
     const openAt = switching?.controls.openVaultAt;

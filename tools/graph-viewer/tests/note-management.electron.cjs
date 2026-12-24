@@ -274,6 +274,35 @@ async function handOffScenarios(window) {
   assert.deepEqual(welcome, { vault: 'First', saved: original.mode });
   assert.equal(scans, before.scans + 1);
   assert.equal(prompts, before.prompts);
+
+  const reopened = await inRenderer(
+    window,
+    `
+    await until(() => one('[title="Root copy.md"]'), 'Root copy row in First');
+    one('[title="Root copy.md"]').click();
+    one('.toolbar [title="Show the details panel"]')?.click();
+    await until(() => button('Open note'), 'Open note in details');
+    const during = pressed();
+    button('Open note').click();
+    await until(() => pressed() !== 'Graph', 'leaving the one-shot Graph View');
+    await until(() => button('Edit'), 'opened note');
+    return {
+      during,
+      pressed: pressed(),
+      saved: savedMode(),
+      active: one('.tree-row.active')?.title,
+    };
+  `,
+  );
+  assert.deepEqual(reopened, {
+    during: 'Graph',
+    pressed: 'Split',
+    saved: original.mode,
+    active: 'Root copy.md',
+  });
+  assert.equal(original.mode, 'split');
+  assert.equal(scans, before.scans + 1);
+  assert.equal(prompts, before.prompts);
 }
 
 let activeWindow = null;
