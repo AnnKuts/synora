@@ -105,11 +105,14 @@ export interface ProfileLocation {
   explicit: boolean;
   appData: string;
   userData: string;
-  defaultUserData: string;
+  defaultNames: readonly string[];
 }
 
 export function developmentUserData(location: ProfileLocation): string | null {
-  return location.packaged || location.explicit || location.userData !== location.defaultUserData
+  const atDefault = location.defaultNames.some(
+    (name) => location.userData === join(location.appData, name),
+  );
+  return location.packaged || location.explicit || !atDefault
     ? null
     : join(location.appData, DEVELOPMENT_PROFILE);
 }

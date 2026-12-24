@@ -73,14 +73,14 @@ const rendererRoot = join(__dirname, '..', 'desktop');
 const preloadScript = join(__dirname, 'preload.cjs');
 const appIcon = join(__dirname, APP_ICON);
 
-const defaultUserData = join(app.getPath('appData'), app.getName());
+const initialName = app.getName();
 app.setName('synora');
 const developmentProfile = developmentUserData({
   packaged: app.isPackaged,
   explicit: app.commandLine.hasSwitch('user-data-dir'),
   appData: app.getPath('appData'),
   userData: app.getPath('userData'),
-  defaultUserData,
+  defaultNames: [initialName, app.getName()],
 });
 if (developmentProfile !== null) {
   app.setPath('userData', developmentProfile);

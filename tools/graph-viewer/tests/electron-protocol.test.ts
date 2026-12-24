@@ -353,25 +353,52 @@ describe('already open vault (CP-B finding 2)', () => {
 });
 
 describe('development profile (AC-25.7)', () => {
+  const appData = '/Users/me/Library/Application Support';
+  const devProfile = join(appData, DEVELOPMENT_PROFILE);
   const location = {
     packaged: false,
     explicit: false,
-    appData: '/Users/me/Library/Application Support',
-    userData: '/Users/me/Library/Application Support/Electron',
-    defaultUserData: '/Users/me/Library/Application Support/Electron',
+    appData,
+    userData: join(appData, 'synora'),
+    defaultNames: ['Electron', 'synora'],
   };
 
-  it('moves an unpackaged build with the default profile to synora-dev', () => {
-    expect(developmentUserData(location)).toBe(
-      join('/Users/me/Library/Application Support', DEVELOPMENT_PROFILE),
-    );
+  it('moves an unpackaged build named Electron before setName to synora-dev', () => {
     expect(DEVELOPMENT_PROFILE).toBe('synora-dev');
+    expect(developmentUserData(location)).toBe('/Users/me/Library/Application Support/synora-dev');
   });
 
-  it('keeps the packaged profile, --user-data-dir and a profile set before main runs', () => {
+  it('moves an unpackaged build whose profile was fixed under the pre-setName name', () => {
+    expect(developmentUserData({ ...location, userData: join(appData, 'Electron') })).toBe(
+      devProfile,
+    );
+  });
+
+  it('moves an unpackaged build that already had the name synora', () => {
+    expect(developmentUserData({ ...location, defaultNames: ['synora', 'synora'] })).toBe(
+      devProfile,
+    );
+  });
+
+  it('keeps the packaged profile untouched', () => {
+    expect(
+      developmentUserData({ ...location, packaged: true, defaultNames: ['synora', 'synora'] }),
+    ).toBeNull();
     expect(developmentUserData({ ...location, packaged: true })).toBeNull();
+  });
+
+  it('keeps a profile chosen with --user-data-dir', () => {
+    expect(
+      developmentUserData({ ...location, explicit: true, userData: '/tmp/synora-smoke/profile' }),
+    ).toBeNull();
     expect(developmentUserData({ ...location, explicit: true })).toBeNull();
-    expect(developmentUserData({ ...location, userData: '/tmp/e2e/profile' })).toBeNull();
+  });
+
+  it('keeps a profile the E2E harness set before main runs', () => {
+    expect(
+      developmentUserData({ ...location, userData: '/private/tmp/synora-e2e-abc/profile' }),
+    ).toBeNull();
+    expect(developmentUserData({ ...location, userData: join(appData, 'Other') })).toBeNull();
   });
 });
 
