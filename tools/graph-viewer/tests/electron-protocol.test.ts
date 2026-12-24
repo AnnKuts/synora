@@ -10,9 +10,12 @@ import {
   LAUNCH_PROTOCOL,
   launchRequest,
   rendererUrl,
+  routeLaunch,
   secondInstanceRequest,
   singleInstanceData,
   graphRequestHandler,
+  incompatibleLaunchNotice,
+  isOpenVaultRoot,
   isTrustedSender,
   noteRequestHandlers,
   RENDERER_ENTRY,
@@ -232,6 +235,7 @@ describe('launchRequest (AC-25.1, AC-25.2, AC-25.6)', () => {
     expect(launchRequest({ protocol: 2, directory: '/v', view: 'graph' })).toEqual({
       directory: null,
       view: null,
+      incompatibleProtocol: 2,
     });
     expect(launchRequest({ protocol: 1, directory: 'relative/v', view: 'graph' })).toEqual({
       directory: null,
@@ -243,6 +247,108 @@ describe('launchRequest (AC-25.1, AC-25.2, AC-25.6)', () => {
       view: null,
     });
     expect(launchRequest(null)).toEqual({ directory: null, view: null });
+  });
+});
+
+describe('a launch from another protocol version (CP-B finding 3)', () => {
+  const app = '/Applications/synora.app/Contents/MacOS/synora';
+
+  it('reports the other protocol number instead of dropping the request silently', () => {
+    for (const protocol of [0, 2, 3, 1.5]) {
+      const request = launchRequest({ protocol, directory: '/v', view: 'graph' });
+
+      expect(request).toEqual({ directory: null, view: null, incompatibleProtocol: protocol });
+      expect(secondInstanceRequest([app], { protocol, directory: '/v', view: null })).toEqual(
+        request,
+      );
+    }
+  });
+
+  it('keeps a missing or non-numeric protocol as an empty request without a notice', () => {
+    for (const protocol of [undefined, '1', '2', null, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(launchRequest({ protocol, directory: '/v', view: 'graph' })).toEqual({
+        directory: null,
+        view: null,
+      });
+    }
+    expect(launchRequest({ protocol: 1, directory: '/v', view: 'graph' })).toEqual({
+      directory: '/v',
+      view: 'graph',
+    });
+  });
+
+  it('builds the notice that names the protocol and tells the user what to do', () => {
+    expect(incompatibleLaunchNotice(2)).toEqual({
+      type: 'warning',
+      message: 'A request from another Synora version (launch protocol 2) was ignored.',
+      detail: 'Quit Synora and run the command again.',
+    });
+  });
+});
+
+describe('routing a second launch in main (CP-B finding 3)', () => {
+  const route = (additionalData: unknown) => {
+    const notices: unknown[] = [];
+    const opened: unknown[] = [];
+    routeLaunch(secondInstanceRequest(['/synora'], additionalData), {
+      showNotice: (notice) => notices.push(notice),
+      open: (request) => opened.push(request),
+    });
+    return { notices, opened };
+  };
+
+  it('shows the notice once and opens nothing for another protocol number', () => {
+    expect(route({ protocol: 2, directory: '/v', view: 'graph' })).toEqual({
+      notices: [incompatibleLaunchNotice(2)],
+      opened: [],
+    });
+  });
+
+  it('opens a request of this protocol without a notice', () => {
+    expect(route({ protocol: 1, directory: '/v b', view: 'graph' })).toEqual({
+      notices: [],
+      opened: [{ directory: '/v b', view: 'graph' }],
+    });
+  });
+
+  it('neither opens nor notifies for a launch without a directory or without data', () => {
+    expect(route({ protocol: 1, directory: null, view: 'graph' })).toEqual({
+      notices: [],
+      opened: [],
+    });
+    expect(route(undefined)).toEqual({ notices: [], opened: [] });
+    expect(route({ directory: '/v' })).toEqual({ notices: [], opened: [] });
+  });
+});
+
+describe('already open vault (CP-B finding 2)', () => {
+  it('matches the open root only for the same bytes', () => {
+    const nfc = '/Users/me/Caf\u00e9';
+    const nfd = '/Users/me/Cafe\u0301';
+
+    expect(isOpenVaultRoot(nfc, nfc)).toBe(true);
+    expect(isOpenVaultRoot(nfc, `${nfc}/`)).toBe(true);
+    expect(isOpenVaultRoot(nfc, nfd)).toBe(false);
+    expect(isOpenVaultRoot(nfd, nfc)).toBe(false);
+    expect(isOpenVaultRoot('/notes/a', '/notes/b')).toBe(false);
+    expect(isOpenVaultRoot('/notes/a', '/notes/A')).toBe(false);
+    expect(isOpenVaultRoot(null, '/notes/a')).toBe(false);
+  });
+
+  it('answers only a trusted page with one absolute directory', async () => {
+    const trusted = { senderFrame: { url: RENDERER_ENTRY } };
+    const handler = directoryRequestHandler(
+      async (directory) => isOpenVaultRoot('/notes/a', directory),
+      undefined,
+    );
+
+    expect(await handler(trusted, '/notes/a')).toBe(true);
+    expect(await handler(trusted, '/notes/b')).toBe(false);
+    await expect(
+      handler({ senderFrame: { url: 'https://example.com/' } }, '/notes/a'),
+    ).rejects.toThrow('untrusted');
+    await expect(handler(trusted, 'notes/a')).rejects.toThrow('one absolute directory');
+    await expect(handler(trusted)).rejects.toThrow('one absolute directory');
   });
 });
 

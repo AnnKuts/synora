@@ -32,6 +32,7 @@ export interface VaultControls {
   confirmUnsaved(): Promise<UnsavedChoice>;
   onMenuAction(listener: (action: VaultAction) => void): () => void;
   openVaultAt?(directory: string): Promise<VaultOpenResult>;
+  isOpenVault?(directory: string): Promise<boolean>;
   onOpenRequest?(listener: (request: OpenRequest) => void): () => void;
 }
 

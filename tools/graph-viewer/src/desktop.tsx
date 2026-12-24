@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import { Welcome } from './components/Welcome.js';
 import type { NoteContent } from './note-source.js';
-import { type LaunchView, startupView } from './open-request.js';
+import { type LaunchView, startupView, withoutView } from './open-request.js';
 import { loadInterfaceFonts } from './fonts.js';
 import './fonts.css';
 import type { GraphSnapshot } from './snapshot.js';
@@ -64,11 +64,16 @@ function Desktop({
   );
 }
 
+const initialView = startupView(window.location.search);
+if (initialView !== null) {
+  window.history.replaceState(window.history.state, '', withoutView(window.location.href));
+}
+
 Promise.all([window.synora.getGraph(), loadInterfaceFonts()]).then(
   ([snapshot]) =>
     root.render(
       <StrictMode>
-        <Desktop initial={snapshot} initialView={startupView(window.location.search)} />
+        <Desktop initial={snapshot} initialView={initialView} />
       </StrictMode>,
     ),
   (error: unknown) =>

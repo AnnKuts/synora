@@ -11,6 +11,7 @@ import {
   CREATE_VAULT_CHANNEL,
   START_NOTE_CHANNEL,
   GET_GRAPH_CHANNEL,
+  IS_OPEN_VAULT_CHANNEL,
   LIST_FOLDERS_CHANNEL,
   MENU_ACTION_CHANNEL,
   OPEN_REQUEST_CHANNEL,
@@ -45,6 +46,7 @@ const api: SynoraDesktopApi = {
   saveNote: (id, text, baseline) => ipcRenderer.invoke(SAVE_NOTE_CHANNEL, id, text, baseline),
   openVault: () => ipcRenderer.invoke(OPEN_VAULT_CHANNEL),
   openVaultAt: (directory) => ipcRenderer.invoke(OPEN_VAULT_AT_CHANNEL, directory),
+  isOpenVault: (directory) => ipcRenderer.invoke(IS_OPEN_VAULT_CHANNEL, directory),
   onOpenRequest: (listener) => {
     openListener = listener;
     queueMicrotask(() => {

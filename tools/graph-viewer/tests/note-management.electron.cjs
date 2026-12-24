@@ -14,7 +14,17 @@ app.setPath('documents', root);
 delete process.env.SYNORA_VIEWER_URL;
 const choices = [first, second];
 dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [choices.shift()] });
-dialog.showMessageBox = async () => ({ response: 0 });
+let prompts = 0;
+dialog.showMessageBox = async () => {
+  prompts += 1;
+  return { response: 0 };
+};
+let scans = 0;
+const writeOut = process.stdout.write.bind(process.stdout);
+process.stdout.write = (chunk, ...rest) => {
+  if (String(chunk).startsWith('synora: ')) scans += 1;
+  return writeOut(chunk, ...rest);
+};
 shell.trashItem = async (path) => {
   assert.equal(path, join(first, 'Named.md'));
   fs.unlinkSync(path);
@@ -182,6 +192,90 @@ async function exercise() {
   return (await window.synora.getGraph()).notes.map((n) => n.id);
 }
 
+const RENDERER_HELPERS = `
+  const one = (selector) => document.querySelector(selector);
+  const button = (text) =>
+    Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === text);
+  const until = async (fn, description) => {
+    const end = performance.now() + 7000;
+    while (!fn()) {
+      if (performance.now() > end) throw Error('Waiting for ' + description);
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+  };
+  const pressed = () =>
+    Array.from(document.querySelectorAll('[aria-label="View"] button[aria-pressed="true"]'))
+      .map((b) => b.textContent.trim())
+      .join('|');
+  const savedMode = () => JSON.parse(localStorage.getItem('synora.layout.v4') ?? '{}').graphMode;
+  const type = (value) => {
+    const el = one('textarea');
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+`;
+const inRenderer = (window, body) =>
+  window.webContents.executeJavaScript('(async () => {' + RENDERER_HELPERS + body + '})()');
+
+async function handOffScenarios(window) {
+  const original = await inRenderer(
+    window,
+    `
+    await until(() => one('[title="Root copy.md"]'), 'Root copy row');
+    one('[title="Root copy.md"]').click();
+    await until(() => button('Edit'), 'Edit');
+    button('Edit').click();
+    await until(() => one('textarea'), 'editor');
+    const original = one('textarea').value;
+    type('unsaved hand-off edit');
+    await until(() => one('.note-title-row .dirty-mark'), 'dirty mark');
+    return { original, mode: savedMode(), pressed: pressed() };
+  `,
+  );
+  assert.equal(original.pressed, 'Split');
+  const before = { prompts, scans };
+  window.webContents.send('desktop:open-request', { directory: second, view: 'graph' });
+  const shown = await inRenderer(
+    window,
+    `
+    await until(() => pressed() === 'Graph', 'Graph after same-vault hand-off');
+    const saved = savedMode();
+    button('Split').click();
+    await until(() => one('textarea'), 'editor after Split');
+    return {
+      saved,
+      text: one('textarea').value,
+      active: one('.tree-row.active')?.title,
+      dirty: !!one('.note-title-row .dirty-mark'),
+    };
+  `,
+  );
+  assert.deepEqual(shown, {
+    saved: original.mode,
+    text: 'unsaved hand-off edit',
+    active: 'Root copy.md',
+    dirty: true,
+  });
+  assert.deepEqual({ prompts, scans }, before);
+  assert.equal(fs.readFileSync(join(second, 'Root copy.md'), 'utf8'), 'other vault');
+
+  await inRenderer(window, `type(${JSON.stringify(original.original)});`);
+  window.webContents.send('synora:menu-action', 'close');
+  await inRenderer(window, `await until(() => one('.welcome'), 'welcome after close');`);
+  assert.deepEqual({ prompts, scans }, before);
+  window.webContents.send('desktop:open-request', { directory: first, view: 'graph' });
+  const welcome = await inRenderer(
+    window,
+    `
+    await until(() => pressed() === 'Graph', 'Graph after hand-off on Welcome');
+    return { vault: (await window.synora.getGraph()).vaultName, saved: savedMode() };
+  `,
+  );
+  assert.deepEqual(welcome, { vault: 'First', saved: original.mode });
+  assert.equal(scans, before.scans + 1);
+  assert.equal(prompts, before.prompts);
+}
+
 let activeWindow = null;
 const cleanup = () => {
   if (activeWindow && !activeWindow.isDestroyed()) activeWindow.destroy();
@@ -215,6 +309,7 @@ app.once('browser-window-created', (_, window) => {
         'Nested copy.md',
         'Nested.md',
       ]);
+      await handOffScenarios(window);
       console.log('Note management Electron scenarios passed');
       clearTimeout(guard);
       cleanup();

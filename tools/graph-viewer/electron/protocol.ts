@@ -29,7 +29,15 @@ export function directoryArgument(argv: readonly string[]): string | null {
   return value === null ? null : resolve(value);
 }
 
-export function launchRequest(source: unknown): LaunchRequest {
+export interface IncompatibleLaunch {
+  directory: null;
+  view: null;
+  incompatibleProtocol: number;
+}
+
+export function launchRequest(source: readonly string[]): LaunchRequest;
+export function launchRequest(source: unknown): LaunchRequest | IncompatibleLaunch;
+export function launchRequest(source: unknown): LaunchRequest | IncompatibleLaunch {
   if (Array.isArray(source)) {
     const argv = source.filter((item): item is string => typeof item === 'string');
     return { directory: directoryArgument(argv), view: launchView(argumentAfter(argv, '--view')) };
@@ -39,7 +47,11 @@ export function launchRequest(source: unknown): LaunchRequest {
   }
   const record = source as Record<string, unknown>;
   const directory = record['directory'];
-  if (record['protocol'] !== LAUNCH_PROTOCOL || typeof directory !== 'string') {
+  const protocol = record['protocol'];
+  if (typeof protocol === 'number' && Number.isFinite(protocol) && protocol !== LAUNCH_PROTOCOL) {
+    return { directory: null, view: null, incompatibleProtocol: protocol };
+  }
+  if (protocol !== LAUNCH_PROTOCOL || typeof directory !== 'string') {
     return { directory: null, view: null };
   }
   return {
@@ -50,6 +62,38 @@ export function launchRequest(source: unknown): LaunchRequest {
 
 export function secondInstanceRequest(_argv: readonly string[], additionalData: unknown) {
   return launchRequest(additionalData);
+}
+
+export function incompatibleLaunchNotice(protocol: number) {
+  return {
+    type: 'warning' as const,
+    message: `A request from another Synora version (launch protocol ${protocol}) was ignored.`,
+    detail: 'Quit Synora and run the command again.',
+  };
+}
+
+export type LaunchNotice = ReturnType<typeof incompatibleLaunchNotice>;
+
+export interface LaunchTargets {
+  showNotice: (notice: LaunchNotice) => void;
+  open: (request: { directory: string; view: LaunchView | null }) => void;
+}
+
+export function routeLaunch(
+  request: LaunchRequest | IncompatibleLaunch,
+  targets: LaunchTargets,
+): void {
+  if ('incompatibleProtocol' in request) {
+    targets.showNotice(incompatibleLaunchNotice(request.incompatibleProtocol));
+    return;
+  }
+  if (request.directory !== null) {
+    targets.open({ directory: request.directory, view: request.view });
+  }
+}
+
+export function isOpenVaultRoot(root: string | null, directory: string): boolean {
+  return root !== null && root === resolve(directory);
 }
 
 export function singleInstanceData(request: LaunchRequest) {

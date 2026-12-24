@@ -36,6 +36,8 @@ import {
   launchLayout,
   type Layout,
   loadLayout,
+  noteOpeningLayout,
+  requestedLayout,
   sideColumnShown,
   storedLayout,
   storeLayout,
@@ -61,7 +63,7 @@ import { emptyGraph3DMemory, type Graph3DMemory, type View, webglAvailable } fro
 import { browserStorage, load2D, load3D, store2D, store3D } from './layout-store.js';
 import type { GraphSnapshot } from './snapshot.js';
 import { tagIndex } from './tags.js';
-import { mayLeaveVault } from './vault-switch.js';
+import { handleOpenRequest, mayLeaveVault } from './vault-switch.js';
 import { type LaunchView, latestRequest, type OpenRequest } from './open-request.js';
 import { followDisk, overwrite, renameBlocker, restore } from './conflict-actions.js';
 
@@ -222,9 +224,7 @@ export function App({
     (id: string) => {
       setSelectedEdge(null);
       setGraphNodeId(id);
-      setLayout((current) =>
-        current.graphMode === 'graph' ? { ...current, graphMode: 'split' } : current,
-      );
+      setLayout((current) => noteOpeningLayout(current, storedMode.current));
       open(id);
     },
     [open],
@@ -677,28 +677,31 @@ export function App({
       finishVaultTask();
     }
   };
+  const showRequestedView = (view: LaunchView | null) => {
+    const next = requestedLayout(layout, storedMode.current, view);
+    if (next.layout !== layout) {
+      storedMode.current = next.storedMode;
+      setLayout(next.layout);
+    }
+  };
   const openRequested = async (request: OpenRequest) => {
     const openAt = switching?.controls.openVaultAt;
-    if (switching === undefined || openAt === undefined || vaultBusy.current) {
+    if (switching === undefined || openAt === undefined) {
       return;
     }
-    vaultBusy.current = true;
-    try {
-      const { controls, onChange } = switching;
-      if (
-        !vaultLeft.current &&
-        !(await mayLeaveVault(dirty, () => controls.confirmUnsaved(), saveNow))
-      ) {
-        return;
-      }
-      const result = await openAt(request.directory);
-      if (result.ok) {
-        vaultLeft.current = true;
-        onChange(result.snapshot, request.view);
-      }
-    } finally {
-      finishVaultTask();
-    }
+    const { controls, onChange } = switching;
+    await handleOpenRequest(request, {
+      busy: vaultBusy,
+      left: vaultLeft,
+      dirty,
+      confirm: () => controls.confirmUnsaved(),
+      save: saveNow,
+      openAt,
+      isOpenVault: controls.isOpenVault?.bind(controls),
+      showView: showRequestedView,
+      onChange,
+      finish: finishVaultTask,
+    });
   };
   latestOpenRequest.current = openRequested;
   const latestVaultAction = useRef(runVaultAction);

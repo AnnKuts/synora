@@ -28,6 +28,7 @@ import {
   CREATE_VAULT_CHANNEL,
   START_NOTE_CHANNEL,
   GET_GRAPH_CHANNEL,
+  IS_OPEN_VAULT_CHANNEL,
   LIST_FOLDERS_CHANNEL,
   MENU_ACTION_CHANNEL,
   OPEN_REQUEST_CHANNEL,
@@ -52,12 +53,16 @@ import {
   fileRequestHandlers,
   pathRequestHandler,
   graphRequestHandler,
+  type IncompatibleLaunch,
+  isOpenVaultRoot,
+  type LaunchNotice,
   type LaunchRequest,
   launchRequest,
   noteRequestHandlers,
   RENDERER_ENTRY,
   rendererFile,
   rendererUrl,
+  routeLaunch,
   secondInstanceRequest,
   singleInstanceData,
   vaultImageRequest,
@@ -118,7 +123,17 @@ function deliverOpenRequest(request: OpenRequest): void {
   }
 }
 
-function handOff(request: LaunchRequest): void {
+function showLaunchNotice(notice: LaunchNotice): void {
+  void app
+    .whenReady()
+    .then(() =>
+      mainWindow !== null && !mainWindow.isDestroyed()
+        ? dialog.showMessageBox(mainWindow, notice)
+        : dialog.showMessageBox(notice),
+    );
+}
+
+function handOff(request: LaunchRequest | IncompatibleLaunch): void {
   if (mainWindow !== null && !mainWindow.isDestroyed()) {
     if (mainWindow.isMinimized()) {
       mainWindow.restore();
@@ -129,13 +144,11 @@ function handOff(request: LaunchRequest): void {
   if (app.isReady()) {
     app.focus({ steal: true });
   }
-  if (request.directory !== null) {
-    openRequests.offer(
-      { directory: request.directory, view: request.view },
-      mainWindow === null || !rendererReady,
-      deliverOpenRequest,
-    );
-  }
+  routeLaunch(request, {
+    showNotice: showLaunchNotice,
+    open: (next) =>
+      openRequests.offer(next, mainWindow === null || !rendererReady, deliverOpenRequest),
+  });
 }
 
 function currentVault(): NoteService {
@@ -438,6 +451,13 @@ async function start(): Promise<void> {
           async () => target,
           async () => null,
         ),
+      developmentUrl,
+    ),
+  );
+  ipcMain.handle(
+    IS_OPEN_VAULT_CHANNEL,
+    directoryRequestHandler(
+      async (target) => isOpenVaultRoot(vault?.root ?? null, target),
       developmentUrl,
     ),
   );

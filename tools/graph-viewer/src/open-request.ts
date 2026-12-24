@@ -15,6 +15,15 @@ export function startupView(search: string): LaunchView | null {
   return launchView(new URLSearchParams(search).get(VIEW_QUERY));
 }
 
+export function withoutView(href: string): string {
+  const url = new URL(href);
+  if (!url.searchParams.has(VIEW_QUERY)) {
+    return href;
+  }
+  url.searchParams.delete(VIEW_QUERY);
+  return url.toString();
+}
+
 export function openRequestOf(value: unknown): OpenRequest | null {
   if (typeof value !== 'object' || value === null) {
     return null;
