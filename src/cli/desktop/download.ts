@@ -620,6 +620,7 @@ async function download(
   progress: boolean,
 ): Promise<void> {
   const { deps } = session;
+  if (session.interrupt.aborted) throw new Interrupted();
   const timer = guard(session, deps.timeouts.response);
   timer.arm();
   let file: WritableFile | null = null;

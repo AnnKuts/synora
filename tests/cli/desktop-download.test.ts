@@ -2439,6 +2439,59 @@ describe('Q-13 mutation follow-up', () => {
       expect(served('cdn')).toEqual([BLOB_PATH(CHECKSUMS_ASSET)]);
       await expectNothingSaved(outcome);
     });
+
+    it('does not request the installer after Ctrl+C while SHA256SUMS.txt is read', async () => {
+      publish();
+      const signal = interruptible();
+      const read: string[] = [];
+      const outcome = await run({
+        onInterrupt: signal.onInterrupt,
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            readText: async (path) => {
+              read.push(path);
+              const text = await nodeFileSystem.readText(path);
+              if (tempSums(path)) signal.fire();
+              return text;
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(130);
+      expect(outcome.lines.at(-1)).toBe('Interrupted; nothing was saved.');
+      expect(read).toHaveLength(1);
+      expect(tempSums(read[0] as string)).toBe(true);
+      expect(served('github')).toEqual([DOWNLOAD_PATH(CHECKSUMS_ASSET)]);
+      expect(served('cdn')).toEqual([BLOB_PATH(CHECKSUMS_ASSET)]);
+      await expectNothingSaved(outcome);
+    });
+
+    it('requests no file after Ctrl+C while the temporary directory is created', async () => {
+      publish();
+      const signal = interruptible();
+      const created: string[] = [];
+      const outcome = await run({
+        onInterrupt: signal.onInterrupt,
+        deps: {
+          fs: {
+            ...nodeFileSystem,
+            mkdtemp: async (prefix) => {
+              const path = await nodeFileSystem.mkdtemp(prefix);
+              created.push(path);
+              signal.fire();
+              return path;
+            },
+          },
+        },
+      });
+      expect(outcome.code).toBe(130);
+      expect(outcome.lines.at(-1)).toBe('Interrupted; nothing was saved.');
+      expect(created).toHaveLength(1);
+      expect(served('github')).toEqual([]);
+      expect(served('cdn')).toEqual([]);
+      await expectNothingSaved(outcome);
+    });
   });
 
   describe('saving into the downloads folder', () => {
