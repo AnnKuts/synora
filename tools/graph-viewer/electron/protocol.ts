@@ -1,3 +1,4 @@
+import { stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { NoteService } from '../note-service.js';
 import { type LaunchView, launchView, VIEW_QUERY } from '../src/open-request.js';
@@ -92,8 +93,29 @@ export function routeLaunch(
   }
 }
 
-export function isOpenVaultRoot(root: string | null, directory: string): boolean {
-  return root !== null && root === resolve(directory);
+async function directoryIdentity(path: string) {
+  const info = await stat(path, { bigint: true });
+  return info.isDirectory() ? { dev: info.dev, ino: info.ino } : null;
+}
+
+export async function isOpenVaultRoot(root: string | null, directory: string): Promise<boolean> {
+  if (root === null) {
+    return false;
+  }
+  try {
+    const [open, requested] = await Promise.all([
+      directoryIdentity(root),
+      directoryIdentity(resolve(directory)),
+    ]);
+    return (
+      open !== null &&
+      requested !== null &&
+      open.dev === requested.dev &&
+      open.ino === requested.ino
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function singleInstanceData(request: LaunchRequest) {

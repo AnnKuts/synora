@@ -277,6 +277,34 @@ async function handOffScenarios(window) {
   assert.deepEqual({ prompts, scans }, before);
   assert.equal(fs.readFileSync(join(second, 'Root copy.md'), 'utf8'), 'other vault');
 
+  const secondLink = join(root, 'Second link');
+  fs.symlinkSync(second, secondLink);
+  window.webContents.send('desktop:open-request', { directory: secondLink, view: 'graph' });
+  const linked = await inRenderer(
+    window,
+    `
+    await until(() => pressed() === 'Graph', 'Graph after a symlinked same-vault hand-off');
+    const saved = savedMode();
+    button('Split').click();
+    await until(() => one('textarea'), 'editor after Split');
+    return {
+      saved,
+      vault: one('.panel-title')?.textContent,
+      text: one('textarea').value,
+      active: one('.tree-row.active')?.title,
+      dirty: !!one('.note-title-row .dirty-mark'),
+    };
+  `,
+  );
+  assert.deepEqual(linked, {
+    saved: original.mode,
+    vault: 'Second',
+    text: 'unsaved hand-off edit',
+    active: 'Root copy.md',
+    dirty: true,
+  });
+  assert.deepEqual({ prompts, scans }, before);
+
   await inRenderer(window, `type(${JSON.stringify(original.original)});`);
   window.webContents.send('synora:menu-action', 'close');
   await inRenderer(window, `await until(() => one('.welcome'), 'welcome after close');`);

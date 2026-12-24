@@ -1,3 +1,5 @@
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -321,34 +323,30 @@ describe('routing a second launch in main (CP-B finding 3)', () => {
   });
 });
 
-describe('already open vault (CP-B finding 2)', () => {
-  it('matches the open root only for the same bytes', () => {
-    const nfc = '/Users/me/Caf\u00e9';
-    const nfd = '/Users/me/Cafe\u0301';
-
-    expect(isOpenVaultRoot(nfc, nfc)).toBe(true);
-    expect(isOpenVaultRoot(nfc, `${nfc}/`)).toBe(true);
-    expect(isOpenVaultRoot(nfc, nfd)).toBe(false);
-    expect(isOpenVaultRoot(nfd, nfc)).toBe(false);
-    expect(isOpenVaultRoot('/notes/a', '/notes/b')).toBe(false);
-    expect(isOpenVaultRoot('/notes/a', '/notes/A')).toBe(false);
-    expect(isOpenVaultRoot(null, '/notes/a')).toBe(false);
-  });
-
+describe('already open vault (CP-B finding 2, INV-2)', () => {
   it('answers only a trusted page with one absolute directory', async () => {
-    const trusted = { senderFrame: { url: RENDERER_ENTRY } };
-    const handler = directoryRequestHandler(
-      async (directory) => isOpenVaultRoot('/notes/a', directory),
-      undefined,
-    );
+    const base = await mkdtemp(join(tmpdir(), 'synora-open-vault-'));
+    try {
+      const open = join(base, 'a');
+      await mkdir(open);
+      await mkdir(join(base, 'b'));
+      const trusted = { senderFrame: { url: RENDERER_ENTRY } };
+      const handler = directoryRequestHandler(
+        (directory) => isOpenVaultRoot(open, directory),
+        undefined,
+      );
 
-    expect(await handler(trusted, '/notes/a')).toBe(true);
-    expect(await handler(trusted, '/notes/b')).toBe(false);
-    await expect(
-      handler({ senderFrame: { url: 'https://example.com/' } }, '/notes/a'),
-    ).rejects.toThrow('untrusted');
-    await expect(handler(trusted, 'notes/a')).rejects.toThrow('one absolute directory');
-    await expect(handler(trusted)).rejects.toThrow('one absolute directory');
+      expect(await handler(trusted, open)).toBe(true);
+      expect(await handler(trusted, join(base, 'b'))).toBe(false);
+      expect(await handler(trusted, join(base, 'missing'))).toBe(false);
+      await expect(handler({ senderFrame: { url: 'https://example.com/' } }, open)).rejects.toThrow(
+        'untrusted',
+      );
+      await expect(handler(trusted, 'notes/a')).rejects.toThrow('one absolute directory');
+      await expect(handler(trusted)).rejects.toThrow('one absolute directory');
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
   });
 });
 
