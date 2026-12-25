@@ -100,9 +100,10 @@ export function unavailableDiagnostic(detection: DesktopUnavailable, version: st
   ];
 }
 
-export function launchFailure(location: DesktopLocation, reason: string): string[] {
-  return [
-    `Error: Cannot start Synora Desktop: ${location.executable} ${reason}`,
-    `If macOS blocked the app, open ${location.path} once from Finder, then run this command again.`,
-  ];
+export function launchFailure(
+  location: DesktopLocation,
+  reason: string,
+  hint: readonly string[],
+): string[] {
+  return [`Error: Cannot start Synora Desktop: ${location.executable} ${reason}`, ...hint];
 }

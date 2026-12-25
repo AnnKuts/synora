@@ -4,10 +4,10 @@ import {
   spawnSync,
   type SpawnOptions,
 } from 'node:child_process';
-import { accessSync, constants, statSync } from 'node:fs';
+import { accessSync, closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { DesktopLocation, DiscoveryDependencies, EntryKind } from './discover.js';
-import type { CommandRunner } from './platform.js';
+import type { CommandRunner, FileReader } from './platform.js';
 
 export type LaunchView = 'graph';
 
@@ -98,6 +98,47 @@ function inspectPath(path: string): EntryKind | null {
   }
 }
 
+function errorCode(error: unknown): string {
+  const { code } = error as NodeJS.ErrnoException;
+  return typeof code === 'string' ? code : 'unknown error';
+}
+
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
+
+export const readBoundedFile: FileReader = (path, maxBytes) => {
+  try {
+    if (!statSync(path).isFile()) return { ok: false, reason: 'is not a regular file' };
+  } catch (error) {
+    return { ok: false, reason: `cannot be read (${errorCode(error)})` };
+  }
+  let descriptor: number;
+  try {
+    descriptor = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  } catch (error) {
+    return { ok: false, reason: `cannot be read (${errorCode(error)})` };
+  }
+  try {
+    if (!fstatSync(descriptor).isFile()) return { ok: false, reason: 'is not a regular file' };
+    const buffer = Buffer.alloc(maxBytes + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const count = readSync(descriptor, buffer, length, buffer.length - length, null);
+      if (count === 0) break;
+      length += count;
+    }
+    if (length > maxBytes) return { ok: false, reason: `is larger than ${maxBytes} bytes` };
+    try {
+      return { ok: true, text: UTF8.decode(buffer.subarray(0, length)) };
+    } catch {
+      return { ok: false, reason: 'is not UTF-8 text' };
+    }
+  } catch (error) {
+    return { ok: false, reason: `cannot be read (${errorCode(error)})` };
+  } finally {
+    closeSync(descriptor);
+  }
+};
+
 const runCommand: CommandRunner = (command, args) => {
   const result = spawnSync(command, args, {
     encoding: 'utf8',
@@ -116,6 +157,7 @@ export function systemDesktop(devMainScript: string): DesktopDependencies {
     devMainScript,
     inspect: inspectPath,
     run: runCommand,
+    readFile: readBoundedFile,
     spawn: nodeSpawn,
     wait: (milliseconds, done) => {
       const timer = setTimeout(done, milliseconds);

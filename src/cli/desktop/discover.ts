@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import {
   type CommandRunner,
+  type FileReader,
   PLATFORMS,
   type PlatformAdapter,
   type PlatformTable,
@@ -49,6 +50,7 @@ export interface DiscoveryDependencies {
   devMainScript: string;
   inspect: (path: string) => EntryKind | null;
   run: CommandRunner;
+  readFile: FileReader;
   platforms?: PlatformTable;
 }
 
@@ -56,9 +58,9 @@ function checkBundle(
   kind: DesktopLocation['kind'],
   path: string,
   adapter: PlatformAdapter,
-  run: CommandRunner,
+  deps: DiscoveryDependencies,
 ): { found: DesktopLocation } | { incompatible: IncompatibleCandidate } {
-  const reading = adapter.readProtocol(path, run);
+  const reading = adapter.readProtocol(path, deps.run, deps.readFile);
   const location: DesktopLocation = {
     kind,
     path,
@@ -129,15 +131,21 @@ function detectOverride(
       reason: `does not contain the executable ${executable}`,
     };
   }
-  const checked = checkBundle('override', path, adapter, deps.run);
+  const checked = checkBundle('override', path, adapter, deps);
   return 'found' in checked
     ? { status: 'found', location: checked.found }
     : incompatibleDetection(platform, [checked.incompatible]);
 }
 
-export function detectDesktop(deps: DiscoveryDependencies): DesktopDetection {
+export function platformAdapter(
+  deps: Pick<DiscoveryDependencies, 'platform' | 'arch' | 'run' | 'platforms'>,
+): { platform: string; adapter: PlatformAdapter | undefined } {
   const platform = platformKey(deps.platform, deps.arch, deps.run);
-  const adapter = (deps.platforms ?? PLATFORMS)[platform];
+  return { platform, adapter: (deps.platforms ?? PLATFORMS)[platform] };
+}
+
+export function detectDesktop(deps: DiscoveryDependencies): DesktopDetection {
+  const { platform, adapter } = platformAdapter(deps);
   const override = deps.env['SYNORA_DESKTOP_PATH'];
   if (override !== undefined && override !== '') {
     return detectOverride(resolve(override), adapter, platform, deps);
@@ -162,7 +170,7 @@ export function detectDesktop(deps: DiscoveryDependencies): DesktopDetection {
   const incompatible: IncompatibleCandidate[] = [];
   for (const path of searched) {
     if (deps.inspect(path) === null) continue;
-    const checked = checkBundle('installed', path, adapter, deps.run);
+    const checked = checkBundle('installed', path, adapter, deps);
     if ('found' in checked) {
       return { status: 'found', location: checked.found };
     }

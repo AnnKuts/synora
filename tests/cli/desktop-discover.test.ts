@@ -9,8 +9,12 @@ import {
   type DiscoveryDependencies,
   type EntryKind,
 } from '../../src/cli/desktop/discover.js';
+import { readBoundedFile } from '../../src/cli/desktop/launch.js';
 import {
   type CommandRunner,
+  type FileReader,
+  LAUNCH_PROTOCOL_FILE_LIMIT,
+  linuxX64,
   macOSArm64,
   PLATFORMS,
   type PlatformAdapter,
@@ -24,6 +28,7 @@ const DEV = '/repo/dist/viewer/electron/main.cjs';
 const HOME = '/Users/me';
 
 const noCommands: CommandRunner = () => ({ status: 1, stdout: '' });
+const noFiles: FileReader = () => ({ ok: false, reason: 'cannot be read (ENOENT)' });
 
 function fakeAdapter(readings: Record<string, ProtocolReading> = {}): PlatformAdapter {
   return {
@@ -35,6 +40,7 @@ function fakeAdapter(readings: Record<string, ProtocolReading> = {}): PlatformAd
         version: '9.9.9',
         protocol: REQUIRED_LAUNCH_PROTOCOL,
       },
+    launchHint: (path) => [`fake hint ${path}`],
     assetName: (version) => `fake-${version}`,
     openInstaller: (path) => ({ command: 'fake-open', args: [path] }),
     installSteps: (path, rerun) => [`fake ${path}`, rerun],
@@ -53,6 +59,7 @@ function deps(
     devMainScript: DEV,
     inspect: (path) => entries[path] ?? null,
     run: noCommands,
+    readFile: noFiles,
     platforms: { 'fake-cpu': fakeAdapter() },
     ...overrides,
   };
@@ -136,6 +143,7 @@ describe('detectDesktop — precedence (AC-24.1)', () => {
   it('never starts anything: only the injected runner and inspector are used', () => {
     const commands: string[] = [];
     const inspected: string[] = [];
+    const read: string[] = [];
     detectDesktop(
       deps(
         {},
@@ -148,11 +156,16 @@ describe('detectDesktop — precedence (AC-24.1)', () => {
             commands.push([command, ...args].join(' '));
             return { status: 1, stdout: '' };
           },
+          readFile: (path) => {
+            read.push(path);
+            return { ok: false, reason: 'unexpected' };
+          },
         },
       ),
     );
     expect(inspected).toEqual([DEV, '/opt/first', `${HOME}/second`]);
     expect(commands).toEqual([]);
+    expect(read).toEqual([]);
   });
 });
 
@@ -216,9 +229,9 @@ describe('detectDesktop — compatibility (AC-24.3)', () => {
         platforms: {
           'fake-cpu': {
             ...adapter,
-            readProtocol: (candidate, run) => {
+            readProtocol: (candidate, run, readFile) => {
               read.push(candidate);
-              return adapter.readProtocol(candidate, run);
+              return adapter.readProtocol(candidate, run, readFile);
             },
           },
         },
@@ -239,9 +252,9 @@ describe('detectDesktop — compatibility (AC-24.3)', () => {
         platforms: {
           'fake-cpu': {
             ...adapter,
-            readProtocol: (candidate, run) => {
+            readProtocol: (candidate, run, readFile) => {
               read.push(candidate);
-              return adapter.readProtocol(candidate, run);
+              return adapter.readProtocol(candidate, run, readFile);
             },
           },
         },
@@ -423,8 +436,8 @@ describe('detectDesktop — SYNORA_DESKTOP_PATH', () => {
     ).toMatchObject({ status: 'found', location: { executable: absolute } });
   });
 
-  it('works on a platform without a Desktop build for an executable, and explains a directory', () => {
-    const linux = { platform: 'linux', arch: 'x64', platforms: PLATFORMS };
+  it('works on a platform without a Desktop build for an executable, and explains a directory (linux-arm64 since D-118 made linux-x64 a supported row)', () => {
+    const linux = { platform: 'linux', arch: 'arm64', platforms: PLATFORMS };
     expect(
       detectDesktop(
         deps(
@@ -440,7 +453,7 @@ describe('detectDesktop — SYNORA_DESKTOP_PATH', () => {
     ).toEqual({
       status: 'invalid-override',
       path: '/opt/app',
-      reason: 'is a directory, and no app layout is known for linux-x64: /opt/app',
+      reason: 'is a directory, and no app layout is known for linux-arm64: /opt/app',
     });
   });
 });
@@ -460,7 +473,7 @@ describe('platform matrix (AC-24.4)', () => {
     ['darwin', 'x64', '1', 'darwin-arm64', 'found'],
     ['darwin', 'x64', '0', 'darwin-x64', 'unsupported'],
     ['darwin', 'x64', null, 'darwin-x64', 'unsupported'],
-    ['linux', 'x64', null, 'linux-x64', 'unsupported'],
+    ['linux', 'x64', null, 'linux-x64', 'missing'],
     ['linux', 'arm64', null, 'linux-arm64', 'unsupported'],
     ['win32', 'x64', null, 'win32-x64', 'unsupported'],
   ])('%s/%s with Rosetta %s → %s', (platform, arch, translated, key, status) => {
@@ -479,6 +492,7 @@ describe('platform matrix (AC-24.4)', () => {
       devMainScript: DEV,
       inspect: (path) => (path === app ? 'directory' : null),
       run: plutil,
+      readFile: noFiles,
     });
     expect(result.status).toBe(status);
     if (result.status === 'unsupported') expect(result.platform).toBe(key);
@@ -497,8 +511,10 @@ describe('platform matrix (AC-24.4)', () => {
     expect(calls).toEqual(['sysctl']);
   });
 
-  it('has exactly one supported platform today', () => {
-    expect(Object.keys(PLATFORMS)).toEqual(['darwin-arm64']);
+  it('supports macOS arm64 and, since D-118, Linux x64 (deb) and nothing else', () => {
+    expect(Object.keys(PLATFORMS)).toEqual(['darwin-arm64', 'linux-x64']);
+    expect(PLATFORMS['linux-x64']).toBe(linuxX64);
+    expect(PLATFORMS['linux-arm64']).toBeUndefined();
   });
 });
 
@@ -654,5 +670,376 @@ describe.runIf(process.platform === 'darwin')('macOS adapter with the real pluti
     expect(macOSArm64.readProtocol(text, run)).toMatchObject({ readable: false, version: '0.2.0' });
     expect(macOSArm64.readProtocol(broken, run)).toMatchObject({ readable: false, version: null });
     expect(macOSArm64.readProtocol(absent, run)).toMatchObject({ readable: false, version: null });
+  });
+});
+
+describe('Linux x64 adapter (FR-29, D-118)', () => {
+  const OPT = '/opt/synora';
+  const EXE = `${OPT}/synora-desktop`;
+  const FILE = `${OPT}/resources/launch-protocol.json`;
+
+  function files(contents: Record<string, string>, reads: string[] = []): FileReader {
+    return (path, maxBytes) => {
+      reads.push(`${path} ${maxBytes}`);
+      const text = contents[path];
+      if (text === undefined) return { ok: false, reason: 'cannot be read (ENOENT)' };
+      if (Buffer.byteLength(text) > maxBytes) {
+        return { ok: false, reason: `is larger than ${maxBytes} bytes` };
+      }
+      return { ok: true, text };
+    };
+  }
+
+  function linux(
+    entries: Record<string, EntryKind>,
+    contents: Record<string, string>,
+    overrides: Partial<DiscoveryDependencies> = {},
+  ): DiscoveryDependencies {
+    return deps(entries, {
+      platform: 'linux',
+      arch: 'x64',
+      homedir: '/home/me',
+      platforms: PLATFORMS,
+      readFile: files(contents),
+      ...overrides,
+    });
+  }
+
+  const CURRENT = '{"protocol":1,"version":"0.2.0-beta.0"}';
+
+  it('describes the deb layout, the release asset and the install steps', () => {
+    expect(linuxX64.candidates('/home/me')).toEqual([OPT]);
+    expect(linuxX64.candidates('/root')).toEqual([OPT]);
+    expect(linuxX64.executable(OPT)).toBe(EXE);
+    expect(linuxX64.assetName('0.2.0-beta.0')).toBe('synora-desktop_0.2.0-beta.0_amd64.deb');
+    expect(linuxX64.openInstaller('/home/me/Downloads/x.deb')).toBeNull();
+    expect(
+      linuxX64.installSteps('/home/me/Down loads/x.deb', 'synora open /v', {
+        opened: false,
+        problem: null,
+      }),
+    ).toEqual([
+      'Synora Desktop is not installed yet; to finish:',
+      "  1. Install the package: sudo apt install '/home/me/Down loads/x.deb'",
+      '  2. Run again: synora open /v',
+    ]);
+    expect(linuxX64.launchHint(OPT, EXE)).toEqual([
+      `Run ${EXE} in a terminal to see why it does not start, then run this command again.`,
+    ]);
+    expect(linuxX64.launchHint('/x y', '/x y/synora-desktop')).toEqual([
+      "Run '/x y/synora-desktop' in a terminal to see why it does not start, then run this command again.",
+    ]);
+  });
+
+  it('finds the installed deb and reads its protocol file without running anything (AC-29.1, AC-29.2)', () => {
+    const reads: string[] = [];
+    const commands: string[] = [];
+    const result = detectDesktop(
+      linux(
+        { [OPT]: 'directory' },
+        {},
+        {
+          readFile: files({ [FILE]: CURRENT }, reads),
+          run: (command, args) => {
+            commands.push([command, ...args].join(' '));
+            return { status: 1, stdout: '' };
+          },
+        },
+      ),
+    );
+    expect(result).toEqual({
+      status: 'found',
+      location: location('installed', OPT, EXE, '0.2.0-beta.0', 1),
+    });
+    expect(reads).toEqual([`${FILE} ${LAUNCH_PROTOCOL_FILE_LIMIT}`]);
+    expect(LAUNCH_PROTOCOL_FILE_LIMIT).toBe(4096);
+    expect(commands).toEqual([]);
+  });
+
+  it.each<[string, Record<string, EntryKind>, NodeJS.ProcessEnv, DesktopDetection]>([
+    [
+      'an executable override wins over the deb, without a protocol check',
+      { '/custom/run.sh': 'executable', [DEV]: 'file', [OPT]: 'directory' },
+      { SYNORA_DESKTOP_PATH: '/custom/run.sh' },
+      {
+        status: 'found',
+        location: location('override', '/custom/run.sh', '/custom/run.sh', null, null),
+      },
+    ],
+    [
+      'a directory override uses the deb layout and its protocol file',
+      {
+        '/custom/synora': 'directory',
+        '/custom/synora/synora-desktop': 'executable',
+        [OPT]: 'directory',
+      },
+      { SYNORA_DESKTOP_PATH: '/custom/synora' },
+      {
+        status: 'found',
+        location: location(
+          'override',
+          '/custom/synora',
+          '/custom/synora/synora-desktop',
+          '0.3.0',
+          2,
+        ),
+      },
+    ],
+    [
+      'a missing override fails even though the deb is installed (strict)',
+      { [OPT]: 'directory' },
+      { SYNORA_DESKTOP_PATH: '/gone' },
+      { status: 'invalid-override', path: '/gone', reason: 'points to nothing: /gone' },
+    ],
+    [
+      'a directory override without synora-desktop fails',
+      { '/custom/other': 'directory', [OPT]: 'directory' },
+      { SYNORA_DESKTOP_PATH: '/custom/other' },
+      {
+        status: 'invalid-override',
+        path: '/custom/other',
+        reason: 'does not contain the executable /custom/other/synora-desktop',
+      },
+    ],
+    [
+      'the development checkout comes before the deb',
+      { [DEV]: 'file', [OPT]: 'directory' },
+      {},
+      { status: 'found', location: location('dev', DEV, DEV, null, null) },
+    ],
+    [
+      'missing names /opt/synora as the only searched location',
+      {},
+      {},
+      { status: 'missing', platform: 'linux-x64', searched: [OPT] },
+    ],
+  ])('%s', (_case, entries, env, expected) => {
+    expect(
+      detectDesktop(
+        linux(
+          entries,
+          {
+            [FILE]: CURRENT,
+            '/custom/synora/resources/launch-protocol.json': '{"version":"0.3.0","protocol":2}',
+          },
+          { env },
+        ),
+      ),
+    ).toEqual(expected);
+  });
+
+  it('lets an older override decide even when the deb is compatible', () => {
+    const result = detectDesktop(
+      linux(
+        {
+          '/custom/synora': 'directory',
+          '/custom/synora/synora-desktop': 'executable',
+          [OPT]: 'directory',
+        },
+        {
+          [FILE]: CURRENT,
+          '/custom/synora/resources/launch-protocol.json': '{"protocol":0,"version":"0.1.9"}',
+        },
+        { env: { SYNORA_DESKTOP_PATH: '/custom/synora' } },
+      ),
+    );
+    expect(result).toEqual({
+      status: 'incompatible',
+      platform: 'linux-x64',
+      requiredProtocol: 1,
+      candidates: [
+        {
+          location: location(
+            'override',
+            '/custom/synora',
+            '/custom/synora/synora-desktop',
+            '0.1.9',
+            0,
+          ),
+          unreadable: null,
+        },
+      ],
+    });
+  });
+
+  it.each<[string, string | undefined, string | null, number | null, string | null]>([
+    ['protocol 1', CURRENT, '0.2.0-beta.0', 1, null],
+    ['a newer protocol', '{"protocol":7,"version":"1.0.0"}', '1.0.0', 7, null],
+    ['an older protocol', '{"protocol":0,"version":"0.1.9"}', '0.1.9', 0, null],
+    ['a missing file', undefined, null, null, `${FILE} cannot be read (ENOENT)`],
+    [
+      'an oversized file',
+      `{"protocol":1,"version":"0.2.0","pad":"${'x'.repeat(5000)}"}`,
+      null,
+      null,
+      `${FILE} is larger than 4096 bytes`,
+    ],
+    ['malformed JSON', '{"protocol":1,', null, null, `${FILE} is not valid JSON`],
+    ['an empty file', '', null, null, `${FILE} is not valid JSON`],
+    ['a JSON array', '[1,"0.2.0"]', null, null, `${FILE} does not hold a JSON object`],
+    ['JSON null', 'null', null, null, `${FILE} does not hold a JSON object`],
+    ['a bare number', '1', null, null, `${FILE} does not hold a JSON object`],
+    ['no version', '{"protocol":1}', null, null, `"version" in ${FILE} is not a text`],
+    [
+      'an empty version',
+      '{"protocol":1,"version":""}',
+      null,
+      null,
+      `"version" in ${FILE} is not a text`,
+    ],
+    [
+      'a numeric version',
+      '{"protocol":1,"version":2}',
+      null,
+      null,
+      `"version" in ${FILE} is not a text`,
+    ],
+    [
+      'no protocol',
+      '{"version":"0.2.0"}',
+      '0.2.0',
+      null,
+      `"protocol" in ${FILE} is not a whole non-negative number`,
+    ],
+    [
+      'a protocol string',
+      '{"protocol":"1","version":"0.2.0"}',
+      '0.2.0',
+      null,
+      `"protocol" in ${FILE} is not a whole non-negative number`,
+    ],
+    [
+      'a fractional protocol',
+      '{"protocol":1.5,"version":"0.2.0"}',
+      '0.2.0',
+      null,
+      `"protocol" in ${FILE} is not a whole non-negative number`,
+    ],
+    [
+      'a negative protocol',
+      '{"protocol":-1,"version":"0.2.0"}',
+      '0.2.0',
+      null,
+      `"protocol" in ${FILE} is not a whole non-negative number`,
+    ],
+    [
+      'an unsafe protocol',
+      '{"protocol":1e300,"version":"0.2.0"}',
+      '0.2.0',
+      null,
+      `"protocol" in ${FILE} is not a whole non-negative number`,
+    ],
+  ])('protocol file with %s', (_case, text, version, protocol, unreadable) => {
+    const result = detectDesktop(
+      linux({ [OPT]: 'directory' }, text === undefined ? {} : { [FILE]: text }),
+    );
+    const found = protocol !== null && protocol >= REQUIRED_LAUNCH_PROTOCOL;
+    expect(result).toEqual(
+      found
+        ? { status: 'found', location: location('installed', OPT, EXE, version, protocol) }
+        : {
+            status: 'incompatible',
+            platform: 'linux-x64',
+            requiredProtocol: 1,
+            candidates: [
+              { location: location('installed', OPT, EXE, version, protocol), unreadable },
+            ],
+          },
+    );
+  });
+
+  it('keeps linux-arm64 unsupported without probing or reading anything (AC-29.4)', () => {
+    const inspected: string[] = [];
+    const reads: string[] = [];
+    const result = detectDesktop(
+      linux(
+        { [OPT]: 'directory' },
+        {},
+        {
+          arch: 'arm64',
+          inspect: (path) => {
+            inspected.push(path);
+            return path === OPT ? 'directory' : null;
+          },
+          readFile: files({ [FILE]: CURRENT }, reads),
+        },
+      ),
+    );
+    expect(result).toEqual({ status: 'unsupported', platform: 'linux-arm64' });
+    expect(inspected).toEqual([DEV]);
+    expect(reads).toEqual([]);
+  });
+});
+
+describe('bounded protocol file reader', () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), 'synora-protocol-file-'));
+  });
+
+  afterAll(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('reads a file up to the limit as UTF-8 text', async () => {
+    const path = join(root, 'exact.json');
+    const text = `{"version":"é","pad":"${'x'.repeat(LAUNCH_PROTOCOL_FILE_LIMIT - 25)}"}`;
+    expect(Buffer.byteLength(text)).toBe(LAUNCH_PROTOCOL_FILE_LIMIT);
+    await writeFile(path, text);
+    expect(readBoundedFile(path, LAUNCH_PROTOCOL_FILE_LIMIT)).toEqual({ ok: true, text });
+  });
+
+  it('refuses a file one byte over the limit, a directory, a missing path and invalid UTF-8', async () => {
+    const big = join(root, 'big.json');
+    await writeFile(big, 'x'.repeat(LAUNCH_PROTOCOL_FILE_LIMIT + 1));
+    const binary = join(root, 'binary.json');
+    await writeFile(binary, Buffer.from([0x7b, 0xff, 0xfe, 0x7d]));
+    expect(readBoundedFile(big, LAUNCH_PROTOCOL_FILE_LIMIT)).toEqual({
+      ok: false,
+      reason: 'is larger than 4096 bytes',
+    });
+    expect(readBoundedFile(root, LAUNCH_PROTOCOL_FILE_LIMIT)).toEqual({
+      ok: false,
+      reason: 'is not a regular file',
+    });
+    expect(readBoundedFile(join(root, 'none.json'), LAUNCH_PROTOCOL_FILE_LIMIT)).toEqual({
+      ok: false,
+      reason: 'cannot be read (ENOENT)',
+    });
+    expect(readBoundedFile(binary, LAUNCH_PROTOCOL_FILE_LIMIT)).toEqual({
+      ok: false,
+      reason: 'is not UTF-8 text',
+    });
+  });
+
+  it.skipIf(process.platform === 'win32')('refuses a named pipe without blocking', () => {
+    const fifo = join(root, 'pipe.json');
+    expect(spawnSync('mkfifo', [fifo]).status).toBe(0);
+    expect(readBoundedFile(fifo, LAUNCH_PROTOCOL_FILE_LIMIT)).toEqual({
+      ok: false,
+      reason: 'is not a regular file',
+    });
+  });
+
+  it('reads the protocol of a deb-like install folder with the real reader', async () => {
+    const install = join(root, 'opt-synora');
+    await mkdir(join(install, 'resources'), { recursive: true });
+    await writeFile(
+      join(install, 'resources', 'launch-protocol.json'),
+      `{"protocol":${LAUNCH_PROTOCOL},"version":"0.2.0-beta.0"}`,
+    );
+    expect(linuxX64.readProtocol(install, noCommands, readBoundedFile)).toEqual({
+      readable: true,
+      version: '0.2.0-beta.0',
+      protocol: LAUNCH_PROTOCOL,
+    });
+    const empty = join(root, 'empty-install');
+    await mkdir(empty);
+    expect(linuxX64.readProtocol(empty, noCommands, readBoundedFile)).toEqual({
+      readable: false,
+      version: null,
+      reason: `${join(empty, 'resources', 'launch-protocol.json')} cannot be read (ENOENT)`,
+    });
   });
 });

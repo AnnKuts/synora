@@ -83,6 +83,7 @@ interface Scenario {
   platform?: string;
   arch?: string;
   run?: CommandRunner;
+  files?: Record<string, string>;
   exit?: { code: number | null; signal: NodeJS.Signals | null } | Error;
 }
 
@@ -97,6 +98,13 @@ function desktop(scenario: Scenario) {
     devMainScript: DEV,
     inspect: (path) => scenario.entries?.[path] ?? null,
     run: scenario.run ?? plutil('1'),
+    readFile: (path, maxBytes) => {
+      const text = scenario.files?.[path];
+      if (text === undefined) return { ok: false, reason: 'cannot be read (ENOENT)' };
+      return text.length > maxBytes
+        ? { ok: false, reason: `is larger than ${maxBytes} bytes` }
+        : { ok: true, text };
+    },
     spawn: (command, args, options) => {
       spawned.push({ command, args, options });
       const child = Object.assign(new EventEmitter(), { unref: () => {} });
@@ -131,6 +139,11 @@ async function run(args: string[], dependencies: CliDependencies) {
 }
 
 const installed = { [APP]: 'directory' as const };
+const OPT = '/opt/synora';
+const DEB_EXECUTABLE = `${OPT}/synora-desktop`;
+const PROTOCOL_FILE = `${OPT}/resources/launch-protocol.json`;
+const debInstalled = { [OPT]: 'directory' as const };
+const debProtocol = { [PROTOCOL_FILE]: '{"protocol":1,"version":"0.2.0-beta.7"}' };
 
 describe('synora open / visualize with an installed app (AC-25.1, AC-25.4)', () => {
   it.each<[string, (dir: string) => string[], string[] | ((dir: string) => string[])]>([
@@ -212,6 +225,166 @@ describe('synora open / visualize with an installed app (AC-25.1, AC-25.4)', () 
   it('treats an early exit 0 as a hand-off to the running app (AC-25.5)', async () => {
     const { deps } = desktop({ entries: installed, exit: { code: 0, signal: null } });
     expect((await run(['open', vault], { desktop: deps })).code).toBe(EXIT_OK);
+  });
+});
+
+describe('synora open / visualize with the Linux deb (FR-29, D-118)', () => {
+  const linux = { platform: 'linux', arch: 'x64' };
+
+  it.each<[string, (dir: string) => string[], (dir: string) => string[]]>([
+    ['open', () => ['open'], () => []],
+    ['open <dir>', (dir) => ['open', dir], (dir) => ['--dir', dir]],
+    ['visualize <dir>', (dir) => ['visualize', dir], (dir) => ['--dir', dir, '--view', 'graph']],
+  ])(
+    '%s starts /opt/synora/synora-desktop detached without ELECTRON_RUN_AS_NODE (AC-29.3)',
+    async (_case, args, expected) => {
+      const commands: string[] = [];
+      const { deps, spawned } = desktop({
+        ...linux,
+        entries: debInstalled,
+        files: debProtocol,
+        env: { ELECTRON_RUN_AS_NODE: '1', DISPLAY: ':99' },
+        run: (command, commandArgs) => {
+          commands.push([command, ...commandArgs].join(' '));
+          return { status: 1, stdout: '' };
+        },
+      });
+      expect(await run(args(vault), { desktop: deps })).toEqual({
+        code: EXIT_OK,
+        out: [],
+        error: [],
+      });
+      expect(spawned).toEqual([
+        {
+          command: DEB_EXECUTABLE,
+          args: expected(vault),
+          options: { detached: true, stdio: 'ignore', env: { DISPLAY: ':99' } },
+        },
+      ]);
+      expect(commands).toEqual([]);
+    },
+  );
+
+  it('treats an early exit 0 as a hand-off to the running app (AC-29.3)', async () => {
+    const { deps, spawned } = desktop({
+      ...linux,
+      entries: debInstalled,
+      files: debProtocol,
+      exit: { code: 0, signal: null },
+    });
+    expect(await run(['visualize', vault], { desktop: deps })).toEqual({
+      code: EXIT_OK,
+      out: [],
+      error: [],
+    });
+    expect(spawned).toHaveLength(1);
+  });
+
+  it.each<[string, NonNullable<Scenario['exit']>, string]>([
+    ['an early exit', { code: 133, signal: null }, 'exited with code 133'],
+    ['an early kill', { code: null, signal: 'SIGTRAP' }, 'was terminated by SIGTRAP'],
+    [
+      'a spawn error',
+      Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }),
+      'could not be started (ENOENT)',
+    ],
+  ])(
+    'reports %s with exit 1 and a Linux hint instead of the Finder hint',
+    async (_case, exit, reason) => {
+      const { deps } = desktop({ ...linux, entries: debInstalled, files: debProtocol, exit });
+      expect(await run(['open', vault], { desktop: deps })).toEqual({
+        code: EXIT_FAILURE,
+        out: [],
+        error: [
+          `Error: Cannot start Synora Desktop: ${DEB_EXECUTABLE} ${reason}`,
+          `Run ${DEB_EXECUTABLE} in a terminal to see why it does not start, then run this command again.`,
+        ],
+      });
+    },
+  );
+
+  it('never starts or runs anything while deciding that the deb cannot be used', async () => {
+    const commands: string[] = [];
+    for (const files of [{}, { [PROTOCOL_FILE]: '{"protocol":0,"version":"0.1.9"}' }]) {
+      const { deps, spawned } = desktop({
+        ...linux,
+        entries: debInstalled,
+        files,
+        env: { CI: '1' },
+        run: (command, args) => {
+          commands.push([command, ...args].join(' '));
+          return { status: 0, stdout: '1\n' };
+        },
+      });
+      expect((await run(['visualize', vault], { desktop: deps })).code).toBe(EXIT_UNAVAILABLE);
+      expect(spawned).toEqual([]);
+    }
+    expect(commands).toEqual([]);
+  });
+
+  it('lets SYNORA_DESKTOP_PATH decide strictly over the installed deb', async () => {
+    const missing = desktop({
+      ...linux,
+      entries: debInstalled,
+      files: debProtocol,
+      env: { SYNORA_DESKTOP_PATH: '/gone/synora-desktop' },
+    });
+    expect(await run(['open', vault], { desktop: missing.deps })).toEqual({
+      code: EXIT_FAILURE,
+      out: [],
+      error: ['Error: SYNORA_DESKTOP_PATH points to nothing: /gone/synora-desktop'],
+    });
+    expect(missing.spawned).toEqual([]);
+
+    const older = desktop({
+      ...linux,
+      entries: {
+        ...debInstalled,
+        '/srv/old': 'directory',
+        '/srv/old/synora-desktop': 'executable',
+      },
+      files: {
+        ...debProtocol,
+        '/srv/old/resources/launch-protocol.json': '{"protocol":0,"version":"0.1.9"}',
+      },
+      env: { SYNORA_DESKTOP_PATH: '/srv/old', CI: '1' },
+    });
+    expect(await run(['open', vault], { desktop: older.deps })).toEqual({
+      code: EXIT_UNAVAILABLE,
+      out: [],
+      error: [
+        'Error: Synora Desktop is not available: SYNORA_DESKTOP_PATH points to /srv/old, which is too old for this CLI (version 0.1.9, launch protocol 0, required 1)',
+        'Point SYNORA_DESKTOP_PATH to a Synora Desktop app with launch protocol 1 or later, or unset it to use the installed app.',
+        ...footer('linux-x64'),
+      ],
+    });
+    expect(older.spawned).toEqual([]);
+
+    const custom = desktop({
+      ...linux,
+      entries: { ...debInstalled, '/home/me/bin/wrapper': 'executable' },
+      files: debProtocol,
+      env: { SYNORA_DESKTOP_PATH: '/home/me/bin/wrapper' },
+    });
+    expect((await run(['visualize', vault], { desktop: custom.deps })).code).toBe(EXIT_OK);
+    expect(custom.spawned.map(({ command, args }) => [command, ...args])).toEqual([
+      ['/home/me/bin/wrapper', '--dir', vault, '--view', 'graph'],
+    ]);
+  });
+
+  it('adds no platform hint to a failed override launch where no Desktop build exists', async () => {
+    const { deps } = desktop({
+      platform: 'linux',
+      arch: 'arm64',
+      entries: { '/home/me/bin/wrapper': 'executable' },
+      env: { SYNORA_DESKTOP_PATH: '/home/me/bin/wrapper' },
+      exit: { code: 3, signal: null },
+    });
+    expect(await run(['open', vault], { desktop: deps })).toEqual({
+      code: EXIT_FAILURE,
+      out: [],
+      error: ['Error: Cannot start Synora Desktop: /home/me/bin/wrapper exited with code 3'],
+    });
   });
 });
 
@@ -450,11 +623,48 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
       ],
     ],
     [
-      'unsupported',
+      'unsupported (linux-arm64; linux-x64 is a supported row since D-118)',
+      { platform: 'linux', arch: 'arm64', entries: { ...installed, [OPT]: 'directory' } },
+      [
+        'Error: Synora Desktop is not available: there is no Synora Desktop build for linux-arm64',
+        'Set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable to use one anyway.',
+        ...footer('linux-arm64'),
+      ],
+    ],
+    [
+      'missing on linux-x64 (AC-29.1)',
       { platform: 'linux', arch: 'x64', entries: installed },
       [
-        'Error: Synora Desktop is not available: there is no Synora Desktop build for linux-x64',
-        'Set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable to use one anyway.',
+        `Error: Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
+        `Install Synora Desktop ${VERSION} from the release page below, or set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable.`,
+        ...footer('linux-x64'),
+      ],
+    ],
+    [
+      'an installed deb with an older protocol (AC-29.2)',
+      {
+        platform: 'linux',
+        arch: 'x64',
+        entries: debInstalled,
+        files: { [PROTOCOL_FILE]: '{"protocol":0,"version":"0.1.9"}' },
+      },
+      [
+        `Error: Synora Desktop is not available: the app at ${OPT} (version 0.1.9) is too old for this CLI (launch protocol 0, required 1)`,
+        `Install Synora Desktop ${VERSION} from the release page below and replace the app at ${OPT} with it (quit the old app first); this CLI leaves the existing installation untouched.`,
+        ...footer('linux-x64'),
+      ],
+    ],
+    [
+      'an installed deb with a malformed protocol file (AC-29.2)',
+      {
+        platform: 'linux',
+        arch: 'x64',
+        entries: debInstalled,
+        files: { [PROTOCOL_FILE]: '{"protocol":' },
+      },
+      [
+        `Error: Synora Desktop is not available: the app at ${OPT} cannot be checked for compatibility (${PROTOCOL_FILE} is not valid JSON)`,
+        `Install Synora Desktop ${VERSION} from the release page below and replace the app at ${OPT} with it (quit the old app first); this CLI leaves the existing installation untouched.`,
         ...footer('linux-x64'),
       ],
     ],

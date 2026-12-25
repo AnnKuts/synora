@@ -6,7 +6,7 @@ import { ScanError } from '../scanner/markdown-scanner.js';
 import type { LinkInfo } from '../types/index.js';
 import { UnicodeDataNotFoundError } from '../unicode/ucd-reader.js';
 import { launchFailure, readCliVersion, unavailableDiagnostic } from './desktop/diagnostics.js';
-import { type DesktopUnavailable, detectDesktop } from './desktop/discover.js';
+import { type DesktopUnavailable, detectDesktop, platformAdapter } from './desktop/discover.js';
 import type { DownloadDependencies, DownloadOffer } from './desktop/download.js';
 import {
   type DesktopDependencies,
@@ -248,7 +248,9 @@ async function launch(
       if (result.started) {
         return EXIT_OK;
       }
-      launchFailure(detection.location, result.reason).forEach((line) => output.error(line));
+      const { path, executable } = detection.location;
+      const hint = platformAdapter(desktop).adapter?.launchHint(path, executable) ?? [];
+      launchFailure(detection.location, result.reason, hint).forEach((line) => output.error(line));
       return EXIT_FAILURE;
     }
     case 'invalid-override':

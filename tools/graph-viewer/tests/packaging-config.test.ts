@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { linuxX64 } from '../../../src/cli/desktop/platform.js';
 import { LAUNCH_PROTOCOL, LAUNCH_PROTOCOL_FILE } from '../electron/protocol.js';
 
 const source = await readFile('electron-builder.yml', 'utf8');
@@ -69,6 +70,18 @@ describe('Linux x64 packaging settings (FR-28, NFR-23)', () => {
 
   it('names the deb release asset as FR-28 requires', () => {
     expect(deb['artifactName']).toBe('synora-desktop_${version}_amd64.${ext}');
+  });
+
+  it('names the deb asset exactly as the CLI Linux adapter downloads it (D-118)', () => {
+    const version = pkg['version'] as string;
+    expect(
+      (deb['artifactName'] as string).replace('${version}', version).replace('${ext}', 'deb'),
+    ).toBe(linuxX64.assetName(version));
+  });
+
+  it('names Anna Kuts as the deb maintainer without any e-mail address (D-118)', () => {
+    expect(linux['maintainer']).toBe('Anna Kuts');
+    expect(source).not.toMatch(/@/);
   });
 
   it('labels the desktop entry Synora and matches the window class to the app name (AC-28.1)', () => {

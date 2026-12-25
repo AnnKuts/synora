@@ -6,8 +6,10 @@ import { homedir, tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { describe, RELEASES_PAGE, releaseUrl } from './diagnostics.js';
 import type { DesktopUnavailable } from './discover.js';
-import { PLATFORMS, type PlatformAdapter, type PlatformTable } from './platform.js';
+import { PLATFORMS, type PlatformAdapter, type PlatformTable, shellQuote } from './platform.js';
 import { type Answer, askYesNo } from './prompt.js';
+
+export { shellQuote };
 
 const EXIT_OK = 0;
 const EXIT_FAILURE = 1;
@@ -203,10 +205,6 @@ export function formatBytes(bytes: number): string {
 
 function shortBytes(bytes: number): string {
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
-}
-
-export function shellQuote(value: string): string {
-  return /^[\w./:=@%+-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 export type UrlProblem = 'protocol' | 'credentials' | 'host' | null;
@@ -913,6 +911,10 @@ async function flow(
   const rerun = `synora ${offer.argv.map(shellQuote).join(' ')}`;
   if (session.interrupt.aborted) return keptAfterInterrupt(session, adapter, saved, rerun);
   const opener = adapter.openInstaller(saved);
+  if (opener === null) {
+    adapter.installSteps(saved, rerun, { opened: false, problem: null }).forEach(session.output);
+    return EXIT_OK;
+  }
   const problem = await deps.openFile(opener.command, opener.args);
   if (session.interrupt.aborted) return keptAfterInterrupt(session, adapter, saved, rerun);
   adapter

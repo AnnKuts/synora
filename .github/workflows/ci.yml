@@ -96,7 +96,7 @@ jobs:
       - name: Install the test tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb xauth binutils
+          sudo apt-get install -y -qq xvfb xauth binutils x11-utils
       - run: npm ci
       - name: Package the Linux deb
         run: npm run package:desktop:linux
@@ -166,6 +166,12 @@ jobs:
           case "$(command -v synora)" in /usr/bin/*) exit 1 ;; esac
           synora --help
           synora build "$PWD/examples/notes"
+      - name: Renderer sandbox of the installed deb (process.sandboxed in the packaged preload via DevTools, isolated profile)
+        run: xvfb-run -a node tools/release/verify-renderer-sandbox.mjs /usr/bin/synora-desktop /opt/synora/resources
+        timeout-minutes: 3
+      - name: synora open and visualize against the installed deb (discovery, launch, hand-off, override precedence)
+        run: xvfb-run -a ./tools/release/verify-linux-cli.sh
+        timeout-minutes: 5
       - name: Run Electron note management E2E under Xvfb (user namespaces allowed for the unpackaged Electron)
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

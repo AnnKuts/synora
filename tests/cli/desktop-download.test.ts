@@ -20,7 +20,7 @@ import {
   shellQuote,
   systemDownload,
 } from '../../src/cli/desktop/download.js';
-import { macOSArm64, type PlatformAdapter } from '../../src/cli/desktop/platform.js';
+import { linuxX64, macOSArm64, type PlatformAdapter } from '../../src/cli/desktop/platform.js';
 import {
   type Fixture,
   redirect,
@@ -403,6 +403,41 @@ describe('accepted download (AC-27.1, AC-27.3, AC-27.4)', () => {
     expect(outcome.opened).toEqual([['test-opener', ['--reveal', join(downloads, name)]]]);
     expect(outcome.lines).toContain('  Platform:  test os');
     expect(await downloadEntries()).toEqual([name]);
+  });
+
+  it('downloads the deb on linux-x64, opens nothing and prints the apt step (D-118 stub for DST-L3)', async () => {
+    const name = `synora-desktop_${VERSION}_amd64.deb`;
+    fixture.route('api', API_PATH, (_request, response) =>
+      sendJson(response, 200, {
+        tag_name: TAG,
+        draft: false,
+        assets: [
+          asset({ name: ASSET, size: 3, digest: `sha256:${sha256('dmg')}` }),
+          asset({ name, size: BYTES.length, digest: `sha256:${DIGEST}` }),
+        ],
+      }),
+    );
+    fixture.route('github', DOWNLOAD_PATH(name), (_request, response) =>
+      sendBytes(response, BYTES),
+    );
+    const outcome = await run({
+      detection: { status: 'missing', platform: 'linux-x64', searched: ['/opt/synora'] },
+      argv: ['visualize', '/home/me/my notes'],
+      deps: { platforms: { 'linux-x64': linuxX64 } },
+    });
+    const saved = join(downloads, name);
+    expect(outcome.code).toBe(0);
+    expect(outcome.opened).toEqual([]);
+    expect(outcome.lines).toContain('  Platform:  linux x64');
+    expect(outcome.lines).toContain(`  File:      ${name}`);
+    expect(outcome.lines.slice(-4)).toEqual([
+      `Downloaded and verified: ${saved}`,
+      'Synora Desktop is not installed yet; to finish:',
+      `  1. Install the package: sudo apt install ${shellQuote(saved)}`,
+      "  2. Run again: synora visualize '/home/me/my notes'",
+    ]);
+    expect(await downloadEntries()).toEqual([name]);
+    expect(await readFile(saved)).toEqual(BYTES);
   });
 
   it('quotes the rerun command so it can be pasted', async () => {
