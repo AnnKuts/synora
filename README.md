@@ -35,7 +35,7 @@ your disk, synora works offline, and you can keep editing the same files in
 other editors. Use it as a desktop app, from the command line, or as a
 TypeScript library.
 
-![Graph Theory open beside the file explorer and its incoming and outgoing links](https://raw.githubusercontent.com/AnnKuts/synora/main/docs/assets/desktop-split-view.png)
+![Split view: the Graph Theory note rendered from Markdown with a callout, a table and wiki-links, beside the 2D graph of its incoming and outgoing links](https://raw.githubusercontent.com/AnnKuts/synora/main/docs/assets/desktop-split-view.png)
 
 ## What synora includes
 
@@ -53,7 +53,9 @@ never installs the desktop app.
 **Release status.** The latest published release is
 [v0.1.1-beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta)
 (desktop app for macOS). The next release, v0.2.0-beta.0, is planned and not
-published yet: it adds the `synora` npm package and a Linux `.deb`.
+published yet. Its desktop prerelease for macOS and Linux (`.deb`) comes first
+on GitHub Releases; the `synora` npm package follows as `synora@beta`, built
+from the same verified release.
 
 ## Key features
 
@@ -169,12 +171,13 @@ it. See [Contributing](https://github.com/AnnKuts/synora/blob/main/CONTRIBUTING.
 
 ## Example vaults
 
-Choose **Open existing vault** and select either folder from a checkout of
-`dev`. The installers and the npm package omit these examples. Open a copy if
+Choose **Open existing vault** and select one of these folders from a checkout
+of `dev`. The installers and the npm package omit these examples. Open a copy if
 you plan to edit.
 
 - [notes](https://github.com/AnnKuts/synora/tree/main/examples/notes) has 7 notes. Open `Index.md` to see why two files match `Sorting` and why `Missing Note` has no match.
 - [cs-vault](https://github.com/AnnKuts/synora/tree/main/examples/cs-vault) has 50 notes. Start at `Computer Science Map.md` and follow links from graph traversal to queues and shortest paths.
+- [atlas](https://github.com/AnnKuts/synora/tree/main/examples/atlas) has 43 notes in six topic folders and is the vault in the screenshots. Start at `Start Here.md` or `Graphs/Graph Theory.md`.
 
 From the repository root, inspect the connected groups or open the vault.
 

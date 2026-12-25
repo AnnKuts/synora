@@ -3,7 +3,9 @@
 The synora desktop app reads and edits local `.md` files offline. It runs on
 macOS (Apple Silicon) and, from v0.2.0-beta.0, on Linux (`.deb` for amd64 and
 arm64); see [Getting started](getting-started.md#install-the-desktop-app) for
-installation. This guide shows `dev` with an adapted example vault. The
+installation. This guide shows `dev` with the
+[`examples/atlas`](https://github.com/AnnKuts/synora/tree/main/examples/atlas)
+demo vault. The
 [v0.1.1-beta release](../releases/v0.1.1-beta.md) adds conflict handling and
 recovery to v0.1.0. Duplicate, Copy and Paste for notes, the expanded snippets,
 the WebGL 2 check and the Linux build are on `dev` and planned for
@@ -176,10 +178,7 @@ The menu opens above the caret when there is not enough room below and stays
 inside the editor, also when the window or the editor is resized. An inserted
 snippet is one undo step.
 
-The screenshot below comes from an earlier build with six snippets; the menu
-now lists all eighteen.
-
-![Snippet search showing Checklist, Code block and Callout](../assets/desktop-snippets.png)
+![The snippet menu opened with a slash on an empty line, with Note template and Frontmatter dimmed because the note already has text and frontmatter](../assets/desktop-snippets.png)
 
 ## Keyboard shortcuts
 
@@ -221,8 +220,9 @@ Toggle the tag icon above the graph to overlay dashed amber undirected curves
 between notes sharing at least `N` tags (adjustable with `-` / `+`). Up to
 3,000 tag relations are displayed at once, with a notice if more exist.
 
-Drag nodes in 2D to arrange related topics. The groups below were arranged
-by hand. The arrows follow links in the notes.
+Drag nodes in 2D to arrange related topics. In the screenshot below the notes
+were arranged into topic groups and the layout was saved. The arrows follow
+links in the notes.
 
 ![2D graph with Graph Theory selected between algorithms, networks and databases](../assets/desktop-graph-2d.png)
 

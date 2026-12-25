@@ -18,11 +18,11 @@
 
 ## Architecture and design
 
-| Document                                                       | Contents                                                                                                                  |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| [Architecture and design](design/architecture.md)              | Component pipeline, graph algorithms, incremental updates, rename rollback, Electron IPC, distribution, and known limits. |
-| [Architectural decisions](design/decisions.md)                 | Concise ADR log for key technical choices and trade-offs.                                                                 |
-| [Graph viewer implementation](../tools/graph-viewer/README.md) | Internal module layout, Electron security boundary, IPC surface, and dev workflows.                                       |
+| Document                                                       | Contents                                                                                                                              |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| [Architecture and design](design/architecture.md)              | Component pipeline, graph algorithms, incremental updates, rename rollback, Electron IPC, distribution, and known limits.             |
+| [Architectural decisions](design/decisions.md)                 | Concise ADR log for key technical choices and trade-offs.                                                                             |
+| [Graph viewer implementation](../tools/graph-viewer/README.md) | Module layout, IPC surface, launch protocol, security model, 2D/3D and WebGL 2, preview, snippets, packaging, dev and test workflows. |
 
 ## Product
 

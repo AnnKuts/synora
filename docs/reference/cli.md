@@ -8,8 +8,9 @@ the desktop app and make no network request.
 
 ### From npm (from v0.2.0-beta.0)
 
-The npm package is planned for v0.2.0-beta.0 and is not published yet. Once it
-is, install it with Node.js 22.12 or newer:
+The npm package is planned for v0.2.0-beta.0 and is not published yet; it
+follows the v0.2.0-beta.0 desktop prerelease on GitHub Releases as
+`synora@beta`. Once it is published, install it with Node.js 22.12 or newer:
 
 ```sh
 npm install -g synora@beta
