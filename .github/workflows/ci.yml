@@ -113,6 +113,7 @@ jobs:
           dpkg-deb --info "$DEB"
           test "$(dpkg-deb -f "$DEB" Package)" = synora-desktop
           test "$(dpkg-deb -f "$DEB" Architecture)" = amd64
+          test "$(dpkg-deb -f "$DEB" Maintainer)" = "Anna Kuts"
           dpkg-deb -f "$DEB" Depends | tr ',' '\n' | grep -qx ' *libasound2t64 | libasound2'
           dpkg-deb -f "$DEB" Depends | tr ',' '\n' | grep -qx ' *libgbm1'
           dpkg-deb --contents "$DEB" > "$RUNNER_TEMP/deb-contents.txt"
@@ -172,14 +173,12 @@ jobs:
       - name: synora open and visualize against the installed deb (discovery, launch, hand-off, override precedence)
         run: xvfb-run -a ./tools/release/verify-linux-cli.sh
         timeout-minutes: 5
-      - name: Run Electron note management E2E under Xvfb (user namespaces allowed for the unpackaged Electron)
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          xvfb-run -a npm run test:e2e:electron
-        timeout-minutes: 5
-      - name: Install the deb in Ubuntu 22.04, Ubuntu 24.04 and Debian 12 containers
+      - name: Install the deb in Ubuntu 22.04, Ubuntu 24.04 and Debian 12 containers (AppArmor restriction on)
         run: |
           set -eux
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
           for image in $DEB_IMAGES; do
             echo "::group::$image"
             docker run --rm --security-opt seccomp=unconfined -v "$PWD:/w:ro" -v "$(dirname "$DEB"):/release:ro" "$image" bash -euxc '
@@ -198,3 +197,8 @@ jobs:
             ' "$(basename "$DEB")"
             echo "::endgroup::"
           done
+      - name: Run Electron note management E2E under Xvfb (user namespaces allowed for the unpackaged Electron)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          xvfb-run -a npm run test:e2e:electron
+        timeout-minutes: 5

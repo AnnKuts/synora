@@ -191,7 +191,7 @@ export function withAbsoluteDirectory(argv: readonly string[], absolute: string)
     tokens: true,
   });
   const result = [...argv];
-  const option = tokens.find((token) => token.kind === 'option' && token.name === 'dir');
+  const option = tokens.filter((token) => token.kind === 'option' && token.name === 'dir').at(-1);
   if (option?.kind === 'option') {
     if (option.inlineValue === true) {
       result[option.index] = `${option.rawName}=${absolute}`;

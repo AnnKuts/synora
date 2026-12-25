@@ -434,6 +434,8 @@ describe('rerun line keeps the invocation and uses the absolute vault path (FR-3
     [['--dir', 'n', 'open'], '/v/n', ['--dir', '/v/n', 'open']],
     [['visualize', '--', 'n'], '/v/n', ['visualize', '--', '/v/n']],
     [['open'], '/unused', ['open']],
+    [['open', '--dir', 'a', '--dir', 'b'], '/abs/b', ['open', '--dir', 'a', '--dir', '/abs/b']],
+    [['open', '--dir=a', '--dir', 'b'], '/abs/b', ['open', '--dir=a', '--dir', '/abs/b']],
   ])('replaces only the directory argument of %j', (argv, absolute, expected) => {
     expect(withAbsoluteDirectory(argv, absolute)).toEqual(expected);
   });
