@@ -24,7 +24,7 @@ and keep using your files in other editors.
 ## What synora includes
 
 - **synora desktop app**: read, edit and explore a vault in 2D or 3D on macOS
-  and Linux. Download it from
+  (Linux `.deb` from v0.2.0-beta.0). Download it from
   [GitHub Releases](https://github.com/AnnKuts/synora/releases).
 - **`synora` CLI**: find broken links, isolated notes, paths and cycles from the
   terminal, and open a vault in the desktop app.

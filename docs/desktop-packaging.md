@@ -186,8 +186,9 @@ desktop app. Pushing a tag `v<version>` that points to a commit on `main` runs
    public release and that the npm tarball asset matches the built tarball byte for byte, then
    publishes that tarball with provenance.
 
-The release workflow has not run yet; v0.2.0-beta.0 will be its first run. The first npm
-publication is done by hand from the verified tarball.
+The release workflow has not run yet; v0.2.0-beta.0 will be its first run. Automatic npm
+publishing stays off for v0.2.0-beta.0 (`NPM_PUBLISH` is not `true`): the first npm publication
+is done by hand from the verified tarball with two-factor authentication.
 
 Prepare the version in both package manifests on `dev`, add the release notes file, then merge
 into `main` by pull request after CI passes. Tag the verified merge commit and push only that tag.

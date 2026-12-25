@@ -2,7 +2,8 @@
 
 A vault is a folder of Markdown files. synora has four parts:
 
-- the **synora desktop app** to read, edit and explore notes (macOS and Linux);
+- the **synora desktop app** to read, edit and explore notes (macOS; Linux `.deb`
+  from v0.2.0-beta.0);
 - the **`synora` CLI** to analyse a vault from the terminal and start the
   desktop app;
 - the **TypeScript API** (`SynoraEngine`) to build your own tools;

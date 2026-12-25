@@ -129,7 +129,7 @@ The preview has these limits:
 ### Built-in snippets (Edit mode)
 
 Type an abbreviation and press `Tab`, or open the searchable snippet menu with
-`/` (at the start of a line or after a space) or `Cmd+Shift+P` /
+`/` (at the start of a line or after a space or tab) or `Cmd+Shift+P` /
 `Ctrl+Shift+P`. Abbreviations work at the start of a line or after a space or
 tab; snippets are never inserted inside code, closed frontmatter or closed
 comments.

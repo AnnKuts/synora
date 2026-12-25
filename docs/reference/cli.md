@@ -195,7 +195,8 @@ the block above. It offers a download only when all of these hold:
 - stdin, stdout and stderr are all terminals;
 - `CI` and `SYNORA_NO_DOWNLOAD` are unset (any value, even empty or `0`, turns
   the offer off);
-- on Linux, `/etc/os-release` names Debian or Ubuntu (`ID` or `ID_LIKE`) and
+- on Linux, `/etc/os-release` (or `/usr/lib/os-release` when it cannot be
+  read) names Debian or Ubuntu (`ID` or `ID_LIKE`) and
   `dpkg` and `apt` are on the `PATH`. Otherwise the CLI explains that only a
   `.deb` is published and exits with `69` without a network request.
 
@@ -218,7 +219,8 @@ The flow:
    an absolute path, then exits with `0`. It never installs the app:
    - macOS: the disk image is opened; drag synora to Applications, eject the
      image, then run the command again.
-   - Linux: nothing is opened; run the printed `sudo apt install '<path>'`,
+   - Linux: nothing is opened; run the printed `sudo apt install <path>` (quoted
+     when needed),
      then the command again. The CLI never runs `sudo`, `apt` or `dpkg`.
 
 Downloads go only over HTTPS to `api.github.com`, `github.com`,
