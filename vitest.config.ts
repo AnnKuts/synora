@@ -26,6 +26,7 @@ export default defineConfig({
         'src/unicode/**/*.ts',
         'tools/graph-viewer/synora-graph.ts',
         'tools/graph-viewer/electron/protocol.ts',
+        'tools/graph-viewer/electron/hardening.ts',
         'tools/graph-viewer/src/**/*.{ts,tsx}',
       ],
       reporter: ['text', 'json-summary'],

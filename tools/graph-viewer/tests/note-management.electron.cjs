@@ -29,6 +29,7 @@ process.stdout.write = (chunk, ...rest) => {
   return writeOut(chunk, ...rest);
 };
 const READ_NOTE_CHANNEL = 'synora:read-note';
+const UNREQUESTED_VAULT = 'was not requested by a launch';
 const READ_LATENCY_MS = 150;
 let lateReads = 0;
 const handle = ipcMain.handle.bind(ipcMain);
@@ -241,6 +242,13 @@ const RENDERER_HELPERS = `
 const inRenderer = (window, body) =>
   window.webContents.executeJavaScript('(async () => {' + RENDERER_HELPERS + body + '})()');
 
+const handOff = (directory, view) =>
+  app.emit('second-instance', { preventDefault() {} }, ['synora'], root, {
+    protocol: 1,
+    directory,
+    view,
+  });
+
 async function handOffScenarios(window) {
   const original = await inRenderer(
     window,
@@ -258,7 +266,7 @@ async function handOffScenarios(window) {
   );
   assert.equal(original.pressed, 'Split');
   const before = { prompts, scans };
-  window.webContents.send('desktop:open-request', { directory: second, view: 'graph' });
+  handOff(second, 'graph');
   const shown = await inRenderer(
     window,
     `
@@ -285,7 +293,7 @@ async function handOffScenarios(window) {
 
   const secondLink = join(root, 'Second link');
   fs.symlinkSync(second, secondLink);
-  window.webContents.send('desktop:open-request', { directory: secondLink, view: 'graph' });
+  handOff(secondLink, 'graph');
   const linked = await inRenderer(
     window,
     `
@@ -315,7 +323,7 @@ async function handOffScenarios(window) {
   window.webContents.send('synora:menu-action', 'close');
   await inRenderer(window, `await until(() => one('.welcome'), 'welcome after close');`);
   assert.deepEqual({ prompts, scans }, before);
-  window.webContents.send('desktop:open-request', { directory: first, view: 'graph' });
+  handOff(first, 'graph');
   const welcome = await inRenderer(
     window,
     `
@@ -353,6 +361,31 @@ async function handOffScenarios(window) {
     active: 'Root copy.md',
   });
   assert.equal(original.mode, 'split');
+  assert.equal(scans, before.scans + 1);
+  assert.equal(prompts, before.prompts);
+
+  const forged = await inRenderer(
+    window,
+    `
+    const attempt = (directory) =>
+      window.synora.openVaultAt(directory).then(
+        (result) => 'opened: ' + JSON.stringify(result),
+        (error) => String(error.message).includes('${UNREQUESTED_VAULT}') ? 'rejected' : error.message,
+      );
+    return {
+      arbitrary: await attempt(${JSON.stringify(root)}),
+      replayed: await attempt(${JSON.stringify(second)}),
+      replayedLink: await attempt(${JSON.stringify(secondLink)}),
+      vault: (await window.synora.getGraph()).vaultName,
+    };
+  `,
+  );
+  assert.deepEqual(forged, {
+    arbitrary: 'rejected',
+    replayed: 'rejected',
+    replayedLink: 'rejected',
+    vault: 'First',
+  });
   assert.equal(scans, before.scans + 1);
   assert.equal(prompts, before.prompts);
 }

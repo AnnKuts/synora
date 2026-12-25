@@ -12,6 +12,8 @@ test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Con
 test "$(plutil -extract SynoraLaunchProtocol raw "$app/Contents/Info.plist")" = "1"
 test "$(plutil -type SynoraLaunchProtocol "$app/Contents/Info.plist")" = "integer"
 codesign --verify --deep --strict --verbose=2 "$app"
+node tools/release/verify-fuses.mjs "$app"
+/usr/libexec/PlistBuddy -c 'Print :ElectronAsarIntegrity:Resources/app.asar:hash' "$app/Contents/Info.plist" | grep -Eq '^[0-9a-f]{64}$'
 test ! -e "$app/Contents/Resources/app-update.yml"
 hdiutil verify "$dmg"
 unzip -t "$zip" >/dev/null

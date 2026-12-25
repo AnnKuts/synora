@@ -9,6 +9,7 @@ import {
   type MenuItemConstructorOptions,
   net,
   protocol,
+  session,
   shell,
 } from 'electron';
 import { type NoteService, openVault } from '../note-service.js';
@@ -19,6 +20,13 @@ import type { GraphSnapshot } from '../src/snapshot.js';
 import { webgl2Status } from '../src/webgl-status.js';
 import { defaultVaultDirectory, prepareNewVault } from '../vault-directory.js';
 import { watchFolder } from '../vault-watch.js';
+import {
+  authorizedOpen,
+  openGrants,
+  openVaultCheck,
+  permissionHandlers,
+  viewMenu,
+} from './hardening.js';
 import {
   APP_ICON,
   CLOSE_VAULT_CHANNEL,
@@ -119,9 +127,11 @@ let vault: NoteService | null = null;
 let mainWindow: BrowserWindow | null = null;
 let rendererReady = false;
 const openRequests = latestRequest<OpenRequest>();
+const deliveredDirectories = openGrants();
 
 function deliverOpenRequest(request: OpenRequest): void {
   if (mainWindow !== null && !mainWindow.isDestroyed()) {
+    deliveredDirectories.grant(request.directory);
     mainWindow.webContents.send(OPEN_REQUEST_CHANNEL, request);
   }
 }
@@ -152,6 +162,10 @@ function handOff(request: LaunchRequest | IncompatibleLaunch): void {
     open: (next) =>
       openRequests.offer(next, mainWindow === null || !rendererReady, deliverOpenRequest),
   });
+}
+
+function isOpenVaultDirectory(directory: string): Promise<boolean> {
+  return isOpenVaultRoot(vault?.root ?? null, directory);
 }
 
 function currentVault(): NoteService {
@@ -316,7 +330,7 @@ function vaultMenu(window: BrowserWindow): Menu {
       ],
     },
     { role: 'editMenu' },
-    { role: 'viewMenu' },
+    viewMenu(app.isPackaged),
     { role: 'windowMenu' },
   ];
   return Menu.buildFromTemplate(template);
@@ -344,6 +358,10 @@ async function chooseNewVault(window: BrowserWindow): Promise<string | null> {
 async function start(): Promise<void> {
   const directory = launch.directory;
   app.dock?.setIcon(appIcon);
+  const permissions = permissionHandlers(developmentUrl);
+  session.defaultSession.setPermissionRequestHandler(permissions.request);
+  session.defaultSession.setPermissionCheckHandler(permissions.check);
+  session.defaultSession.setDevicePermissionHandler(permissions.device);
   if (directory !== null) {
     await useVault(directory);
   }
@@ -417,6 +435,7 @@ async function start(): Promise<void> {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: !app.isPackaged,
     },
   });
   mainWindow = window;
@@ -452,19 +471,20 @@ async function start(): Promise<void> {
   ipcMain.handle(
     OPEN_VAULT_AT_CHANNEL,
     directoryRequestHandler(
-      (target) =>
+      authorizedOpen(deliveredDirectories, isOpenVaultDirectory, (target) =>
         openChosen(
           window,
           async () => target,
           async () => null,
         ),
+      ),
       developmentUrl,
     ),
   );
   ipcMain.handle(
     IS_OPEN_VAULT_CHANNEL,
     directoryRequestHandler(
-      async (target) => isOpenVaultRoot(vault?.root ?? null, target),
+      openVaultCheck(deliveredDirectories, isOpenVaultDirectory),
       developmentUrl,
     ),
   );
@@ -518,6 +538,8 @@ async function start(): Promise<void> {
   window.on('page-title-updated', (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
+  window.webContents.on('will-frame-navigate', (event) => event.preventDefault());
+  window.webContents.on('will-redirect', (event) => event.preventDefault());
   window.webContents.on('will-prevent-unload', (event) => {
     const choice = dialog.showMessageBoxSync(window, {
       type: 'question',

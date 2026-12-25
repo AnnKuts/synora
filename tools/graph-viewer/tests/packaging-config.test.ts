@@ -286,3 +286,62 @@ describe('Linux desktop branding: entry, window association, icons and caches (D
     },
   );
 });
+
+describe('Electron fuses flipped by electron-builder before signing (SEC-1)', () => {
+  interface FuseVerifier {
+    EXPECTED_FUSES: Record<string, boolean>;
+    FUSE_NAMES: string[];
+  }
+  const verifierUrl = new URL('../../release/verify-fuses.mjs', import.meta.url).href;
+  const libRequire = createRequire(builderLib('package.json'));
+  const { PlatformPackager } = libRequire('./out/index.js') as {
+    PlatformPackager: { prototype: { generateFuseConfig: (fuses: unknown) => Promise<object> } };
+  };
+  const { FuseV1Options } = libRequire('@electron/fuses') as {
+    FuseV1Options: Record<number, string>;
+  };
+
+  it('configures the hardened fuse map and nothing else', () => {
+    expect(config['electronFuses']).toEqual({
+      runAsNode: false,
+      enableCookieEncryption: true,
+      enableNodeOptionsEnvironmentVariable: false,
+      enableNodeCliInspectArguments: false,
+      enableEmbeddedAsarIntegrityValidation: true,
+      onlyLoadAppFromAsar: true,
+      grantFileProtocolExtraPrivileges: false,
+    });
+  });
+
+  it('maps every configured key to the intended fuse, the same map the packaged-app check expects', async () => {
+    const { EXPECTED_FUSES, FUSE_NAMES } = (await import(verifierUrl)) as FuseVerifier;
+    const generated = await PlatformPackager.prototype.generateFuseConfig.call(
+      null,
+      config['electronFuses'],
+    );
+    const byName = Object.fromEntries(
+      Object.entries(generated)
+        .filter(([key]) => /^\d+$/.test(key))
+        .map(([key, value]) => [FuseV1Options[Number(key)], value]),
+    );
+
+    expect(FUSE_NAMES).toEqual(FUSE_NAMES.map((_, index) => FuseV1Options[index]));
+    expect(byName).toEqual(EXPECTED_FUSES);
+    expect(byName).toEqual({
+      RunAsNode: false,
+      EnableCookieEncryption: true,
+      EnableNodeOptionsEnvironmentVariable: false,
+      EnableNodeCliInspectArguments: false,
+      EnableEmbeddedAsarIntegrityValidation: true,
+      OnlyLoadAppFromAsar: true,
+      GrantFileProtocolExtraPrivileges: false,
+    });
+  });
+
+  it('keeps the ad-hoc signature step after the fuses, so no separate signature reset is configured', () => {
+    expect(config['electronFuses']).not.toHaveProperty('resetAdHocDarwinSignature');
+    expect(mac['identity']).toBe('-');
+    expect(config).not.toHaveProperty('afterPack');
+    expect(config).not.toHaveProperty('afterSign');
+  });
+});

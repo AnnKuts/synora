@@ -154,7 +154,7 @@ jobs:
           test "$(ls release/*.deb | wc -l)" -eq 1
           test -f "release/synora-desktop_${version}_${DEB_ARCH}.deb"
           if ls release/*.AppImage 2>/dev/null; then exit 1; fi
-      - name: Inspect the deb (name, paths, desktop entry, icons, maintainer scripts, AppArmor profile, protocol file)
+      - name: Inspect the deb (name, paths, desktop entry, icons, maintainer scripts, AppArmor profile, protocol file, Electron fuses)
         run: |
           set -eux
           dpkg-deb --info "$DEB"
@@ -200,6 +200,7 @@ jobs:
           test "$(cat "$root/opt/synora/resources/launch-protocol.json")" = "$PROTOCOL"
           machine="$(readelf -h "$root/opt/synora/synora-desktop" | sed -n 's/^ *Machine: *//p')"
           test "$machine" = "$ELF_MACHINE"
+          node tools/release/verify-fuses.mjs "$root/opt/synora/synora-desktop"
           cat "$root/opt/synora/resources/apparmor-profile"
           grep -q 'profile "synora-desktop" "/opt/synora/synora-desktop"' "$root/opt/synora/resources/apparmor-profile"
           grep -q 'userns,' "$root/opt/synora/resources/apparmor-profile"

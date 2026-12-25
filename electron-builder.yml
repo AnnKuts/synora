@@ -19,6 +19,14 @@ extraResources:
   - from: dist/viewer/electron/launch-protocol.json
     to: launch-protocol.json
 asar: true
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
 publish: null
 npmRebuild: false
 mac:
