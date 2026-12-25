@@ -13,6 +13,14 @@ export type FileReading = { ok: true; text: string } | { ok: false; reason: stri
 
 export type FileReader = (path: string, maxBytes: number) => FileReading;
 
+export type EntryKind = 'directory' | 'executable' | 'file';
+
+export interface SystemProbe {
+  env: NodeJS.ProcessEnv;
+  inspect: (path: string) => EntryKind | null;
+  readFile: FileReader;
+}
+
 export type ProtocolReading =
   | { readable: true; version: string | null; protocol: number }
   | { readable: false; version: string | null; reason: string };
@@ -32,12 +40,14 @@ export interface PlatformAdapter {
   assetName(version: string): string;
   openInstaller(path: string): InstallerOpener | null;
   installSteps(path: string, rerun: string, state: InstallerState): string[];
+  downloadBlocker(system: SystemProbe): string[] | null;
+  quote(value: string): string;
 }
 
 export type PlatformTable = Readonly<Record<string, PlatformAdapter | undefined>>;
 
 export function shellQuote(value: string): string {
-  return /^[\w./:=@%+-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
+  return /^[\w./:@%+-][\w./:=@%+-]*$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 const PROTOCOL_KEY = 'SynoraLaunchProtocol';
@@ -93,6 +103,8 @@ export const macOSArm64 = {
     '  2. Eject the disk image.',
     `  3. Run again: ${rerun}`,
   ],
+  downloadBlocker: () => null,
+  quote: shellQuote,
 } satisfies PlatformAdapter;
 
 export const LAUNCH_PROTOCOL_FILE_LIMIT = 4096;
@@ -125,6 +137,66 @@ function readProtocolFile(file: string, readFile: FileReader): ProtocolReading {
   return { readable: true, version, protocol };
 }
 
+export const OS_RELEASE_FILES = ['/etc/os-release', '/usr/lib/os-release'];
+export const OS_RELEASE_LIMIT = 65_536;
+const DEBIAN_FAMILY = ['debian', 'ubuntu'];
+
+function unquote(value: string): string {
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    return value.slice(1, -1).replace(/\\([\\"$`])/g, '$1');
+  }
+  if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+
+export function osReleaseIds(text: string): string[] {
+  const ids: string[] = [];
+  for (const line of text.split('\n')) {
+    const match = /^(ID|ID_LIKE)=(.*)$/.exec(line.trim());
+    if (match === null) continue;
+    ids.push(
+      ...unquote((match[2] as string).trim())
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((id) => id !== ''),
+    );
+  }
+  return ids;
+}
+
+function onPath(system: SystemProbe, name: string): boolean {
+  return (system.env['PATH'] ?? '')
+    .split(':')
+    .filter((directory) => directory.startsWith('/'))
+    .some((directory) => system.inspect(join(directory, name)) === 'executable');
+}
+
+function debianProblem(system: SystemProbe): string | null {
+  let release: { file: string; text: string } | null = null;
+  for (const file of OS_RELEASE_FILES) {
+    const content = system.readFile(file, OS_RELEASE_LIMIT);
+    if (content.ok) {
+      release = { file, text: content.text };
+      break;
+    }
+  }
+  if (release === null) {
+    return `${OS_RELEASE_FILES.join(' and ')} cannot be read`;
+  }
+  const ids = osReleaseIds(release.text);
+  if (!ids.some((id) => DEBIAN_FAMILY.includes(id))) {
+    return ids.length === 0
+      ? `${release.file} names no distribution`
+      : `${release.file} names ${ids.join(', ')}`;
+  }
+  for (const tool of ['dpkg', 'apt']) {
+    if (!onPath(system, tool)) return `${tool} was not found on PATH`;
+  }
+  return null;
+}
+
 export const linuxX64: PlatformAdapter = {
   candidates: () => ['/opt/synora'],
   executable: (candidate) => join(candidate, 'synora-desktop'),
@@ -140,6 +212,16 @@ export const linuxX64: PlatformAdapter = {
     `  1. Install the package: sudo apt install ${shellQuote(path)}`,
     `  2. Run again: ${rerun}`,
   ],
+  downloadBlocker: (system) => {
+    const problem = debianProblem(system);
+    return problem === null
+      ? null
+      : [
+          `Synora Desktop for Linux is published only as a .deb package for Debian and Ubuntu on x64, and this system does not look like one (${problem}), so no download is offered.`,
+          'On Debian or Ubuntu, install the .deb from the release page below; on another system, set SYNORA_DESKTOP_PATH to a Synora Desktop executable.',
+        ];
+  },
+  quote: shellQuote,
 };
 
 export const PLATFORMS: PlatformTable = { 'darwin-arm64': macOSArm64, 'linux-x64': linuxX64 };

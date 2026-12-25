@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import {
   type CommandRunner,
+  type EntryKind,
   type FileReader,
   PLATFORMS,
   type PlatformAdapter,
@@ -9,7 +10,7 @@ import {
   REQUIRED_LAUNCH_PROTOCOL,
 } from './platform.js';
 
-export type EntryKind = 'directory' | 'executable' | 'file';
+export type { EntryKind };
 
 export interface DesktopLocation {
   kind: 'override' | 'dev' | 'installed';

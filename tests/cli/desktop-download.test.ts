@@ -197,7 +197,7 @@ async function run({
     {
       detection,
       version: VERSION,
-      argv,
+      rerunArgs: argv,
       output: {
         error: (line) => {
           lines.push(line);
@@ -1151,7 +1151,7 @@ describe('production endpoints (NFR-18, release channel)', () => {
       {
         detection: MISSING,
         version: VERSION,
-        argv: ['open'],
+        rerunArgs: ['open'],
         output: { error: (line) => lines.push(line) },
       },
       {
@@ -1240,6 +1240,27 @@ describe('helpers', () => {
     expect(shellQuote('my notes')).toBe("'my notes'");
     expect(shellQuote("it's")).toBe(`'it'\\''s'`);
     expect(shellQuote('$HOME')).toBe("'$HOME'");
+  });
+
+  it.each<[string, string]>([
+    ['', "''"],
+    ['=ls', "'=ls'"],
+    ['a=b', 'a=b'],
+    ['--dir=/v/n', '--dir=/v/n'],
+    ['-notes', '-notes'],
+    ['~/notes', "'~/notes'"],
+    ['a"b', `'a"b'`],
+    ['`id`', "'`id`'"],
+    ['a\nb', "'a\nb'"],
+    ['a\\b', "'a\\b'"],
+    ['*', "'*'"],
+    ['a;b', "'a;b'"],
+    ['Нотатки', "'Нотатки'"],
+    ['é', "'é'"],
+  ])('quotes %j for POSIX shells as %j', (value, quoted) => {
+    expect(shellQuote(value)).toBe(quoted);
+    expect(macOSArm64.quote(value)).toBe(quoted);
+    expect(linuxX64.quote(value)).toBe(quoted);
   });
 });
 
@@ -1801,6 +1822,70 @@ describe('CP-C fix round', () => {
         'Try again after 2027-01-01T00:00:00.000Z. Set GITHUB_TOKEN to a GitHub token to raise the limit, or download Synora Desktop manually:',
       );
     });
+  });
+
+  describe('huge Retry-After values (CP-C nit, DST-L3)', () => {
+    const tail =
+      ' Set GITHUB_TOKEN to a GitHub token to raise the limit, or download Synora Desktop manually:';
+    it.each<[string, number, Record<string, string>, string]>([
+      ['20 digits', 429, { 'retry-after': '99999999999999999999' }, 'Try again later.'],
+      ['400 digits', 403, { 'retry-after': '9'.repeat(400) }, 'Try again later.'],
+      [
+        'one second past the last valid date',
+        429,
+        { 'retry-after': '8640000000001' },
+        'Try again later.',
+      ],
+      [
+        'the last valid date',
+        429,
+        { 'retry-after': '8640000000000' },
+        'Try again after +275760-09-13T00:00:00.000Z (in 8640000000000 seconds).',
+      ],
+      [
+        'a huge value with a usable reset time',
+        403,
+        {
+          'retry-after': '99999999999999999999',
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': '1767225600',
+        },
+        'The limit resets at 2026-01-01T00:00:00.000Z.',
+      ],
+      [
+        'a huge value and a huge reset time',
+        403,
+        {
+          'retry-after': '1'.repeat(30),
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': '1e300',
+        },
+        'Try again later.',
+      ],
+      [
+        'a huge reset time alone',
+        403,
+        { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '8640000000001' },
+        'Try again later.',
+      ],
+    ])(
+      'reports the rate limit with a valid time for %s, never a network error',
+      async (_case, status, headers, when) => {
+        fixture.route('api', API_PATH, (_request, response) => {
+          response.writeHead(status, headers);
+          response.end('{}');
+        });
+        const outcome = await run();
+        expect(outcome.code).toBe(1);
+        expect(outcome.lines.slice(1)).toEqual([
+          `Error: Cannot download Synora Desktop: the GitHub API rate limit is exhausted (HTTP ${status}).`,
+          `${when}${tail}`,
+          ...MANUAL,
+        ]);
+        expect(outcome.lines.join('\n')).not.toMatch(/Invalid|network error/);
+        expect(served('github')).toEqual([]);
+      },
+    );
   });
 
   describe('N-4: release metadata size cap', () => {

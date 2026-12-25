@@ -16,6 +16,7 @@ import {
   LAUNCH_PROTOCOL_FILE_LIMIT,
   linuxX64,
   macOSArm64,
+  osReleaseIds,
   PLATFORMS,
   type PlatformAdapter,
   platformKey,
@@ -44,6 +45,8 @@ function fakeAdapter(readings: Record<string, ProtocolReading> = {}): PlatformAd
     assetName: (version) => `fake-${version}`,
     openInstaller: (path) => ({ command: 'fake-open', args: [path] }),
     installSteps: (path, rerun) => [`fake ${path}`, rerun],
+    downloadBlocker: () => null,
+    quote: (value) => value,
   };
 }
 
@@ -1041,5 +1044,69 @@ describe('bounded protocol file reader', () => {
       version: null,
       reason: `${join(empty, 'resources', 'launch-protocol.json')} cannot be read (ENOENT)`,
     });
+  });
+});
+
+describe('Debian detection for the deb offer (AC-30.1, D-117)', () => {
+  it.each<[string, string[]]>([
+    ['ID=debian\n', ['debian']],
+    ['ID="ubuntu"\nID_LIKE=debian\n', ['ubuntu', 'debian']],
+    ["ID='raspbian'\r\nID_LIKE='debian'\r\n", ['raspbian', 'debian']],
+    ['ID=linuxmint\nID_LIKE="ubuntu  debian"\n', ['linuxmint', 'ubuntu', 'debian']],
+    ['  ID=Pop\n', ['pop']],
+    ['ID="a\\"b"\n', ['a"b']],
+    ['ID="\n', ['"']],
+    ['# ID=debian\nVERSION_ID=debian\nXID=debian\nID =debian\n', []],
+    ['ID=\nID_LIKE=""\n', []],
+    ['', []],
+  ])('reads the distribution names of %j', (text, ids) => {
+    expect(osReleaseIds(text)).toEqual(ids);
+  });
+
+  it('asks nothing of the system on macOS', () => {
+    const touched: string[] = [];
+    const adapter: PlatformAdapter = macOSArm64;
+    expect(
+      adapter.downloadBlocker({
+        env: { PATH: '/usr/bin' },
+        inspect: (path) => {
+          touched.push(path);
+          return null;
+        },
+        readFile: (path) => {
+          touched.push(path);
+          return { ok: false, reason: 'unused' };
+        },
+      }),
+    ).toBeNull();
+    expect(touched).toEqual([]);
+  });
+
+  it('reads at most 64 KiB of os-release, falls back to /usr/lib/os-release and stops at the first readable file', () => {
+    const reads: Array<[string, number]> = [];
+    const probe = (files: Record<string, string>) => ({
+      env: { PATH: '/usr/bin' },
+      inspect: (path: string): EntryKind | null =>
+        path === '/usr/bin/dpkg' || path === '/usr/bin/apt' ? 'executable' : null,
+      readFile: (path: string, limit: number) => {
+        reads.push([path, limit]);
+        const text = files[path];
+        return text === undefined
+          ? { ok: false as const, reason: 'cannot be read (ENOENT)' }
+          : { ok: true as const, text };
+      },
+    });
+    expect(linuxX64.downloadBlocker(probe({ '/usr/lib/os-release': 'ID=ubuntu\n' }))).toBeNull();
+    expect(reads).toEqual([
+      ['/etc/os-release', 65_536],
+      ['/usr/lib/os-release', 65_536],
+    ]);
+    reads.length = 0;
+    expect(
+      linuxX64.downloadBlocker(
+        probe({ '/etc/os-release': 'ID=fedora\n', '/usr/lib/os-release': 'ID=debian\n' }),
+      )?.[0],
+    ).toContain('(/etc/os-release names fedora)');
+    expect(reads).toEqual([['/etc/os-release', 65_536]]);
   });
 });

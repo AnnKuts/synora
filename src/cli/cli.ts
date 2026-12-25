@@ -71,7 +71,7 @@ Every command builds the graph from <directory> again; nothing is stored between
 
 Synora Desktop is taken from SYNORA_DESKTOP_PATH (an app or executable), a built
 repository checkout, or the first compatible app of /Applications/synora.app and
-~/Applications/synora.app.
+~/Applications/synora.app on macOS, or /opt/synora/synora-desktop on Linux.
 open and visualize return once Synora Desktop has started or the request has been
 passed to the running Synora Desktop. Exit 0 does not mean the folder was opened:
 the app may ask about unsaved changes and reports problems in its own window.
@@ -178,6 +178,35 @@ function usageError(output: CliOutput, message: string): number {
   return EXIT_USAGE;
 }
 
+const OPTIONS = {
+  help: { type: 'boolean', short: 'h' },
+  dir: { type: 'string' },
+} as const;
+
+export function withAbsoluteDirectory(argv: readonly string[], absolute: string): string[] {
+  const { tokens } = parseArgs({
+    args: [...argv],
+    options: OPTIONS,
+    allowPositionals: true,
+    tokens: true,
+  });
+  const result = [...argv];
+  const option = tokens.find((token) => token.kind === 'option' && token.name === 'dir');
+  if (option?.kind === 'option') {
+    if (option.inlineValue === true) {
+      result[option.index] = `${option.rawName}=${absolute}`;
+    } else {
+      result[option.index + 1] = absolute;
+    }
+    return result;
+  }
+  const directory = tokens.filter((token) => token.kind === 'positional')[1];
+  if (directory !== undefined) {
+    result[directory.index] = absolute;
+  }
+  return result;
+}
+
 async function visualize(
   directory: string,
   view: DesktopRequest['view'],
@@ -191,7 +220,12 @@ async function visualize(
     output.error(`Error: cannot read directory ${absolute} (${problem})`);
     return EXIT_FAILURE;
   }
-  return launch({ directory: absolute, view }, output, dependencies, argv);
+  return launch(
+    { directory: absolute, view },
+    output,
+    dependencies,
+    withAbsoluteDirectory(argv, absolute),
+  );
 }
 
 async function runViewer(
@@ -232,7 +266,7 @@ async function launch(
   request: DesktopRequest,
   output: CliOutput,
   dependencies: CliDependencies,
-  argv: readonly string[],
+  rerunArgs: readonly string[],
 ): Promise<number> {
   if (dependencies.launchViewer !== undefined) {
     return runViewer(dependencies.launchViewer, request, output);
@@ -258,14 +292,18 @@ async function launch(
       return EXIT_FAILURE;
     default: {
       const version = (dependencies.cliVersion ?? readCliVersion)();
+      let blocker: string[] | null = null;
       if (offersDownload(detection, desktop.env, dependencies.terminal ?? process)) {
-        const { offerDownload } = await import('./desktop/download.js');
-        return offerDownload(
-          { detection, version, argv, output },
-          { env: desktop.env, ...dependencies.download },
-        );
+        blocker = platformAdapter(desktop).adapter?.downloadBlocker(desktop) ?? null;
+        if (blocker === null) {
+          const { offerDownload } = await import('./desktop/download.js');
+          return offerDownload(
+            { detection, version, rerunArgs, output },
+            { env: desktop.env, ...dependencies.download },
+          );
+        }
       }
-      unavailableDiagnostic(detection, version).forEach((line) => output.error(line));
+      unavailableDiagnostic(detection, version, blocker).forEach((line) => output.error(line));
       return EXIT_UNAVAILABLE;
     }
   }
@@ -296,11 +334,7 @@ async function dispatch(
   let help: boolean;
   let dir: string | undefined;
   try {
-    const parsed = parseArgs({
-      args: argv,
-      options: { help: { type: 'boolean', short: 'h' }, dir: { type: 'string' } },
-      allowPositionals: true,
-    });
+    const parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
     positionals = parsed.positionals;
     help = parsed.values.help === true;
     dir = parsed.values.dir;

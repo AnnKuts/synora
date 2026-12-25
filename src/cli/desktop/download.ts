@@ -80,7 +80,7 @@ export interface DownloadDependencies {
 export interface DownloadOffer {
   detection: Extract<DesktopUnavailable, { status: 'missing' | 'incompatible' }>;
   version: string;
-  argv: readonly string[];
+  rerunArgs: readonly string[];
   output: { error(line: string): void };
 }
 
@@ -326,22 +326,30 @@ function notPublished(session: Session, tag: string): Failure {
   ]);
 }
 
+const LATEST_DATE = 8.64e15;
+
+function isoTime(milliseconds: number): string | null {
+  return Number.isFinite(milliseconds) && Math.abs(milliseconds) <= LATEST_DATE
+    ? new Date(milliseconds).toISOString()
+    : null;
+}
+
 function retryTime(header: string | null, now: number): string | null {
   if (header === null) return null;
   const text = header.trim();
   if (/^\d+$/.test(text)) {
     const seconds = Number(text);
-    return `Try again after ${new Date(now + seconds * 1000).toISOString()} (in ${seconds} seconds).`;
+    const time = isoTime(now + seconds * 1000);
+    return time === null ? null : `Try again after ${time} (in ${seconds} seconds).`;
   }
-  const date = Date.parse(text);
-  return Number.isFinite(date) ? `Try again after ${new Date(date).toISOString()}.` : null;
+  const time = isoTime(Date.parse(text));
+  return time === null ? null : `Try again after ${time}.`;
 }
 
 function resetTime(header: string | null): string | null {
   const reset = Number(header);
-  return Number.isFinite(reset) && reset > 0
-    ? `The limit resets at ${new Date(reset * 1000).toISOString()}.`
-    : null;
+  const time = reset > 0 ? isoTime(reset * 1000) : null;
+  return time === null ? null : `The limit resets at ${time}.`;
 }
 
 async function readLimited(response: Response, limit: number): Promise<string | null> {
@@ -908,7 +916,7 @@ async function flow(
     await deps.fs.rm(directory).catch(() => undefined);
   }
   session.output(`Downloaded and verified: ${saved}`);
-  const rerun = `synora ${offer.argv.map(shellQuote).join(' ')}`;
+  const rerun = ['synora', ...offer.rerunArgs].map(adapter.quote).join(' ');
   if (session.interrupt.aborted) return keptAfterInterrupt(session, adapter, saved, rerun);
   const opener = adapter.openInstaller(saved);
   if (opener === null) {

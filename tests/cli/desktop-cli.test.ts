@@ -758,6 +758,9 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
     expect(text).toContain(
       'the first compatible app of /Applications/synora.app and ~/Applications/synora.app',
     );
+    expect(text).toContain(
+      '~/Applications/synora.app on macOS, or /opt/synora/synora-desktop on Linux.',
+    );
     expect(text).not.toContain('returns once Synora Desktop has started.');
   });
 });

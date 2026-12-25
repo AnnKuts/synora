@@ -1,6 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -9,6 +10,7 @@ import {
   offersDownload,
   runCli,
   type TerminalStreams,
+  withAbsoluteDirectory,
 } from '../../src/cli/cli.js';
 import { unavailableDiagnostic } from '../../src/cli/desktop/diagnostics.js';
 import type { DesktopUnavailable, EntryKind } from '../../src/cli/desktop/discover.js';
@@ -93,6 +95,9 @@ interface Setup {
   terminal?: TerminalStreams;
   entries?: Record<string, EntryKind>;
   platform?: string;
+  arch?: string;
+  files?: Record<string, string>;
+  downloadsDir?: string;
   input?: string;
 }
 
@@ -101,9 +106,14 @@ function setup({
   terminal = TTY,
   entries = {},
   platform = 'darwin',
+  arch = 'arm64',
+  files = {},
+  downloadsDir = downloads,
   input = 'n\n',
 }: Setup) {
   const fetched: string[] = [];
+  const reads: string[] = [];
+  const commands: string[] = [];
   const opened: string[][] = [];
   const stdin = new PassThrough();
   stdin.write(input);
@@ -115,11 +125,22 @@ function setup({
   const desktop: Partial<DesktopDependencies> = {
     env,
     platform,
-    arch: 'arm64',
+    arch,
     homedir: HOME,
     devMainScript: '/repo/dist/viewer/electron/main.cjs',
     inspect: (path) => entries[path] ?? null,
-    run: plutil(null),
+    run: (command, args) => {
+      commands.push([command, ...args].join(' '));
+      return plutil(null)(command, args);
+    },
+    readFile: (path, maxBytes) => {
+      reads.push(path);
+      const text = files[path];
+      if (text === undefined) return { ok: false, reason: 'cannot be read (ENOENT)' };
+      return text.length > maxBytes
+        ? { ok: false, reason: `is larger than ${maxBytes} bytes` }
+        : { ok: true, text };
+    },
     spawn: () => {
       throw new Error('spawn must not be used');
     },
@@ -132,7 +153,7 @@ function setup({
     },
     endpoints: fixture.endpoints(),
     tmpdir: temp,
-    downloadsDir: downloads,
+    downloadsDir,
     stdin,
     stderr,
     terminal: false,
@@ -149,7 +170,7 @@ function setup({
     download,
     terminal,
   };
-  return { dependencies, fetched, opened, prompt: () => prompt, stdin };
+  return { dependencies, fetched, opened, reads, commands, prompt: () => prompt, stdin };
 }
 
 async function cli(args: string[], dependencies: CliDependencies) {
@@ -296,5 +317,398 @@ describe('interactive offer from synora open/visualize (AC-27.1, AC-27.2, AC-27.
       ['github', null],
       ['cdn', null],
     ]);
+  });
+});
+
+function shellWords(line: string): string[] {
+  const output = execFileSync('/bin/sh', ['-c', `printf '%s\\0' ${line}`], { encoding: 'utf8' });
+  return output.split('\0').slice(0, -1);
+}
+
+describe('rerun line keeps the invocation and uses the absolute vault path (FR-31, D-115)', () => {
+  it.each<[string, string, (dir: string) => string[], (abs: string) => string[], string]>([
+    [
+      'visualize with a relative path',
+      'my notes',
+      (dir) => ['visualize', relative(process.cwd(), dir)],
+      (abs) => ['visualize', abs],
+      `synora visualize '{abs}'`,
+    ],
+    [
+      'open --dir <relative>',
+      'my notes',
+      (dir) => ['open', '--dir', relative(process.cwd(), dir)],
+      (abs) => ['open', '--dir', abs],
+      `synora open --dir '{abs}'`,
+    ],
+    [
+      'open --dir=<relative>',
+      'my notes',
+      (dir) => ['open', `--dir=${relative(process.cwd(), dir)}`],
+      (abs) => ['open', `--dir=${abs}`],
+      `synora open '--dir={abs}'`,
+    ],
+    [
+      'open -- <relative path to a name with a leading dash>',
+      '-notes',
+      (dir) => ['open', '--', relative(process.cwd(), dir)],
+      (abs) => ['open', '--', abs],
+      'synora open -- {abs}',
+    ],
+    [
+      'visualize <absolute> with a single quote',
+      "Tom's notes",
+      (dir) => ['visualize', dir],
+      (abs) => ['visualize', abs],
+      `synora visualize '{root}/Tom'\\''s notes'`,
+    ],
+    [
+      'double quotes',
+      'say "hi"',
+      (dir) => ['visualize', dir],
+      (abs) => ['visualize', abs],
+      `synora visualize '{root}/say "hi"'`,
+    ],
+    [
+      'a dollar sign',
+      '$HOME notes',
+      (dir) => ['visualize', dir],
+      (abs) => ['visualize', abs],
+      `synora visualize '{root}/$HOME notes'`,
+    ],
+    [
+      'backticks',
+      '`touch pwned`',
+      (dir) => ['visualize', dir],
+      (abs) => ['visualize', abs],
+      "synora visualize '{root}/`touch pwned`'",
+    ],
+    [
+      'a newline',
+      'two\nlines',
+      (dir) => ['open', dir],
+      (abs) => ['open', abs],
+      `synora open '{root}/two\nlines'`,
+    ],
+    [
+      'non-ASCII letters',
+      'Нотатки ünd 笔记',
+      (dir) => ['open', '--dir', dir],
+      (abs) => ['open', '--dir', abs],
+      `synora open --dir '{root}/Нотатки ünd 笔记'`,
+    ],
+    [
+      'a name starting with =',
+      '=notes',
+      (dir) => ['visualize', relative(process.cwd(), dir)],
+      (abs) => ['visualize', abs],
+      'synora visualize {abs}',
+    ],
+  ])('%s', async (_case, name, args, words, line) => {
+    const dir = join(root, name);
+    await mkdir(dir, { recursive: true });
+    const { dependencies, opened, commands } = setup({ input: 'y\n' });
+    const result = await cli(args(dir), dependencies);
+    expect(result.code).toBe(0);
+    const expected = line.replaceAll('{abs}', dir).replaceAll('{root}', root);
+    expect(result.error.at(-1)).toBe(`  3. Run again: ${expected}`);
+    expect(shellWords(expected)).toEqual(['synora', ...words(dir)]);
+    expect(opened).toEqual([['open', join(downloads, ASSET)]]);
+    expect(commands).toEqual([]);
+  });
+
+  it('keeps "open" without a directory as it was typed', async () => {
+    const { dependencies } = setup({ input: 'y\n' });
+    const result = await cli(['open'], dependencies);
+    expect(result.code).toBe(0);
+    expect(result.error.at(-1)).toBe('  3. Run again: synora open');
+  });
+
+  it.each<[string[], string, string[]]>([
+    [['visualize', 'notes'], '/v/notes', ['visualize', '/v/notes']],
+    [['open', 'notes'], '/v/notes', ['open', '/v/notes']],
+    [['open', '--dir=-notes'], '/v/-notes', ['open', '--dir=/v/-notes']],
+    [['open', '--dir=a=b'], '/v/a=b', ['open', '--dir=/v/a=b']],
+    [['open', '--', '-notes'], '/v/-notes', ['open', '--', '/v/-notes']],
+    [['open', '--', '--dir'], '/v/--dir', ['open', '--', '/v/--dir']],
+    [['--dir', 'n', 'open'], '/v/n', ['--dir', '/v/n', 'open']],
+    [['visualize', '--', 'n'], '/v/n', ['visualize', '--', '/v/n']],
+    [['open'], '/unused', ['open']],
+  ])('replaces only the directory argument of %j', (argv, absolute, expected) => {
+    expect(withAbsoluteDirectory(argv, absolute)).toEqual(expected);
+  });
+});
+
+const DEB = `synora-desktop_${VERSION}_amd64.deb`;
+const DEB_BYTES = syntheticBytes(5000, 11);
+const OPT = '/opt/synora';
+const LINUX_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+const TOOLS: Record<string, EntryKind> = {
+  '/usr/bin/dpkg': 'executable',
+  '/usr/bin/apt': 'executable',
+};
+const DEBIAN_12 =
+  'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\nNAME="Debian GNU/Linux"\nVERSION_ID="12"\nID=debian\n';
+const UBUNTU_24 =
+  'PRETTY_NAME="Ubuntu 24.04.1 LTS"\nNAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\nID_LIKE=debian\n';
+const LINUX_FOOTER = [
+  `  CLI version:  ${VERSION}`,
+  '  Platform:     linux-x64',
+  `  Release:      https://github.com/AnnKuts/synora/releases/tag/${TAG}`,
+  '  All releases: https://github.com/AnnKuts/synora/releases',
+];
+
+function linux(overrides: Setup = {}): Setup {
+  return {
+    platform: 'linux',
+    arch: 'x64',
+    env: { PATH: LINUX_PATH },
+    entries: TOOLS,
+    files: { '/etc/os-release': DEBIAN_12 },
+    ...overrides,
+  };
+}
+
+describe('Linux x64 download offer (FR-30, AC-30.1, AC-30.2, D-117, D-118)', () => {
+  let spaced: string;
+
+  beforeEach(async () => {
+    spaced = join(root, 'My Downloads');
+    await mkdir(spaced);
+    const sums = `${sha256(BYTES)}  ${ASSET}\n${sha256(DEB_BYTES)}  ${DEB}\n`;
+    const listed = (name: string, bytes: Buffer | string) => ({
+      name,
+      size: Buffer.byteLength(bytes),
+      digest: `sha256:${sha256(bytes)}`,
+      browser_download_url: `${fixture.origin('github')}/d/${name}`,
+    });
+    fixture.route('api', API_PATH, (_request, response) =>
+      sendJson(response, 200, {
+        tag_name: TAG,
+        draft: false,
+        assets: [listed(ASSET, BYTES), listed(DEB, DEB_BYTES), listed('SHA256SUMS.txt', sums)],
+      }),
+    );
+    for (const [name, bytes] of [
+      [DEB, DEB_BYTES],
+      ['SHA256SUMS.txt', Buffer.from(sums)],
+    ] as const) {
+      fixture.route('github', `/d/${name}`, (_request, response) =>
+        redirect(response, `${fixture.origin('cdn')}/b/${name}`),
+      );
+      fixture.route('cdn', `/b/${name}`, (_request, response) => sendBytes(response, bytes));
+    }
+  });
+
+  it('downloads and verifies the deb on Debian, opens nothing and prints the apt command and the rerun line', async () => {
+    const { dependencies, opened, reads, commands, prompt, stdin } = setup(
+      linux({ input: 'y\n', downloadsDir: spaced }),
+    );
+    const result = await cli(['visualize', relative(process.cwd(), vault)], dependencies);
+    const saved = join(spaced, DEB);
+    expect(result).toEqual({
+      code: 0,
+      out: [],
+      error: [
+        `Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
+        'A matching Synora Desktop is available from the official GitHub release:',
+        `  Version:   ${VERSION}`,
+        '  Platform:  linux x64',
+        `  File:      ${DEB}`,
+        '  Size:      5.0 kB (5,000 bytes)',
+        `  Release:   https://github.com/AnnKuts/synora/releases/tag/${TAG}`,
+        `Downloaded and verified: ${saved}`,
+        'Synora Desktop is not installed yet; to finish:',
+        `  1. Install the package: sudo apt install '${saved}'`,
+        `  2. Run again: synora visualize '${vault}'`,
+      ],
+    });
+    expect(shellWords(`sudo apt install '${saved}'`)).toEqual(['sudo', 'apt', 'install', saved]);
+    expect(prompt()).toBe('Download Synora Desktop? (Y/n) ');
+    expect(stdin.readableLength).toBe(0);
+    expect(await readFile(saved)).toEqual(DEB_BYTES);
+    expect(await readdir(spaced)).toEqual([DEB]);
+    expect(await readdir(temp)).toEqual([]);
+    expect(opened).toEqual([]);
+    expect(commands).toEqual([]);
+    expect(reads).toEqual(['/etc/os-release']);
+    expect(fixture.requests.map(({ server, path }) => `${server} ${path}`)).toEqual([
+      `api ${API_PATH}`,
+      'github /d/SHA256SUMS.txt',
+      'cdn /b/SHA256SUMS.txt',
+      `github /d/${DEB}`,
+      `cdn /b/${DEB}`,
+    ]);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['Ubuntu (ID_LIKE=debian)', { '/etc/os-release': UBUNTU_24 }],
+    [
+      'Linux Mint (quoted ID_LIKE list)',
+      { '/etc/os-release': 'ID=linuxmint\nID_LIKE="ubuntu debian"\n' },
+    ],
+    ['Raspberry Pi OS', { '/etc/os-release': "ID='raspbian'\nID_LIKE=debian\n" }],
+    ['upper-case ID', { '/etc/os-release': 'ID=Debian\n' }],
+    ['only /usr/lib/os-release', { '/usr/lib/os-release': UBUNTU_24 }],
+  ])('offers the deb on %s', async (_case, files) => {
+    const { dependencies, fetched, prompt } = setup(linux({ files }));
+    const result = await cli(['open', vault], dependencies);
+    expect(result.code).toBe(EXIT_UNAVAILABLE);
+    expect(result.error).toContain(`  File:      ${DEB}`);
+    expect(result.error.slice(-3)).toEqual([
+      'Not downloading. Install Synora Desktop from the release page:',
+      `  Release:      https://github.com/AnnKuts/synora/releases/tag/${TAG}`,
+      '  All releases: https://github.com/AnnKuts/synora/releases',
+    ]);
+    expect(prompt()).toBe('Download Synora Desktop? (Y/n) ');
+    expect(fetched).toEqual([`${fixture.origin('api')}${API_PATH}`]);
+  });
+
+  it('declines on Debian without downloading anything (AC-27.2)', async () => {
+    const { dependencies, opened } = setup(linux({ input: 'n\n', downloadsDir: spaced }));
+    const result = await cli(['visualize', vault], dependencies);
+    expect(result.code).toBe(EXIT_UNAVAILABLE);
+    expect(result.error.slice(-4)).toEqual([
+      `  Release:   https://github.com/AnnKuts/synora/releases/tag/${TAG}`,
+      'Not downloading. Install Synora Desktop from the release page:',
+      `  Release:      https://github.com/AnnKuts/synora/releases/tag/${TAG}`,
+      '  All releases: https://github.com/AnnKuts/synora/releases',
+    ]);
+    expect(fixture.requests.map(({ server }) => server)).toEqual(['api']);
+    expect(await readdir(spaced)).toEqual([]);
+    expect(opened).toEqual([]);
+  });
+
+  it.each<[string, Setup, string]>([
+    [
+      'Fedora',
+      { files: { '/etc/os-release': 'NAME="Fedora Linux"\nID=fedora\n' } },
+      '/etc/os-release names fedora',
+    ],
+    ['Arch Linux', { files: { '/etc/os-release': 'ID=arch\n' } }, '/etc/os-release names arch'],
+    [
+      'openSUSE',
+      { files: { '/etc/os-release': 'ID="opensuse-tumbleweed"\nID_LIKE="opensuse suse"\n' } },
+      '/etc/os-release names opensuse-tumbleweed, opensuse, suse',
+    ],
+    [
+      'a name that only contains "debian"',
+      { files: { '/etc/os-release': 'ID=notdebian\nID_LIKE=ubuntuish\n' } },
+      '/etc/os-release names notdebian, ubuntuish',
+    ],
+    [
+      'Fedora with dpkg and apt installed',
+      { files: { '/etc/os-release': 'ID=fedora\n' } },
+      '/etc/os-release names fedora',
+    ],
+    [
+      'debian only in a comment or another key',
+      { files: { '/etc/os-release': '# ID=debian\nVERSION_ID=debian\nNAME=debian\n' } },
+      '/etc/os-release names no distribution',
+    ],
+    ['no os-release file', { files: {} }, '/etc/os-release and /usr/lib/os-release cannot be read'],
+    [
+      'Debian without dpkg',
+      { entries: { '/usr/bin/apt': 'executable' } },
+      'dpkg was not found on PATH',
+    ],
+    [
+      'Debian without apt',
+      { entries: { '/usr/bin/dpkg': 'executable' } },
+      'apt was not found on PATH',
+    ],
+    [
+      'dpkg that is not executable',
+      { entries: { ...TOOLS, '/usr/bin/dpkg': 'file' } },
+      'dpkg was not found on PATH',
+    ],
+    [
+      'dpkg only outside PATH',
+      { entries: { '/opt/tools/dpkg': 'executable', '/usr/bin/apt': 'executable' } },
+      'dpkg was not found on PATH',
+    ],
+    [
+      'tools only in a relative PATH entry',
+      {
+        env: { PATH: 'bin::.' },
+        entries: { 'bin/dpkg': 'executable', 'bin/apt': 'executable', dpkg: 'executable' },
+      },
+      'dpkg was not found on PATH',
+    ],
+    ['no PATH', { env: {} }, 'dpkg was not found on PATH'],
+  ])(
+    'offers nothing on %s: explanation, exit 69, zero network, no prompt',
+    async (_case, overrides, reason) => {
+      const global = vi.fn(() => Promise.reject(new Error('network used')));
+      vi.stubGlobal('fetch', global);
+      const { dependencies, fetched, opened, commands, prompt, stdin } = setup(
+        linux({ input: 'y\n', ...overrides }),
+      );
+      const result = await cli(['visualize', vault], dependencies);
+      expect(result).toEqual({
+        code: EXIT_UNAVAILABLE,
+        out: [],
+        error: [
+          `Error: Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
+          `Synora Desktop for Linux is published only as a .deb package for Debian and Ubuntu on x64, and this system does not look like one (${reason}), so no download is offered.`,
+          'On Debian or Ubuntu, install the .deb from the release page below; on another system, set SYNORA_DESKTOP_PATH to a Synora Desktop executable.',
+          ...LINUX_FOOTER,
+        ],
+      });
+      expect(fetched).toEqual([]);
+      expect(global).not.toHaveBeenCalled();
+      expect(fixture.requests).toEqual([]);
+      expect(prompt()).toBe('');
+      expect(stdin.readableLength).toBe(2);
+      expect(opened).toEqual([]);
+      expect(commands).toEqual([]);
+    },
+  );
+
+  it('reads os-release only when it would offer: a non-interactive Debian session gets the AC-26.1 block', async () => {
+    const { dependencies, fetched, reads } = setup(linux({ env: { PATH: LINUX_PATH, CI: '1' } }));
+    const result = await cli(['open', vault], dependencies);
+    expect(result).toEqual({
+      code: EXIT_UNAVAILABLE,
+      out: [],
+      error: [
+        `Error: Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
+        `Install Synora Desktop ${VERSION} from the release page below, or set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable.`,
+        ...LINUX_FOOTER,
+      ],
+    });
+    expect(reads).toEqual([]);
+    expect(fetched).toEqual([]);
+    expect(fixture.requests).toEqual([]);
+  });
+
+  it('offers the update for an outdated installed deb on Debian and leaves it alone (Q-17)', async () => {
+    const { dependencies, reads } = setup(
+      linux({
+        entries: { ...TOOLS, [OPT]: 'directory', [`${OPT}/synora-desktop`]: 'executable' },
+        files: {
+          '/etc/os-release': DEBIAN_12,
+          [`${OPT}/resources/launch-protocol.json`]: '{"protocol":0,"version":"0.1.9"}',
+        },
+      }),
+    );
+    const result = await cli(['open', vault], dependencies);
+    expect(result.code).toBe(EXIT_UNAVAILABLE);
+    expect(result.error.slice(0, 2)).toEqual([
+      `Synora Desktop is not available: the app at ${OPT} (version 0.1.9) is too old for this CLI (launch protocol 0, required 1)`,
+      `This CLI needs Synora Desktop ${VERSION}. Downloading it does not change the installed app; replace that app yourself after quitting it.`,
+    ]);
+    expect(reads).toEqual([`${OPT}/resources/launch-protocol.json`, '/etc/os-release']);
+  });
+
+  it('keeps the unsupported linux-arm64 path free of any os-release read', async () => {
+    const { dependencies, reads, fetched } = setup(linux({ arch: 'arm64' }));
+    const result = await cli(['open', vault], dependencies);
+    expect(result.code).toBe(EXIT_UNAVAILABLE);
+    expect(result.error[0]).toBe(
+      'Error: Synora Desktop is not available: there is no Synora Desktop build for linux-arm64',
+    );
+    expect(reads).toEqual([]);
+    expect(fetched).toEqual([]);
   });
 });

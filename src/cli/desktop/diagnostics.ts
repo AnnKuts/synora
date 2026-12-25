@@ -87,12 +87,16 @@ export function describe(detection: DesktopUnavailable, version: string): Descri
   }
 }
 
-export function unavailableDiagnostic(detection: DesktopUnavailable, version: string): string[] {
+export function unavailableDiagnostic(
+  detection: DesktopUnavailable,
+  version: string,
+  replacedAdvice: readonly string[] | null = null,
+): string[] {
   const { reason, details, advice } = describe(detection, version);
   return [
     `Error: Synora Desktop is not available: ${reason}`,
     ...details,
-    advice,
+    ...(replacedAdvice ?? [advice]),
     `  CLI version:  ${version}`,
     `  Platform:     ${detection.platform}`,
     `  Release:      ${releaseUrl(version)}`,
