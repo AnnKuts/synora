@@ -536,6 +536,135 @@ async function snippetMenuScenario(window) {
   assert.deepEqual(keys.afterEnter, { open: true, value: keys.withSlash });
   assert.deepEqual(keys.afterTab, { open: true, value: keys.withSlash });
   assert.equal(keys.shiftTab, keys.withSlash);
+  await snippetMenuResizeScenario(window, lines, viewport);
+}
+
+const SNIPPET_MENU_STATE = `
+  const menuState = () => {
+    const area = one('textarea');
+    const menu = one('.snippet-menu')?.getBoundingClientRect();
+    const editor = area.getBoundingClientRect();
+    return {
+      value: area.value,
+      selection: [area.selectionStart, area.selectionEnd],
+      query: one('.snippet-menu input')?.value,
+      active: one('.snippet-item.active .snippet-abbreviation')?.textContent,
+      focused: document.activeElement === one('.snippet-menu input'),
+      size: [innerWidth, innerHeight],
+      menu: menu && { top: menu.top, bottom: menu.bottom, left: menu.left, right: menu.right },
+      editor: { top: editor.top, bottom: editor.bottom, left: editor.left, right: editor.right },
+    };
+  };
+`;
+
+function assertMenuInside(state, size, message) {
+  assert.ok(state.menu, message + ': menu closed ' + JSON.stringify(state));
+  assert.ok(
+    state.menu.top >= Math.floor(state.editor.top) &&
+      state.menu.bottom <= Math.ceil(state.editor.bottom) &&
+      state.menu.left >= Math.floor(state.editor.left) &&
+      state.menu.right <= Math.ceil(state.editor.right) &&
+      state.menu.top >= 0 &&
+      state.menu.left >= 0 &&
+      state.menu.bottom <= size[1] &&
+      state.menu.right <= size[0],
+    message + ': menu not fully visible: ' + JSON.stringify(state),
+  );
+}
+
+async function snippetMenuResizeScenario(window, lines, viewport) {
+  const before = await inRenderer(
+    window,
+    SNIPPET_MENU_STATE +
+      `
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 32));
+    const area = one('textarea');
+    const original = area.value;
+    type(${JSON.stringify(lines)});
+    await until(() => area.value === ${JSON.stringify(lines)}, 'lines for the resize check');
+    await pause();
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+    document.execCommand('insertText', false, '/');
+    await until(() => one('.snippet-menu input'), 'snippet menu before the resize');
+    await pause();
+    const search = one('.snippet-menu input');
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(search), 'value').set.call(search, 'li');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await until(() => one('.snippet-menu input').value === 'li', 'query before the resize');
+    const first = one('.snippet-item.active .snippet-abbreviation')?.textContent;
+    search.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    );
+    await until(
+      () => one('.snippet-item.active .snippet-abbreviation')?.textContent !== first,
+      'active item moved before the resize',
+    );
+    await pause();
+    return { original, first, state: menuState() };
+  `,
+  );
+  assert.deepEqual(before.state.size, viewport, 'the window was resized before the resize check');
+  assert.equal(before.state.value, lines + '/');
+  assert.equal(before.state.query, 'li');
+  assert.equal(before.state.focused, true);
+  assert.notEqual(before.state.active, before.first);
+  assertMenuInside(before.state, viewport, 'before the resize');
+  const sizes = [
+    [855, 548],
+    [viewport[0], viewport[1]],
+  ];
+  for (const size of sizes) {
+    window.setContentSize(size[0], size[1]);
+    assert.deepEqual(window.getContentSize(), size, 'setContentSize on the fixed E2E window');
+    const after = await inRenderer(
+      window,
+      SNIPPET_MENU_STATE +
+        `
+      await until(
+        () => innerWidth === ${size[0]} && innerHeight === ${size[1]},
+        'the resized window in the renderer',
+      );
+      for (let frame = 0; frame < 3; frame += 1) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 64));
+      return menuState();
+    `,
+    );
+    const message = 'after resizing to ' + size.join('x');
+    assertMenuInside(after, size, message);
+    assert.deepEqual(
+      {
+        value: after.value,
+        selection: after.selection,
+        query: after.query,
+        active: after.active,
+        focused: after.focused,
+      },
+      {
+        value: before.state.value,
+        selection: before.state.selection,
+        query: before.state.query,
+        active: before.state.active,
+        focused: true,
+      },
+      message + ': menu state or editor text changed',
+    );
+  }
+  const closed = await inRenderer(
+    window,
+    `
+    one('.snippet-menu input').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    await until(() => !one('.snippet-menu'), 'menu closed after the resize check');
+    type(${JSON.stringify(before.original)});
+    await until(() => one('textarea').value === ${JSON.stringify(before.original)}, 'original text');
+    return [innerWidth, innerHeight];
+  `,
+  );
+  assert.deepEqual(closed, viewport);
 }
 
 const WORKS_IN_2D = 'The 2D graph works normally.';

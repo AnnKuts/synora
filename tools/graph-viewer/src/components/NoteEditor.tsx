@@ -104,11 +104,7 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
     }
   };
 
-  const openMenu = (start: number, end: number, slash: boolean) => {
-    const element = textarea.current;
-    if (element === null) {
-      return;
-    }
+  const placeMenu = (element: HTMLTextAreaElement, end: number): MenuPosition => {
     const placement = menuPlacement({
       caret: caretOffset(element, end),
       viewport: { width: element.clientWidth, height: element.clientHeight },
@@ -117,18 +113,43 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
     });
     const frameHeight = frame.current?.clientHeight ?? element.clientHeight;
     const below = frameHeight - element.offsetTop - element.clientHeight;
-    setMenu({
-      start,
-      end,
-      slash,
-      position: {
-        ...placement,
-        left: placement.left + element.offsetLeft,
-        ...(placement.top === undefined ? {} : { top: placement.top + element.offsetTop }),
-        ...(placement.bottom === undefined ? {} : { bottom: placement.bottom + below }),
-      },
-    });
+    return {
+      ...placement,
+      left: placement.left + element.offsetLeft,
+      ...(placement.top === undefined ? {} : { top: placement.top + element.offsetTop }),
+      ...(placement.bottom === undefined ? {} : { bottom: placement.bottom + below }),
+    };
   };
+
+  const openMenu = (start: number, end: number, slash: boolean) => {
+    const element = textarea.current;
+    if (element === null) {
+      return;
+    }
+    setMenu({ start, end, slash, position: placeMenu(element, end) });
+  };
+
+  const menuOpen = menu !== null;
+  useEffect(() => {
+    const element = textarea.current;
+    if (!menuOpen || element === null) {
+      return;
+    }
+    const replace = () =>
+      setMenu((current) =>
+        current === null ? null : { ...current, position: placeMenu(element, current.end) },
+      );
+    const observer = new ResizeObserver(replace);
+    observer.observe(element);
+    if (frame.current !== null) {
+      observer.observe(frame.current);
+    }
+    window.addEventListener('resize', replace);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', replace);
+    };
+  }, [menuOpen]);
 
   const applyFormat = (format: Format) => {
     const element = textarea.current;
