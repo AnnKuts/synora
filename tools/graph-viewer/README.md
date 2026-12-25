@@ -85,7 +85,8 @@ tools/graph-viewer/
     App.tsx, components/          Toolbar, Sidebar, FileExplorer, TagBrowser, ContextMenu, Welcome, NoteContent,
                                   NoteEditor, FormatBar, SnippetMenu, MarkdownView, CodeBlock, VaultImage,
                                   InfoPanel, NoteDetails, GraphCanvas (2D), Graph3DView / GraphCanvas3D (3D),
-                                  GraphViewToggle, GraphLegend, LayoutControls, TagLayerControls, Splitter, Icon
+                                  GraphViewToggle, GraphLegend, LayoutControls, TagLayerControls, Splitter, Icon,
+                                  LeftoverNotice, TagChips
     desktop.tsx, desktop.html     Desktop entry point (IPC via window.synora)
     main.tsx, index.html          Browser entry point (virtual:synora-graph)
     desktop-api.ts                SynoraDesktopApi interface shared by preload and renderer

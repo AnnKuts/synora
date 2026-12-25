@@ -82,8 +82,8 @@ to start in an empty folder.
 
 ## Install the CLI and API from npm (from v0.2.0-beta.0)
 
-The npm package is planned for v0.2.0-beta.0 and not published yet. It is
-published as `synora@beta` after the v0.2.0-beta.0 desktop prerelease is on
+The npm package is planned for v0.2.0-beta.0 and not published yet. It will
+be published as `synora@beta` after the v0.2.0-beta.0 desktop prerelease is on
 GitHub Releases. Once it is:
 
 ```sh

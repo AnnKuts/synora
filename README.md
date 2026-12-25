@@ -79,8 +79,9 @@ and outgoing links, then double-click a neighbor to read it in Split view. The
 
 ![A 3D view of Graph Theory and its links to computer science topics](https://raw.githubusercontent.com/AnnKuts/synora/main/docs/assets/desktop-graph-3d.png)
 
-The screenshots show `dev` with an adapted example vault and manually arranged
-nodes. synora draws connections from links in your notes.
+The screenshots show `dev` with the atlas example vault; the notes were arranged
+into topic groups and the layout was saved. synora draws connections from links
+in your notes.
 
 ## Technology stack
 
