@@ -231,16 +231,27 @@ describe('synora open / visualize with an installed app (AC-25.1, AC-25.4)', () 
 describe('synora open / visualize with the Linux deb (FR-29, D-118)', () => {
   const linux = { platform: 'linux', arch: 'x64' };
 
-  it.each<[string, (dir: string) => string[], (dir: string) => string[]]>([
-    ['open', () => ['open'], () => []],
-    ['open <dir>', (dir) => ['open', dir], (dir) => ['--dir', dir]],
-    ['visualize <dir>', (dir) => ['visualize', dir], (dir) => ['--dir', dir, '--view', 'graph']],
-  ])(
-    '%s starts /opt/synora/synora-desktop detached without ELECTRON_RUN_AS_NODE (AC-29.3)',
-    async (_case, args, expected) => {
+  it.each(
+    (['x64', 'arm64'] as const).flatMap((arch) =>
+      (
+        [
+          ['open', () => ['open'], () => []],
+          ['open <dir>', (dir) => ['open', dir], (dir) => ['--dir', dir]],
+          [
+            'visualize <dir>',
+            (dir) => ['visualize', dir],
+            (dir) => ['--dir', dir, '--view', 'graph'],
+          ],
+        ] as Array<[string, (dir: string) => string[], (dir: string) => string[]]>
+      ).map(([name, args, expected]) => [arch, name, args, expected] as const),
+    ),
+  )(
+    'linux-%s: %s starts /opt/synora/synora-desktop detached without ELECTRON_RUN_AS_NODE (AC-29.3, D-119)',
+    async (arch, _case, args, expected) => {
       const commands: string[] = [];
       const { deps, spawned } = desktop({
-        ...linux,
+        platform: 'linux',
+        arch,
         entries: debInstalled,
         files: debProtocol,
         env: { ELECTRON_RUN_AS_NODE: '1', DISPLAY: ':99' },
@@ -375,7 +386,7 @@ describe('synora open / visualize with the Linux deb (FR-29, D-118)', () => {
   it('adds no platform hint to a failed override launch where no Desktop build exists', async () => {
     const { deps } = desktop({
       platform: 'linux',
-      arch: 'arm64',
+      arch: 'riscv64',
       entries: { '/home/me/bin/wrapper': 'executable' },
       env: { SYNORA_DESKTOP_PATH: '/home/me/bin/wrapper' },
       exit: { code: 3, signal: null },
@@ -623,11 +634,20 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
       ],
     ],
     [
-      'unsupported (linux-arm64; linux-x64 is a supported row since D-118)',
-      { platform: 'linux', arch: 'arm64', entries: { ...installed, [OPT]: 'directory' } },
+      'unsupported (linux-riscv64; linux-x64 and linux-arm64 are supported rows since D-118 and D-119)',
+      { platform: 'linux', arch: 'riscv64', entries: { ...installed, [OPT]: 'directory' } },
       [
-        'Error: Synora Desktop is not available: there is no Synora Desktop build for linux-arm64',
+        'Error: Synora Desktop is not available: there is no Synora Desktop build for linux-riscv64',
         'Set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable to use one anyway.',
+        ...footer('linux-riscv64'),
+      ],
+    ],
+    [
+      'missing on linux-arm64 (AC-29.1, D-119)',
+      { platform: 'linux', arch: 'arm64', entries: installed },
+      [
+        `Error: Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
+        `Install Synora Desktop ${VERSION} from the release page below, or set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable.`,
         ...footer('linux-arm64'),
       ],
     ],

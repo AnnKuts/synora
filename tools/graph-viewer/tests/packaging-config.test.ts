@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { linuxX64 } from '../../../src/cli/desktop/platform.js';
+import { linuxArm64, linuxDeb, linuxX64 } from '../../../src/cli/desktop/platform.js';
 import { LAUNCH_PROTOCOL, LAUNCH_PROTOCOL_FILE } from '../electron/protocol.js';
 
 const source = await readFile('electron-builder.yml', 'utf8');
@@ -10,6 +11,12 @@ const pkg = JSON.parse(await readFile('package.json', 'utf8')) as Record<string,
 const mac = config['mac'] as Record<string, unknown>;
 const linux = config['linux'] as Record<string, unknown>;
 const deb = config['deb'] as Record<string, unknown>;
+const scripts = pkg['scripts'] as Record<string, string>;
+const require = createRequire(import.meta.url);
+const builderUtil = createRequire(require.resolve('electron-builder'))('builder-util') as {
+  Arch: Record<string, number>;
+  getArtifactArchName: (arch: number, ext: string) => string;
+};
 
 describe('macOS packaging settings (AUD-09, AUD-10)', () => {
   it('signs the whole bundle ad hoc, without hardened runtime and without notarization', () => {
@@ -48,9 +55,9 @@ describe('launch protocol file for every platform (AC-28.2)', () => {
   });
 });
 
-describe('Linux x64 packaging settings (FR-28, NFR-23)', () => {
-  it('builds only a deb for x64; the AppImage is deferred (Q-L1 fallback)', () => {
-    expect(linux['target']).toEqual([{ target: 'deb', arch: 'x64' }]);
+describe('Linux packaging settings for x64 and arm64 (FR-28, NFR-23, D-119)', () => {
+  it('builds only a deb, for x64 and arm64; the AppImage is deferred (Q-L1 fallback)', () => {
+    expect(linux['target']).toEqual([{ target: 'deb', arch: ['x64', 'arm64'] }]);
     expect(config).not.toHaveProperty('appImage');
     expect(config).not.toHaveProperty('toolsets');
     expect(source).not.toMatch(/appimage/i);
@@ -68,16 +75,41 @@ describe('Linux x64 packaging settings (FR-28, NFR-23)', () => {
     expect(deb['depends']).toEqual(expect.arrayContaining(['libgtk-3-0', 'libnss3', 'libxss1']));
   });
 
-  it('names the deb release asset as FR-28 requires', () => {
-    expect(deb['artifactName']).toBe('synora-desktop_${version}_amd64.${ext}');
+  it('names the deb release asset with the Debian architecture (FR-28, D-119)', () => {
+    expect(deb['artifactName']).toBe('synora-desktop_${version}_${arch}.${ext}');
   });
 
-  it('names the deb asset exactly as the CLI Linux adapter downloads it (D-118)', () => {
-    const version = pkg['version'] as string;
-    expect(
-      (deb['artifactName'] as string).replace('${version}', version).replace('${ext}', 'deb'),
-    ).toBe(linuxX64.assetName(version));
-  });
+  it.each([
+    ['x64', 'amd64', linuxX64],
+    ['arm64', 'arm64', linuxArm64],
+  ] as const)(
+    'expands the %s deb name through electron-builder to the %s asset the CLI adapter downloads (D-118, D-119)',
+    (arch, debArch, adapter) => {
+      const version = pkg['version'] as string;
+      const archName = builderUtil.getArtifactArchName(builderUtil.Arch[arch] as number, 'deb');
+      expect(archName).toBe(debArch);
+      const expanded = (deb['artifactName'] as string)
+        .replace('${version}', version)
+        .replace('${arch}', archName)
+        .replace('${ext}', 'deb');
+      expect(expanded).toBe(`synora-desktop_${version}_${debArch}.deb`);
+      expect(expanded).toBe(adapter.assetName(version));
+      expect(expanded).toBe(linuxDeb(arch).assetName(version));
+    },
+  );
+
+  it.each(['x64', 'arm64'] as const)(
+    'packages only the %s deb from its own script, so each CI runner builds just its architecture (D-119)',
+    (arch) => {
+      const other = arch === 'x64' ? 'arm64' : 'x64';
+      const script = scripts[`package:desktop:linux:${arch}`] as string;
+      expect(script).toBe(
+        `npm run build:desktop && electron-builder --config electron-builder.yml --linux deb --${arch} --publish never`,
+      );
+      expect(script).not.toContain(`--${other}`);
+      expect(scripts).not.toHaveProperty('package:desktop:linux');
+    },
+  );
 
   it('names Anna Kuts as the deb maintainer without any e-mail address (D-118)', () => {
     expect(linux['maintainer']).toBe('Anna Kuts');

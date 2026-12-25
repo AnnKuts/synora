@@ -14,6 +14,8 @@ import {
   type CommandRunner,
   type FileReader,
   LAUNCH_PROTOCOL_FILE_LIMIT,
+  linuxArm64,
+  linuxDeb,
   linuxX64,
   macOSArm64,
   osReleaseIds,
@@ -439,8 +441,8 @@ describe('detectDesktop — SYNORA_DESKTOP_PATH', () => {
     ).toMatchObject({ status: 'found', location: { executable: absolute } });
   });
 
-  it('works on a platform without a Desktop build for an executable, and explains a directory (linux-arm64 since D-118 made linux-x64 a supported row)', () => {
-    const linux = { platform: 'linux', arch: 'arm64', platforms: PLATFORMS };
+  it('works on a platform without a Desktop build for an executable, and explains a directory (linux-riscv64 since D-119 made linux-arm64 a supported row)', () => {
+    const linux = { platform: 'linux', arch: 'riscv64', platforms: PLATFORMS };
     expect(
       detectDesktop(
         deps(
@@ -456,7 +458,7 @@ describe('detectDesktop — SYNORA_DESKTOP_PATH', () => {
     ).toEqual({
       status: 'invalid-override',
       path: '/opt/app',
-      reason: 'is a directory, and no app layout is known for linux-arm64: /opt/app',
+      reason: 'is a directory, and no app layout is known for linux-riscv64: /opt/app',
     });
   });
 });
@@ -477,7 +479,8 @@ describe('platform matrix (AC-24.4)', () => {
     ['darwin', 'x64', '0', 'darwin-x64', 'unsupported'],
     ['darwin', 'x64', null, 'darwin-x64', 'unsupported'],
     ['linux', 'x64', null, 'linux-x64', 'missing'],
-    ['linux', 'arm64', null, 'linux-arm64', 'unsupported'],
+    ['linux', 'arm64', null, 'linux-arm64', 'missing'],
+    ['linux', 'riscv64', null, 'linux-riscv64', 'unsupported'],
     ['win32', 'x64', null, 'win32-x64', 'unsupported'],
   ])('%s/%s with Rosetta %s → %s', (platform, arch, translated, key, status) => {
     const run = sysctl(translated);
@@ -514,10 +517,12 @@ describe('platform matrix (AC-24.4)', () => {
     expect(calls).toEqual(['sysctl']);
   });
 
-  it('supports macOS arm64 and, since D-118, Linux x64 (deb) and nothing else', () => {
-    expect(Object.keys(PLATFORMS)).toEqual(['darwin-arm64', 'linux-x64']);
+  it('supports macOS arm64 and, since D-118 and D-119, the Linux deb on x64 and arm64 and nothing else', () => {
+    expect(Object.keys(PLATFORMS)).toEqual(['darwin-arm64', 'linux-x64', 'linux-arm64']);
     expect(PLATFORMS['linux-x64']).toBe(linuxX64);
-    expect(PLATFORMS['linux-arm64']).toBeUndefined();
+    expect(PLATFORMS['linux-arm64']).toBe(linuxArm64);
+    expect(PLATFORMS['linux-riscv64']).toBeUndefined();
+    expect(PLATFORMS['win32-x64']).toBeUndefined();
   });
 });
 
@@ -676,7 +681,7 @@ describe.runIf(process.platform === 'darwin')('macOS adapter with the real pluti
   });
 });
 
-describe('Linux x64 adapter (FR-29, D-118)', () => {
+describe('Linux deb adapters on x64 and arm64 (FR-29, D-118, D-119)', () => {
   const OPT = '/opt/synora';
   const EXE = `${OPT}/synora-desktop`;
   const FILE = `${OPT}/resources/launch-protocol.json`;
@@ -951,7 +956,79 @@ describe('Linux x64 adapter (FR-29, D-118)', () => {
     );
   });
 
-  it('keeps linux-arm64 unsupported without probing or reading anything (AC-29.4)', () => {
+  it('describes the arm64 deb with the same layout, protocol file, steps and hints as x64; only the asset differs (D-119)', () => {
+    const steps = (adapter: PlatformAdapter) =>
+      adapter.installSteps('/home/me/Down loads/x.deb', 'synora open /v', {
+        opened: false,
+        problem: null,
+      });
+    expect(linuxArm64.candidates('/home/me')).toEqual([OPT]);
+    expect(linuxArm64.executable(OPT)).toBe(EXE);
+    expect(linuxArm64.assetName('0.2.0-beta.0')).toBe('synora-desktop_0.2.0-beta.0_arm64.deb');
+    expect(linuxArm64.openInstaller('/home/me/Downloads/x.deb')).toBeNull();
+    expect(steps(linuxArm64)).toEqual(steps(linuxX64));
+    expect(steps(linuxArm64)[1]).toBe(
+      "  1. Install the package: sudo apt install '/home/me/Down loads/x.deb'",
+    );
+    expect(linuxArm64.launchHint(OPT, EXE)).toEqual(linuxX64.launchHint(OPT, EXE));
+    expect(linuxArm64.quote("it's")).toBe("'it'\\''s'");
+    const reads: string[] = [];
+    expect(linuxArm64.readProtocol(OPT, noCommands, files({ [FILE]: CURRENT }, reads))).toEqual({
+      readable: true,
+      version: '0.2.0-beta.0',
+      protocol: 1,
+    });
+    expect(reads).toEqual([`${FILE} ${LAUNCH_PROTOCOL_FILE_LIMIT}`]);
+  });
+
+  it.each<['x64' | 'arm64', string]>([
+    ['x64', 'synora-desktop_1.2.3_amd64.deb'],
+    ['arm64', 'synora-desktop_1.2.3_arm64.deb'],
+  ])('linuxDeb(%s) names the Debian architecture in the asset: %s', (arch, asset) => {
+    expect(linuxDeb(arch).assetName('1.2.3')).toBe(asset);
+  });
+
+  it.each<['x64' | 'arm64', PlatformAdapter]>([
+    ['x64', linuxX64],
+    ['arm64', linuxArm64],
+  ])(
+    'finds the installed deb on linux-%s through its own table row without running anything (AC-29.1, D-119)',
+    (arch, adapter) => {
+      const reads: string[] = [];
+      const commands: string[] = [];
+      const result = detectDesktop(
+        linux(
+          { [OPT]: 'directory' },
+          {},
+          {
+            arch,
+            platforms: { [`linux-${arch}`]: adapter },
+            readFile: files({ [FILE]: CURRENT }, reads),
+            run: (command, args) => {
+              commands.push([command, ...args].join(' '));
+              return { status: 1, stdout: '' };
+            },
+          },
+        ),
+      );
+      expect(result).toEqual({
+        status: 'found',
+        location: location('installed', OPT, EXE, '0.2.0-beta.0', 1),
+      });
+      expect(reads).toEqual([`${FILE} ${LAUNCH_PROTOCOL_FILE_LIMIT}`]);
+      expect(commands).toEqual([]);
+    },
+  );
+
+  it('reports a missing deb on linux-arm64 with the arm64 platform key (D-119)', () => {
+    expect(detectDesktop(linux({}, {}, { arch: 'arm64' }))).toEqual({
+      status: 'missing',
+      platform: 'linux-arm64',
+      searched: [OPT],
+    });
+  });
+
+  it('keeps linux-riscv64 unsupported without probing or reading anything (AC-29.4; linux-arm64 is a supported row since D-119)', () => {
     const inspected: string[] = [];
     const reads: string[] = [];
     const result = detectDesktop(
@@ -959,7 +1036,7 @@ describe('Linux x64 adapter (FR-29, D-118)', () => {
         { [OPT]: 'directory' },
         {},
         {
-          arch: 'arm64',
+          arch: 'riscv64',
           inspect: (path) => {
             inspected.push(path);
             return path === OPT ? 'directory' : null;
@@ -968,7 +1045,7 @@ describe('Linux x64 adapter (FR-29, D-118)', () => {
         },
       ),
     );
-    expect(result).toEqual({ status: 'unsupported', platform: 'linux-arm64' });
+    expect(result).toEqual({ status: 'unsupported', platform: 'linux-riscv64' });
     expect(inspected).toEqual([DEV]);
     expect(reads).toEqual([]);
   });

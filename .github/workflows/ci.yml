@@ -81,38 +81,85 @@ jobs:
         run: node tools/release/verify-package.mjs "$RUNNER_TEMP"/pack/synora-*.tgz
       - name: Install the tarball into a clean consumer and compare the CLI
         run: node tools/release/consumer-smoke.mjs "$RUNNER_TEMP"/pack/synora-*.tgz
+      - name: Name the verified tarball artifact by version and commit
+        if: matrix.node == 24
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eux
+          test "$(ls "$RUNNER_TEMP"/pack/synora-*.tgz | wc -l)" -eq 1
+          version="$(node -p "require('./package.json').version")"
+          echo "NPM_ARTIFACT=synora-npm-${version}-${COMMIT:0:7}" >> "$GITHUB_ENV"
+      - name: Upload the verified npm tarball (kept 7 days)
+        if: matrix.node == 24
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.NPM_ARTIFACT }}
+          path: ${{ runner.temp }}/pack/synora-*.tgz
+          if-no-files-found: error
+          retention-days: 7
 
   linux-desktop:
-    runs-on: ubuntu-24.04
+    name: linux-desktop (${{ matrix.deb_arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x64
+            deb_arch: amd64
+            machine: x86_64
+            elf_machine: Advanced Micro Devices X86-64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            deb_arch: arm64
+            machine: aarch64
+            elf_machine: AArch64
     env:
       DEB_IMAGES: ubuntu:22.04 ubuntu:24.04 debian:12
+      DEB_ARCH: ${{ matrix.deb_arch }}
+      MACHINE: ${{ matrix.machine }}
+      ELF_MACHINE: ${{ matrix.elf_machine }}
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
+      - name: Check that the runner is native ${{ matrix.deb_arch }}
+        run: |
+          set -eux
+          test "$(uname -m)" = "$MACHINE"
+          test "$(dpkg --print-architecture)" = "$DEB_ARCH"
+          test "$(node -p process.arch)" = "${{ matrix.arch }}"
+          test "$(docker info --format '{{.Architecture}}')" = "$MACHINE"
       - name: Install the test tools
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb xauth binutils x11-utils
       - run: npm ci
-      - name: Package the Linux deb
-        run: npm run package:desktop:linux
+      - name: Package the Linux deb for ${{ matrix.arch }} only
+        run: npm run package:desktop:linux:${{ matrix.arch }}
       - name: Locate the artifacts
         run: |
+          set -eux
           version="$(node -p "require('./package.json').version")"
-          echo "DEB=$PWD/release/synora-desktop_${version}_amd64.deb" >> "$GITHUB_ENV"
+          echo "DEB=$PWD/release/synora-desktop_${version}_${DEB_ARCH}.deb" >> "$GITHUB_ENV"
           echo "PROTOCOL={\"protocol\":1,\"version\":\"${version}\"}" >> "$GITHUB_ENV"
+          echo "DEB_ARTIFACT=synora-desktop-${version}-${DEB_ARCH}-${COMMIT:0:7}" >> "$GITHUB_ENV"
           ls -l release
+          test "$(ls release/*.deb | wc -l)" -eq 1
+          test -f "release/synora-desktop_${version}_${DEB_ARCH}.deb"
           if ls release/*.AppImage 2>/dev/null; then exit 1; fi
       - name: Inspect the deb (name, paths, desktop entry, AppArmor profile, protocol file)
         run: |
           set -eux
           dpkg-deb --info "$DEB"
           test "$(dpkg-deb -f "$DEB" Package)" = synora-desktop
-          test "$(dpkg-deb -f "$DEB" Architecture)" = amd64
+          test "$(dpkg-deb -f "$DEB" Architecture)" = "$DEB_ARCH"
           test "$(dpkg-deb -f "$DEB" Maintainer)" = "Anna Kuts"
           dpkg-deb -f "$DEB" Depends | tr ',' '\n' | grep -qx ' *libasound2t64 | libasound2'
           dpkg-deb -f "$DEB" Depends | tr ',' '\n' | grep -qx ' *libgbm1'
@@ -131,6 +178,8 @@ jobs:
           grep -qx 'StartupWMClass=synora' "$desktop"
           grep -qx 'Exec=/opt/synora/synora-desktop %U' "$desktop"
           test "$(cat "$root/opt/synora/resources/launch-protocol.json")" = "$PROTOCOL"
+          machine="$(readelf -h "$root/opt/synora/synora-desktop" | sed -n 's/^ *Machine: *//p')"
+          test "$machine" = "$ELF_MACHINE"
           cat "$root/opt/synora/resources/apparmor-profile"
           grep -q 'profile "synora-desktop" "/opt/synora/synora-desktop"' "$root/opt/synora/resources/apparmor-profile"
           grep -q 'userns,' "$root/opt/synora/resources/apparmor-profile"
@@ -181,7 +230,8 @@ jobs:
           test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
           for image in $DEB_IMAGES; do
             echo "::group::$image"
-            docker run --rm --security-opt seccomp=unconfined -v "$PWD:/w:ro" -v "$(dirname "$DEB"):/release:ro" "$image" bash -euxc '
+            docker run --rm --platform "linux/$DEB_ARCH" --security-opt seccomp=unconfined -v "$PWD:/w:ro" -v "$(dirname "$DEB"):/release:ro" "$image" bash -euxc '
+              test "$(dpkg --print-architecture)" = "$1"
               ldd --version | head -1
               apt-get update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "/release/$(basename "$0")" xvfb xauth >/dev/null
@@ -194,7 +244,7 @@ jobs:
               su tester -c "cd /w && xvfb-run -a ./tools/release/verify-linux-app.sh /usr/bin/synora-desktop /opt/synora/resources"
               apt-get remove -y -qq synora-desktop >/dev/null
               test ! -e /usr/bin/synora-desktop
-            ' "$(basename "$DEB")"
+            ' "$(basename "$DEB")" "$DEB_ARCH"
             echo "::endgroup::"
           done
       - name: Run Electron note management E2E under Xvfb (user namespaces allowed for the unpackaged Electron)
@@ -202,3 +252,11 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           xvfb-run -a npm run test:e2e:electron
         timeout-minutes: 5
+      - name: Upload the verified ${{ matrix.deb_arch }} deb (kept 7 days)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.DEB_ARTIFACT }}
+          path: ${{ env.DEB }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

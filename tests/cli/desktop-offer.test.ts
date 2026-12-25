@@ -218,11 +218,11 @@ describe('non-interactive sessions never prompt or download (AC-26.2, AC-27.6)',
   });
 
   it('offers nothing for an unsupported platform, even on a TTY', async () => {
-    const { dependencies, fetched } = setup({ platform: 'linux' });
+    const { dependencies, fetched } = setup({ platform: 'linux', arch: 'riscv64' });
     const result = await cli(['open', vault], dependencies);
     expect(result.code).toBe(EXIT_UNAVAILABLE);
     expect(result.error[0]).toBe(
-      'Error: Synora Desktop is not available: there is no Synora Desktop build for linux-arm64',
+      'Error: Synora Desktop is not available: there is no Synora Desktop build for linux-riscv64',
     );
     expect(fetched).toEqual([]);
   });
@@ -443,6 +443,8 @@ describe('rerun line keeps the invocation and uses the absolute vault path (FR-3
 
 const DEB = `synora-desktop_${VERSION}_amd64.deb`;
 const DEB_BYTES = syntheticBytes(5000, 11);
+const DEB_ARM64 = `synora-desktop_${VERSION}_arm64.deb`;
+const DEB_ARM64_BYTES = syntheticBytes(6000, 13);
 const OPT = '/opt/synora';
 const LINUX_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 const TOOLS: Record<string, EntryKind> = {
@@ -471,13 +473,13 @@ function linux(overrides: Setup = {}): Setup {
   };
 }
 
-describe('Linux x64 download offer (FR-30, AC-30.1, AC-30.2, D-117, D-118)', () => {
+describe('Linux deb download offer on x64 and arm64 (FR-30, AC-30.1, AC-30.2, D-117, D-118, D-119)', () => {
   let spaced: string;
 
   beforeEach(async () => {
     spaced = join(root, 'My Downloads');
     await mkdir(spaced);
-    const sums = `${sha256(BYTES)}  ${ASSET}\n${sha256(DEB_BYTES)}  ${DEB}\n`;
+    const sums = `${sha256(BYTES)}  ${ASSET}\n${sha256(DEB_BYTES)}  ${DEB}\n${sha256(DEB_ARM64_BYTES)}  ${DEB_ARM64}\n`;
     const listed = (name: string, bytes: Buffer | string) => ({
       name,
       size: Buffer.byteLength(bytes),
@@ -488,11 +490,17 @@ describe('Linux x64 download offer (FR-30, AC-30.1, AC-30.2, D-117, D-118)', () 
       sendJson(response, 200, {
         tag_name: TAG,
         draft: false,
-        assets: [listed(ASSET, BYTES), listed(DEB, DEB_BYTES), listed('SHA256SUMS.txt', sums)],
+        assets: [
+          listed(ASSET, BYTES),
+          listed(DEB, DEB_BYTES),
+          listed(DEB_ARM64, DEB_ARM64_BYTES),
+          listed('SHA256SUMS.txt', sums),
+        ],
       }),
     );
     for (const [name, bytes] of [
       [DEB, DEB_BYTES],
+      [DEB_ARM64, DEB_ARM64_BYTES],
       ['SHA256SUMS.txt', Buffer.from(sums)],
     ] as const) {
       fixture.route('github', `/d/${name}`, (_request, response) =>
@@ -542,6 +550,48 @@ describe('Linux x64 download offer (FR-30, AC-30.1, AC-30.2, D-117, D-118)', () 
       `cdn /b/${DEB}`,
     ]);
   });
+
+  it.each<['x64' | 'arm64', string, Buffer, string]>([
+    ['x64', DEB, DEB_BYTES, '5.0 kB (5,000 bytes)'],
+    ['arm64', DEB_ARM64, DEB_ARM64_BYTES, '6.0 kB (6,000 bytes)'],
+  ])(
+    'downloads only the deb of its own architecture on linux-%s from a release that lists both (D-119)',
+    async (arch, name, bytes, size) => {
+      const { dependencies, opened, commands } = setup(
+        linux({ arch, input: 'y\n', downloadsDir: spaced }),
+      );
+      const result = await cli(['open', vault], dependencies);
+      const saved = join(spaced, name);
+      expect(result).toEqual({
+        code: 0,
+        out: [],
+        error: [
+          `Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
+          'A matching Synora Desktop is available from the official GitHub release:',
+          `  Version:   ${VERSION}`,
+          `  Platform:  linux ${arch}`,
+          `  File:      ${name}`,
+          `  Size:      ${size}`,
+          `  Release:   https://github.com/AnnKuts/synora/releases/tag/${TAG}`,
+          `Downloaded and verified: ${saved}`,
+          'Synora Desktop is not installed yet; to finish:',
+          `  1. Install the package: sudo apt install '${saved}'`,
+          `  2. Run again: synora open '${vault}'`,
+        ],
+      });
+      expect(await readFile(saved)).toEqual(bytes);
+      expect(await readdir(spaced)).toEqual([name]);
+      expect(opened).toEqual([]);
+      expect(commands).toEqual([]);
+      expect(fixture.requests.map(({ server, path }) => `${server} ${path}`)).toEqual([
+        `api ${API_PATH}`,
+        'github /d/SHA256SUMS.txt',
+        'cdn /b/SHA256SUMS.txt',
+        `github /d/${name}`,
+        `cdn /b/${name}`,
+      ]);
+    },
+  );
 
   it.each<[string, Record<string, string>]>([
     ['Ubuntu (ID_LIKE=debian)', { '/etc/os-release': UBUNTU_24 }],
@@ -652,7 +702,7 @@ describe('Linux x64 download offer (FR-30, AC-30.1, AC-30.2, D-117, D-118)', () 
         out: [],
         error: [
           `Error: Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
-          `Synora Desktop for Linux is published only as a .deb package for Debian and Ubuntu on x64, and this system does not look like one (${reason}), so no download is offered.`,
+          `Synora Desktop for Linux is published only as a .deb package for Debian and Ubuntu on x64 and arm64, and this system does not look like one (${reason}), so no download is offered.`,
           'On Debian or Ubuntu, install the .deb from the release page below; on another system, set SYNORA_DESKTOP_PATH to a Synora Desktop executable.',
           ...LINUX_FOOTER,
         ],
@@ -666,6 +716,31 @@ describe('Linux x64 download offer (FR-30, AC-30.1, AC-30.2, D-117, D-118)', () 
       expect(commands).toEqual([]);
     },
   );
+
+  it('applies the same distribution rule on linux-arm64: Fedora gets the explanation, no prompt and no network (D-119)', async () => {
+    const { dependencies, fetched, prompt, reads } = setup(
+      linux({
+        arch: 'arm64',
+        input: 'y\n',
+        files: { '/etc/os-release': 'NAME="Fedora Linux"\nID=fedora\n' },
+      }),
+    );
+    const result = await cli(['visualize', vault], dependencies);
+    expect(result).toEqual({
+      code: EXIT_UNAVAILABLE,
+      out: [],
+      error: [
+        `Error: Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
+        'Synora Desktop for Linux is published only as a .deb package for Debian and Ubuntu on x64 and arm64, and this system does not look like one (/etc/os-release names fedora), so no download is offered.',
+        'On Debian or Ubuntu, install the .deb from the release page below; on another system, set SYNORA_DESKTOP_PATH to a Synora Desktop executable.',
+        ...LINUX_FOOTER.map((line) => line.replace('linux-x64', 'linux-arm64')),
+      ],
+    });
+    expect(reads).toEqual(['/etc/os-release']);
+    expect(fetched).toEqual([]);
+    expect(fixture.requests).toEqual([]);
+    expect(prompt()).toBe('');
+  });
 
   it('reads os-release only when it would offer: a non-interactive Debian session gets the AC-26.1 block', async () => {
     const { dependencies, fetched, reads } = setup(linux({ env: { PATH: LINUX_PATH, CI: '1' } }));
@@ -703,12 +778,12 @@ describe('Linux x64 download offer (FR-30, AC-30.1, AC-30.2, D-117, D-118)', () 
     expect(reads).toEqual([`${OPT}/resources/launch-protocol.json`, '/etc/os-release']);
   });
 
-  it('keeps the unsupported linux-arm64 path free of any os-release read', async () => {
-    const { dependencies, reads, fetched } = setup(linux({ arch: 'arm64' }));
+  it('keeps the unsupported linux-riscv64 path free of any os-release read (linux-arm64 is a supported row since D-119)', async () => {
+    const { dependencies, reads, fetched } = setup(linux({ arch: 'riscv64' }));
     const result = await cli(['open', vault], dependencies);
     expect(result.code).toBe(EXIT_UNAVAILABLE);
     expect(result.error[0]).toBe(
-      'Error: Synora Desktop is not available: there is no Synora Desktop build for linux-arm64',
+      'Error: Synora Desktop is not available: there is no Synora Desktop build for linux-riscv64',
     );
     expect(reads).toEqual([]);
     expect(fetched).toEqual([]);

@@ -197,34 +197,48 @@ function debianProblem(system: SystemProbe): string | null {
   return null;
 }
 
-export const linuxX64: PlatformAdapter = {
-  candidates: () => ['/opt/synora'],
-  executable: (candidate) => join(candidate, 'synora-desktop'),
-  readProtocol: (candidate, _run, readFile) =>
-    readProtocolFile(join(candidate, 'resources', 'launch-protocol.json'), readFile),
-  launchHint: (_path, executable) => [
-    `Run ${shellQuote(executable)} in a terminal to see why it does not start, then run this command again.`,
-  ],
-  assetName: (version) => `synora-desktop_${version}_amd64.deb`,
-  openInstaller: () => null,
-  installSteps: (path, rerun) => [
-    'Synora Desktop is not installed yet; to finish:',
-    `  1. Install the package: sudo apt install ${shellQuote(path)}`,
-    `  2. Run again: ${rerun}`,
-  ],
-  downloadBlocker: (system) => {
-    const problem = debianProblem(system);
-    return problem === null
-      ? null
-      : [
-          `Synora Desktop for Linux is published only as a .deb package for Debian and Ubuntu on x64, and this system does not look like one (${problem}), so no download is offered.`,
-          'On Debian or Ubuntu, install the .deb from the release page below; on another system, set SYNORA_DESKTOP_PATH to a Synora Desktop executable.',
-        ];
-  },
-  quote: shellQuote,
-};
+export type LinuxArch = 'x64' | 'arm64';
 
-export const PLATFORMS: PlatformTable = { 'darwin-arm64': macOSArm64, 'linux-x64': linuxX64 };
+const DEB_ARCHITECTURES: Readonly<Record<LinuxArch, string>> = { x64: 'amd64', arm64: 'arm64' };
+
+export function linuxDeb(arch: LinuxArch): PlatformAdapter {
+  return {
+    candidates: () => ['/opt/synora'],
+    executable: (candidate) => join(candidate, 'synora-desktop'),
+    readProtocol: (candidate, _run, readFile) =>
+      readProtocolFile(join(candidate, 'resources', 'launch-protocol.json'), readFile),
+    launchHint: (_path, executable) => [
+      `Run ${shellQuote(executable)} in a terminal to see why it does not start, then run this command again.`,
+    ],
+    assetName: (version) => `synora-desktop_${version}_${DEB_ARCHITECTURES[arch]}.deb`,
+    openInstaller: () => null,
+    installSteps: (path, rerun) => [
+      'Synora Desktop is not installed yet; to finish:',
+      `  1. Install the package: sudo apt install ${shellQuote(path)}`,
+      `  2. Run again: ${rerun}`,
+    ],
+    downloadBlocker: (system) => {
+      const problem = debianProblem(system);
+      return problem === null
+        ? null
+        : [
+            `Synora Desktop for Linux is published only as a .deb package for Debian and Ubuntu on x64 and arm64, and this system does not look like one (${problem}), so no download is offered.`,
+            'On Debian or Ubuntu, install the .deb from the release page below; on another system, set SYNORA_DESKTOP_PATH to a Synora Desktop executable.',
+          ];
+    },
+    quote: shellQuote,
+  };
+}
+
+export const linuxX64 = linuxDeb('x64');
+
+export const linuxArm64 = linuxDeb('arm64');
+
+export const PLATFORMS: PlatformTable = {
+  'darwin-arm64': macOSArm64,
+  'linux-x64': linuxX64,
+  'linux-arm64': linuxArm64,
+};
 
 export function platformKey(platform: string, arch: string, run: CommandRunner): string {
   if (platform === 'darwin' && arch === 'x64') {
