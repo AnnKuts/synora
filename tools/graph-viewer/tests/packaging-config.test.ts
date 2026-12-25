@@ -211,7 +211,7 @@ describe('Linux desktop branding: entry, window association, icons and caches (D
       'Type=Application',
       'Icon=synora-desktop',
       'StartupWMClass=synora-desktop',
-      `Comment=${linux['description'] as string}`,
+      'Comment=synora shows the knowledge graph of a folder of Markdown notes and edits its notes.',
       'Categories=Office;',
       '',
     ]);

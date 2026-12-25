@@ -47,7 +47,7 @@ linux:
   syncDesktopName: true
   category: Office
   synopsis: Knowledge graph of Markdown notes
-  description: Synora Desktop shows the knowledge graph of a folder of Markdown notes and edits its notes.
+  description: synora shows the knowledge graph of a folder of Markdown notes and edits its notes.
   maintainer: Anna Kuts
   desktop:
     entry:
