@@ -359,11 +359,16 @@ async function handOffScenarios(window) {
 
 async function snippetMenuScenario(window) {
   window.setSize(980, 640);
+  const viewport = window.getContentSize();
   const lines = Array.from({ length: 48 }, (_, index) => 'line ' + index).join('\n') + '\n';
   const opened = await inRenderer(
     window,
     `
     await until(() => loaded('Root copy.md'), 'Root copy.md before the snippet menu');
+    await until(
+      () => innerWidth === ${viewport[0]} && innerHeight === ${viewport[1]},
+      'the fixed window size in the renderer',
+    );
     button('Edit').click();
     await until(() => one('textarea'), 'editor for the snippet menu');
     const original = one('textarea').value;
@@ -374,6 +379,7 @@ async function snippetMenuScenario(window) {
     area.setSelectionRange(area.value.length, area.value.length);
     document.execCommand('insertText', false, '/');
     await until(() => one('.snippet-menu'), 'snippet menu');
+    const placedIn = [innerWidth, innerHeight];
     await new Promise((resolve) => setTimeout(resolve, 32));
     const menu = one('.snippet-menu').getBoundingClientRect();
     const editor = area.getBoundingClientRect();
@@ -384,8 +390,15 @@ async function snippetMenuScenario(window) {
       menu: { top: menu.top, bottom: menu.bottom, left: menu.left, right: menu.right },
       editor: { top: editor.top, bottom: editor.bottom, left: editor.left, right: editor.right },
       above: one('.snippet-menu').style.bottom !== '' && one('.snippet-menu').style.top === '',
+      placedIn,
+      measuredIn: [innerWidth, innerHeight],
     };
   `,
+  );
+  assert.deepEqual(
+    { placedIn: opened.placedIn, measuredIn: opened.measuredIn, now: window.getContentSize() },
+    { placedIn: viewport, measuredIn: viewport, now: viewport },
+    'the window was resized around the snippet menu check',
   );
   assert.equal(opened.value, lines + '/');
   assert.ok(opened.width < 560, 'Split editor is not narrow: ' + opened.width);
@@ -394,7 +407,11 @@ async function snippetMenuScenario(window) {
     opened.menu.top >= Math.floor(opened.editor.top) &&
       opened.menu.bottom <= Math.ceil(opened.editor.bottom) &&
       opened.menu.left >= Math.floor(opened.editor.left) &&
-      opened.menu.right <= Math.ceil(opened.editor.right),
+      opened.menu.right <= Math.ceil(opened.editor.right) &&
+      opened.menu.top >= 0 &&
+      opened.menu.left >= 0 &&
+      opened.menu.bottom <= viewport[1] &&
+      opened.menu.right <= viewport[0],
     'menu not fully visible: ' + JSON.stringify(opened),
   );
   const picked = await inRenderer(
@@ -676,6 +693,7 @@ const guard = setTimeout(() => {
 
 app.once('browser-window-created', (_, window) => {
   activeWindow = window;
+  window.setResizable(false);
   window.webContents.setBackgroundThrottling(false);
   window.webContents.once('did-finish-load', async () => {
     try {
