@@ -1,6 +1,6 @@
 # Architectural decisions
 
-This log records the key architectural decisions behind Synora's current
+This log records the key architectural decisions behind synora's current
 implementation, along with their rationale and trade-offs.
 
 ## ADR-001: Use root-relative `.md` paths as `NoteId`
@@ -40,7 +40,7 @@ Status: Adopted.
 
 macOS (APFS/HFS+) and other platforms frequently produce canonically equivalent
 filenames and links in different Unicode forms (NFC vs. NFD), while
-`String.prototype.normalize()` depends on the host Node.js ICU version. Synora
+`String.prototype.normalize()` depends on the host Node.js ICU version. synora
 vendors `UnicodeData.txt` and `DerivedNormalizationProps.txt` from UCD 18.0.0 in
 `data/ucd/18.0.0/` and implements UAX #15 NFC and NFD in `src/unicode/`.
 `String.prototype.normalize()` is used only in differential tests, filtered by
@@ -55,7 +55,7 @@ synchronous load on first normalization.
 Status: Adopted.
 
 Full YAML 1.2 parsing is complex, and malformed frontmatter in one note should
-not abort an entire vault build. Synora uses `yaml` (`parseDocument` with
+not abort an entire vault build. synora uses `yaml` (`parseDocument` with
 `version: '1.2'` and `uniqueKeys: true`) as the sole runtime dependency of the
 core engine. Syntax, structure, and field-type errors become `Diagnostic`
 entries returned by `getDiagnostics()`, while the note remains in the graph with
@@ -69,7 +69,7 @@ inspect `getDiagnostics()` when they want to surface metadata errors.
 Status: Adopted.
 
 Exploring notes that share tags should not distort directed wiki-link metrics
-(degrees, isolated notes, shortest paths, cycles, PageRank). Synora maintains a
+(degrees, isolated notes, shortest paths, cycles, PageRank). synora maintains a
 separate inverted `TagIndex` in `src/graph/tag-relations.ts` updated alongside
 `KnowledgeGraph`, emitting all pairs lazily via `iterateTagRelations()`.
 
@@ -122,7 +122,7 @@ Note content cannot execute scripts or access the filesystem directly. Inline
 styles remain permitted in CSP (`style-src 'unsafe-inline'`) because
 Cytoscape.js writes inline style attributes on its container.
 
-## ADR-009: Render the desktop preview from Synora's own syntax tree
+## ADR-009: Render the desktop preview from synora's own syntax tree
 
 Status: Adopted. Replaces the earlier preview layer that rendered emphasis,
 strikethrough, highlights and tables with a third-party Markdown library.
@@ -179,7 +179,7 @@ Its single syntax tree is used by link extraction, renaming and the preview.
   classes by code point, which work in Node.js and in the sandboxed renderer. A
   test compares them with UCD 18.0.0 `UnicodeData.txt` and lists the
   differences caused by the runtime's Unicode version. This is not
-  normalization; NFC and NFD stay on Synora's own tables (ADR-003).
+  normalization; NFC and NFD stay on synora's own tables (ADR-003).
 - The syntax tree stays internal and is not exported from `src/index.ts`. The
   public API gets no node positions.
 - The preview matches the engine's links to the tree's wiki-link nodes by order
@@ -241,3 +241,42 @@ Comments are presentation-specific: View mode renders neither `%%` delimiters
 nor comment content and shows no placeholder, Edit mode shows comments as
 source text, and the graph ignores them. A paragraph that holds only comments
 renders no element.
+
+## ADR-014: Ship the engine on npm and the desktop app on GitHub Releases
+
+Status: Adopted 2026-12-25 for v0.2.0-beta.0 (not released yet).
+
+The library, the CLI and the desktop app had one repository but no published
+package. Desktop features (Electron, React, graph libraries, and later search
+or embeddings) must never grow what library and CLI users install.
+
+synora therefore ships one npm package, `synora`, with the engine, the
+TypeScript API, the CLI and the Unicode data, built from `src/` only, with
+`yaml` as its single runtime dependency and no install scripts. The desktop app
+is published separately on GitHub Releases under the same version: a DMG and
+ZIP for macOS arm64 and `.deb` packages named `synora-desktop` for Linux amd64
+and arm64. One release workflow builds all of them from one tagged commit and
+publishes a verified draft before npm publication.
+
+The CLI finds an installed app (or `SYNORA_DESKTOP_PATH`, or a development
+checkout) and starts it directly with `--dir` and `--view graph`.
+Compatibility is an integer launch protocol read without starting the app
+(`SynoraLaunchProtocol` in `Info.plist`, `resources/launch-protocol.json` on
+Linux), not semver; v0.1.x apps have none and are reported as too old. The app
+takes a single-instance lock and receives later requests through
+`additionalData`. When the app is unavailable, the CLI exits with `69` (sysexits
+"service unavailable"), because the development launcher already passes the
+app's own exit code through; in an interactive terminal it can download the
+exact matching release asset, verify it and leave the installation to the user.
+Platforms are rows in one adapter table, so a new platform adds data and an
+adapter, not branches.
+
+Linux ships only the `.deb`: electron-builder's AppImage launcher adds
+`--no-sandbox` when user namespaces are unavailable, and the Chromium sandbox
+stays on in every build. The Linux executable is `synora-desktop` so that it
+never shadows the npm `synora` command.
+
+Trade-offs: users install two things for the full experience; the download is
+checked against GitHub's own digests, which detects corruption but not a
+compromised release; the public API is 0.x, and `SynoraEngineOptions.parse` is
+experimental.

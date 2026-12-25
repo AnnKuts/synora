@@ -1,10 +1,21 @@
-# macOS desktop distribution
+# Desktop distribution
 
-The standalone application is named **synora**. It includes Electron (Chromium and Node.js),
-the desktop UI, engine, Unicode data, fonts, logo and application icon. Users do not need Node.js,
-npm, a terminal, an internet connection or the source repository to run it.
+The standalone desktop application is named **synora**. It includes Electron (Chromium and
+Node.js), the desktop UI, engine, Unicode data, fonts, logo and application icon. Users do not
+need Node.js, npm, a terminal, an internet connection or the source repository to run it. It is
+distributed through [GitHub Releases](https://github.com/AnnKuts/synora/releases), separately
+from the `synora` npm package (CLI, TypeScript API and engine), under the same version number.
 
-## Build
+| Platform              | Release assets                                | Status                                                    |
+| --------------------- | --------------------------------------------- | --------------------------------------------------------- |
+| macOS, Apple Silicon  | `synora-<version>-arm64.dmg`, `.zip`          | v0.1.0 and v0.1.1-beta published; v0.2.0-beta.0 planned   |
+| Linux amd64 and arm64 | `synora-desktop_<version>_<amd64\|arm64>.deb` | Planned for v0.2.0-beta.0; built in CI, not published yet |
+
+There is no AppImage, Windows or Intel Mac build.
+
+## macOS
+
+### Build
 
 Build on macOS with Node.js 22.12 or newer and npm. The target is Apple Silicon (`arm64`);
 Intel Macs are not supported by this installer. Allow network access for the initial dependency,
@@ -18,8 +29,8 @@ npm run package:desktop
 Outputs (version comes from `package.json`):
 
 - `release/mac-arm64/synora.app` — standalone application bundle.
-- `release/synora-0.1.1-beta-arm64.dmg` — drag-to-Applications installer.
-- `release/synora-0.1.1-beta-arm64.zip` — ZIP archive containing `synora.app`.
+- `release/synora-<version>-arm64.dmg` — drag-to-Applications installer.
+- `release/synora-<version>-arm64.zip` — ZIP archive containing `synora.app`.
 
 `release/` is ignored by Git. Do not commit application bundles, installers or generated builder
 metadata. This command signs the bundle ad hoc only (no Developer ID signature, no notarization),
@@ -27,9 +38,11 @@ never publishes artifacts and configures no update feed.
 Existing build, development, test and CLI commands are unchanged. The library's `main`, `exports`
 and CLI `bin` remain unchanged; electron-builder overrides `main` only in the packaged manifest.
 
-## Install and open
+### Install and open
 
-1. Download the [macOS beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta) and open the DMG in Finder.
+1. Download the DMG from [GitHub Releases](https://github.com/AnnKuts/synora/releases) (the
+   latest published build is [v0.1.1-beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta))
+   and open it in Finder.
 2. Drag **synora** into **Applications**, then eject the disk image.
 3. Open **synora** from Applications. The welcome screen offers **Open vault** and **Create vault**.
 4. Choose a Markdown folder anywhere you have read/write access. The vault remains an ordinary
@@ -38,6 +51,12 @@ and CLI `bin` remain unchanged; electron-builder overrides `main` only in the pa
 You can also copy `synora.app` to another folder and open it directly. Keep the entire `.app`
 bundle together. Application resources are located relative to the bundle, not the working
 directory or checkout. The packaged app ignores the development-only `SYNORA_VIEWER_URL` variable.
+
+The `synora` CLI finds the app in `/Applications/synora.app` or `~/Applications/synora.app`, or
+wherever `SYNORA_DESKTOP_PATH` points. From v0.2.0-beta.0 the app declares launch protocol 1 in
+`Info.plist` (`SynoraLaunchProtocol`); apps from v0.1.x have no protocol and the CLI reports them
+as too old. Replace an old app by quitting it and installing the new one; the CLI never changes
+an installed app. See [Launching the desktop app](reference/cli.md#launching-the-desktop-app).
 
 ### Signing: ad hoc, not notarized
 
@@ -57,7 +76,11 @@ Apple Developer ID certificate, a hardened-runtime build and notarization, which
 not have. Updates require manually replacing the app with a newer build; vault folders stay in
 place, and no update feed is packaged.
 
-## Package contents and verification
+If `synora open` or `synora visualize` reports `Cannot start Synora Desktop` right after an
+install, macOS may have stopped an app that was never opened. Open it once from Finder, then run
+the command again.
+
+### Package contents and verification
 
 `electron-builder.yml` allowlists the compiled Electron main/preload, renderer assets, the two
 Unicode normalization data files and licenses. Vite bundles JavaScript runtime dependencies,
@@ -84,12 +107,91 @@ Before distributing a build:
    views, local images and fonts. Use a disposable vault when testing edits.
 5. Mount the DMG, check the app and Applications shortcut, copy the app out, then eject it.
 
-Packaging configuration follows the [electron-builder v26 documentation](https://www.electron.build/v26/docs/configuration/).
+## Linux (from v0.2.0-beta.0)
 
-## Publishing a new release
+### Build
 
-`package.json` is the single source of truth for the application version. Pushing a matching Git tag `v<version>` (for example `v0.2.0`) runs `.github/workflows/release.yml`. Its build job on `macos-15` has read-only permissions: it verifies tag/version parity and that the tagged commit is on `main`, runs `npm run typecheck`, `npm run format:check`, `npm test`, `npm run build`, `npm run package:desktop` and `./tools/release/verify-macos-app.sh`, and writes `SHA256SUMS.txt`. A separate publish job, the only one with write permission, creates the GitHub Release with the tag as its title, the DMG, the ZIP and the checksums. It uses `docs/releases/<tag>.md` for release notes when present and generates them otherwise. Tags with a suffix such as `v0.1.1-beta` produce pre-releases. Existing releases are never overwritten.
+Build each architecture on a native Linux machine of that architecture (CI uses `ubuntu-24.04`
+and `ubuntu-24.04-arm`) with Node.js 22.12 or newer:
 
-Prepare the version in both package manifests on `dev`. Update download links and release notes, then merge into `main` by pull request after CI passes. Tag the verified merge commit and push only that tag. Link to a specific beta on [GitHub Releases](https://github.com/AnnKuts/synora/releases) because the latest stable release excludes pre-releases.
+```sh
+npm ci
+npm run package:desktop:linux:x64     # release/synora-desktop_<version>_amd64.deb
+npm run package:desktop:linux:arm64   # release/synora-desktop_<version>_arm64.deb
+```
+
+Only a `.deb` is built. An AppImage is not offered because electron-builder's AppImage launcher
+adds `--no-sandbox` when user namespaces are unavailable, and synora keeps the Chromium sandbox on
+in every build.
+
+### Install and open
+
+```sh
+sudo apt install ./synora-desktop_<version>_amd64.deb
+synora-desktop
+```
+
+The package (name `synora-desktop`) installs:
+
+- the app in `/opt/synora/` and the command `/usr/bin/synora-desktop` (never `/usr/bin/synora`,
+  so the npm `synora` CLI is not shadowed);
+- the menu entry **synora** (`/usr/share/applications/synora-desktop.desktop`) and icons from
+  16 to 512 px in the hicolor theme; the desktop file, icon, X11 `WM_CLASS` and Wayland app id
+  all use `synora-desktop`;
+- on Ubuntu 24.04 and later, an AppArmor profile (`/etc/apparmor.d/synora-desktop`) that lets
+  the Chromium sandbox create user namespaces; where namespaces are unavailable, the setuid
+  `chrome-sandbox` helper is used;
+- `/opt/synora/resources/launch-protocol.json`, which the CLI reads to check compatibility
+  without starting the app.
+
+It depends on `libasound2t64 | libasound2` and `libgbm1` besides the usual Electron libraries.
+The app binary needs glibc 2.25 or newer. The profile lives in `~/.config/synora`. Remove the
+package with `sudo apt remove synora-desktop`.
+
+Tested in CI on amd64 and arm64: installation on the runner (Ubuntu 24.04) with the AppArmor
+user-namespace restriction on, and in Ubuntu 22.04, Ubuntu 24.04 and Debian 12 containers; a
+packaged start that reports the example vault with the sandbox active; the renderer sandbox
+(`process.sandboxed`); `synora open` and `synora visualize` against the installed package; and
+clean removal. The menu entry and icon were checked by hand on Ubuntu 26.04 arm64 with GNOME on
+Wayland. Other distributions and desktops are untested.
+
+### Verification scripts
+
+- `tools/release/verify-linux-app.sh <executable> <resources folder> [WM_CLASS]` checks the
+  protocol file, starts the app with a temporary profile until it reports the example vault, and
+  checks that its processes run in their own namespaces under a seccomp filter.
+- `tools/release/verify-renderer-sandbox.mjs <executable> <resources folder>` checks that the
+  packaged preload runs sandboxed.
+- `tools/release/verify-linux-cli.sh` runs the globally installed CLI against the installed
+  package (discovery, launch, hand-off, `SYNORA_DESKTOP_PATH`).
+
+## Publishing a release
+
+`package.json` is the single source of truth for the version of both the npm package and the
+desktop app. Pushing a tag `v<version>` that points to a commit on `main` runs
+`.github/workflows/release.yml`:
+
+1. `validate` checks that the tag equals `v<package.json version>`, that the commit is on `main`
+   and that `docs/releases/<tag>.md` exists and is not empty (it becomes the release body; there
+   is no generated fallback).
+2. `build-macos`, `build-linux` (amd64 and arm64, the same checks as the CI `linux-desktop` job)
+   and `package-npm` build every artifact from the tagged commit with read-only permissions and
+   record that commit.
+3. `publish`, the only job with write permission, checks that all artifacts come from the tagged
+   commit, writes one `SHA256SUMS.txt`, uploads the DMG, ZIP, both `.deb` files, the npm tarball
+   and the checksums to a draft release, verifies their sizes and digests through the API, and
+   only then publishes the release. Tags with a suffix such as `-beta.0` produce pre-releases. A
+   complete published release is never modified; a rerun skips it.
+4. `npm-publish` runs only when the repository variable `NPM_PUBLISH` is `true`. It checks the
+   public release and that the npm tarball asset matches the built tarball byte for byte, then
+   publishes that tarball with provenance.
+
+The release workflow has not run yet; v0.2.0-beta.0 will be its first run. The first npm
+publication is done by hand from the verified tarball.
+
+Prepare the version in both package manifests on `dev`, add the release notes file, then merge
+into `main` by pull request after CI passes. Tag the verified merge commit and push only that tag.
+Link to a specific beta on [GitHub Releases](https://github.com/AnnKuts/synora/releases) because
+the latest stable release excludes pre-releases.
 
 The original release titled `v0.1.0-beta` retains its [v0.1.0 tag and downloads](https://github.com/AnnKuts/synora/releases/tag/v0.1.0).

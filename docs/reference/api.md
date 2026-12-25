@@ -1,10 +1,51 @@
 # TypeScript API reference
 
+The TypeScript API exposes the core engine (`SynoraEngine`) to your own tools.
+It ships in the `synora` npm package together with the CLI; the desktop app is
+not part of it.
+
+## Installation
+
+The npm package is planned for v0.2.0-beta.0 and is not published yet. Once it
+is, install it in your project:
+
+```sh
+npm install synora
+```
+
+- Node.js 22.12 or newer (`engines.node` is `>=22.12.0`). CI checks the package
+  on Node.js 22.12.0, 22 and 24.
+- The package is ESM with type declarations.
+  `import { SynoraEngine } from 'synora'` works from ESM and from TypeScript
+  with `NodeNext` or `Bundler` module resolution; `require('synora')` returns the same exports through
+  Node's `require(esm)`. `synora/package.json` is exported too.
+- Its only runtime dependency is `yaml`. Installing it never installs Electron,
+  React or the graph libraries, and it runs no install scripts.
+- The engine is Node-only: it reads the vault with `node:fs`. It loads the
+  Unicode 18.0.0 tables from `data/ucd/18.0.0/` (`UnicodeData.txt`,
+  `DerivedNormalizationProps.txt`), searching upwards from the directory of the
+  compiled module. If you bundle synora into another file, copy `data/ucd/`
+  into a directory at or above the bundled module, or the first normalization
+  fails with `Unicode 18.0.0 data (data/ucd/18.0.0) not found above <dir>`.
+
+Until the package is published, build a checkout as shown below, or run
+`npm link` in the built checkout and `npm link synora` in your project.
+
+## Stability
+
+synora is 0.x. A minor version (for example 0.2 to 0.3) may change the public
+API. The public API is what `src/index.ts` exports and the types reachable from
+it. `SynoraEngineOptions.parse` and the internal types reachable through it
+(`ScannedFile`, `KnowledgeNote` and the parser output types) are experimental
+and may change in any 0.x release. The Markdown syntax tree is internal and not
+exported.
+
 ## Quick start
 
-From the root of a Synora checkout, run `npm ci` and `npm run build` with
+From the root of a synora checkout, run `npm ci` and `npm run build` with
 Node.js 22.12 or later. Save this example as `quick-start.mjs` in the repository
-root and run `node quick-start.mjs`.
+root and run `node quick-start.mjs`. With the npm package installed, the same
+code runs in any project (use your own vault path).
 
 ```js
 import { SynoraEngine } from 'synora';
@@ -21,10 +62,7 @@ console.log(engine.findShortestPath('Graph.md', 'Index.md'));
 Within the checkout, Node resolves `'synora'` through the package's `exports`
 entry to `dist/index.js`, and TypeScript reads `dist/index.d.ts`. You can also
 run [the existing example](../../examples/quick-start.mjs) with
-`node examples/quick-start.mjs`, which imports the build by relative path. For
-another local project, run `npm link` in the built checkout and `npm link synora`
-in the consuming project. Synora is not published on npm, and the compiled
-library requires Node.js 20 or later.
+`node examples/quick-start.mjs`, which imports the build by relative path.
 
 The `update` and `renameNote` examples are standalone `.mjs` files. Every other
 snippet is independent of earlier sections and assumes only the `engine` built
@@ -123,10 +161,10 @@ enabling updates and renames.
 Construction performs no file I/O. Options apply to every vault you build
 on this instance.
 
-| `SynoraEngineOptions` field                    | Default         | Behavior                                                                                             |
-| ---------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------- |
-| `excludedDirectories?: readonly string[]`      | `[]`            | Skip exact, case-sensitive directory names at any depth. Hidden directories are included by default. |
-| `parse?: (file: ScannedFile) => KnowledgeNote` | Built-in parser | Synchronous override, primarily for tests. It also runs during rename planning and verification.     |
+| `SynoraEngineOptions` field                    | Default         | Behavior                                                                                                                                     |
+| ---------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `excludedDirectories?: readonly string[]`      | `[]`            | Skip exact, case-sensitive directory names at any depth. Hidden directories are included by default.                                         |
+| `parse?: (file: ScannedFile) => KnowledgeNote` | Built-in parser | Experimental (see [Stability](#stability)). Synchronous override, primarily for tests. It also runs during rename planning and verification. |
 
 An exclusion must be a single nonempty name other than `.` or `..` and contain
 no slash, backslash, or NUL; invalid names throw `TypeError` during
