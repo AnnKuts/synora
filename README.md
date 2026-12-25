@@ -11,29 +11,49 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta"><img src="https://img.shields.io/badge/release-v0.1.1--beta-blue.svg" alt="Release v0.1.1-beta" /></a>
+  <a href="https://github.com/AnnKuts/synora/releases"><img src="https://img.shields.io/github/v/release/AnnKuts/synora?include_prereleases&sort=semver&label=release&color=blue" alt="Latest GitHub release, including prereleases" /></a>
+  <a href="https://github.com/AnnKuts/synora/actions/workflows/ci.yml?query=branch%3Adev"><img src="https://github.com/AnnKuts/synora/actions/workflows/ci.yml/badge.svg?branch=dev&event=push" alt="CI status on the dev branch" /></a>
   <a href="https://github.com/AnnKuts/synora/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22.12.0-blue.svg" alt="Node.js 22.12.0 or newer" /></a>
 </p>
 
-Open a folder of Markdown files in synora. Follow `[[wiki-links]]` as you read,
-or see how a note connects to the rest of your vault. You can work offline
-and keep using your files in other editors.
+<p align="center">
+  <a href="https://github.com/AnnKuts/synora/blob/main/README.md#installation">Installation</a>
+  ·
+  <a href="https://github.com/AnnKuts/synora/blob/main/README.md#desktop-app">Desktop</a>
+  ·
+  <a href="https://github.com/AnnKuts/synora/blob/main/README.md#cli">CLI</a>
+  ·
+  <a href="https://github.com/AnnKuts/synora/blob/main/README.md#typescript-api">TypeScript API</a>
+  ·
+  <a href="https://github.com/AnnKuts/synora/blob/main/README.md#documentation">Documentation</a>
+</p>
+
+synora reads a folder of Markdown notes and shows how they connect through
+`[[wiki-links]]`. It is local-first: your notes stay ordinary Markdown files on
+your disk, synora works offline, and you can keep editing the same files in
+other editors. Use it as a desktop app, from the command line, or as a
+TypeScript library.
 
 ![Graph Theory open beside the file explorer and its incoming and outgoing links](https://raw.githubusercontent.com/AnnKuts/synora/main/docs/assets/desktop-split-view.png)
 
 ## What synora includes
 
-- **synora desktop app**: read, edit and explore a vault in 2D or 3D on macOS
-  (Linux `.deb` from v0.2.0-beta.0). Download it from
-  [GitHub Releases](https://github.com/AnnKuts/synora/releases).
-- **`synora` CLI**: find broken links, isolated notes, paths and cycles from the
-  terminal, and open a vault in the desktop app.
-- **TypeScript API**: build your own tools on `SynoraEngine`.
-- **Core engine**: the Markdown parser, link resolver and graph behind all
+- **synora desktop**: read, edit and explore a vault in 2D or 3D. Download it
+  from [GitHub Releases](https://github.com/AnnKuts/synora/releases).
+- **synora CLI**: find broken links, isolated notes, paths and cycles from the
+  terminal, and open a vault in synora desktop.
+- **synora API**: build your own tools in TypeScript on `SynoraEngine`.
+- **synora core**: the Markdown parser, link resolver and graph behind all
   three.
 
-The CLI, the API and the engine are one npm package, `synora`, planned for
-v0.2.0-beta.0. Installing it never installs the desktop app.
+The CLI, the API and the core are one npm package, `synora`. Installing it
+never installs the desktop app.
+
+**Release status.** The latest published release is
+[v0.1.1-beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta)
+(desktop app for macOS). The next release, v0.2.0-beta.0, is planned and not
+published yet: it adds the `synora` npm package and a Linux `.deb`.
 
 ## Key features
 
@@ -93,11 +113,9 @@ for supported and tested platforms.
 
 **macOS (Apple Silicon).** Download the DMG from
 [GitHub Releases](https://github.com/AnnKuts/synora/releases), drag **synora**
-to **Applications** and open it. You don't need Node.js. The latest published
-build is [v0.1.1-beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta).
-The app is ad-hoc signed and not notarized by Apple, so Gatekeeper may block
-the first launch; see
-[desktop distribution](https://github.com/AnnKuts/synora/blob/main/docs/desktop-packaging.md).
+to **Applications** and open it. You don't need Node.js. The app is ad-hoc
+signed and not notarized by Apple, so Gatekeeper may block the first launch;
+see [desktop distribution](https://github.com/AnnKuts/synora/blob/main/docs/desktop-packaging.md).
 
 **Linux (Debian and Ubuntu, amd64 and arm64), from v0.2.0-beta.0.** Download
 the `.deb` from the release and install it:
@@ -107,22 +125,20 @@ sudo apt install ./synora-desktop_0.2.0-beta.0_amd64.deb
 synora-desktop
 ```
 
-The Linux build is planned for v0.2.0-beta.0 and not published yet. It is
-tested on Ubuntu 22.04, Ubuntu 24.04 and Debian 12; other distributions are
-untested. There is no AppImage, Windows or Intel Mac build.
+The Linux build is tested on Ubuntu 22.04, Ubuntu 24.04 and Debian 12; other
+distributions are untested. There is no AppImage, Windows or Intel Mac build.
 
 ### CLI and TypeScript API from npm (from v0.2.0-beta.0)
 
-The npm package is planned for v0.2.0-beta.0 and not published yet. Once it is,
-with Node.js 22.12 or newer:
+With Node.js 22.12 or newer:
 
 ```sh
-npm install -g synora      # the synora command
-npx synora --help          # or run it without installing
-npm install synora         # the TypeScript API in your project
+npm install -g synora@beta      # the synora command
+npx synora@beta --help          # or run it without installing
+npm install synora@beta         # the TypeScript API in your project
 ```
 
-Open a vault in the desktop app from the terminal:
+Open a vault in synora desktop from the terminal:
 
 ```sh
 synora visualize "$HOME/Documents/My Notes"   # Graph View
@@ -167,7 +183,7 @@ synora components ./examples/cs-vault
 synora visualize ./examples/cs-vault
 ```
 
-## CLI example
+## CLI
 
 ```text
 $ synora build ./examples/notes
@@ -191,7 +207,7 @@ Cycle: CS/Algorithms.md -> Index.md -> CS/Algorithms.md
 See the [CLI reference](https://github.com/AnnKuts/synora/blob/main/docs/reference/cli.md)
 for commands, environment variables and exit codes.
 
-## TypeScript API example
+## TypeScript API
 
 ```ts
 import { SynoraEngine } from 'synora';
