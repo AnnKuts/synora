@@ -267,6 +267,16 @@ synora desktop is not installed yet; to finish:
 | `69`  | Desktop app not available: missing, too old, unsupported platform, download declined or not offered.         |
 | `130` | Interrupted with `Ctrl+C` during a download, or the development app stopped by `SIGINT`.                     |
 
+When the consumer of standard output stops reading early, as in
+`synora notes <directory> | head -5`, the CLI stops writing and finishes with
+the status of the command, `0` on success, without an error message. Node.js
+ignores `SIGPIPE`, so the CLI cannot be terminated by the signal the way C tools
+are (status `141` in a shell); `0` keeps `set -o pipefail` scripts that only
+read the first lines working. Only `EPIPE` on standard output is treated this
+way: other write errors on standard output (such as `EIO` or `ENOSPC`) and any
+error on standard error are still reported with the error details and exit with
+`1`, and directory, note and usage errors keep their messages and exit codes.
+
 ## Limitations
 
 - Every graph command rebuilds the graph from `<directory>` from scratch;
