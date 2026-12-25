@@ -1,5 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { linuxArm64, linuxDeb, linuxX64 } from '../../../src/cli/desktop/platform.js';
@@ -17,6 +18,49 @@ const builderUtil = createRequire(require.resolve('electron-builder'))('builder-
   Arch: Record<string, number>;
   getArtifactArchName: (arch: number, ext: string) => string;
 };
+const builderRequire = createRequire(require.resolve('electron-builder'));
+const builderLib = (path: string): string =>
+  join(builderRequire.resolve('app-builder-lib/package.json'), '..', path);
+const { LinuxTargetHelper } = builderRequire(
+  'app-builder-lib/out/targets/LinuxTargetHelper.js',
+) as {
+  LinuxTargetHelper: new (packager: unknown) => {
+    computeDesktopEntry: (options: unknown) => Promise<string>;
+    getDesktopFileName: () => string;
+  };
+};
+const { convertIcon } = builderRequire('app-builder-lib/out/util/iconConverter.js') as {
+  convertIcon: (options: {
+    sources: string[];
+    fallbackSources: string[];
+    roots: string[];
+    format: string;
+    outDir: string;
+  }) => Promise<{ icons: { file: string; size: number }[]; isFallback: boolean }>;
+};
+const HICOLOR_SIZES = [16, 24, 32, 48, 64, 128, 256, 512];
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const CACHE_REFRESH = `if hash update-desktop-database 2>/dev/null; then
+    update-desktop-database /usr/share/applications || true
+fi
+`;
+const ICON_CACHE_REFRESH = `
+if hash gtk-update-icon-cache 2>/dev/null; then
+    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+fi
+`;
+
+function icnsPngRenditions(icns: Buffer): Buffer[] {
+  const renditions: Buffer[] = [];
+  let offset = 8;
+  while (offset < icns.length) {
+    const length = icns.readUInt32BE(offset + 4);
+    const data = icns.subarray(offset + 8, offset + length);
+    if (data.subarray(0, 8).equals(PNG_SIGNATURE)) renditions.push(data);
+    offset += length;
+  }
+  return renditions;
+}
 
 describe('macOS packaging settings (AUD-09, AUD-10)', () => {
   it('signs the whole bundle ad hoc, without hardened runtime and without notarization', () => {
@@ -116,17 +160,129 @@ describe('Linux packaging settings for x64 and arm64 (FR-28, NFR-23, D-119)', ()
     expect(source).not.toMatch(/@/);
   });
 
-  it('labels the desktop entry Synora and matches the window class to the app name (AC-28.1)', () => {
-    expect((linux['desktop'] as { entry: unknown }).entry).toEqual({
-      Name: 'Synora',
-      StartupWMClass: pkg['name'],
-    });
-  });
-
   it('never turns the Chromium sandbox off (NFR-23)', () => {
     expect(source).not.toMatch(/no-sandbox/);
     for (const section of [linux, deb]) {
       expect(section).not.toHaveProperty('executableArgs');
     }
   });
+});
+
+describe('Linux desktop branding: entry, window association, icons and caches (DST-L5)', () => {
+  const executable = linux['executableName'] as string;
+  const extraMetadata = config['extraMetadata'] as Record<string, unknown>;
+  const helper = new LinuxTargetHelper({
+    appInfo: {
+      productName: config['productName'],
+      sanitizedProductName: config['productName'],
+      description: pkg['description'],
+    },
+    executableName: executable,
+    info: { metadata: { ...pkg, ...extraMetadata } },
+    platformSpecificBuildOptions: linux,
+    config,
+    fileAssociations: [],
+  });
+
+  it('labels the desktop entry with the lowercase brand and names the icon after the executable (AC-28.1)', () => {
+    expect((linux['desktop'] as { entry: unknown }).entry).toEqual({
+      Name: 'synora',
+      Icon: executable,
+      StartupWMClass: executable,
+    });
+  });
+
+  it('gives Electron the desktop file id, so WM_CLASS and the Wayland app_id equal StartupWMClass and the installed file name', () => {
+    expect(extraMetadata['desktopName']).toBe(`${executable}.desktop`);
+    expect(pkg).not.toHaveProperty('desktopName');
+    expect(linux['syncDesktopName']).toBe(true);
+    const windowClass = (extraMetadata['desktopName'] as string).replace(/\.desktop$/, '');
+    expect(windowClass).toBe('synora-desktop');
+    expect(helper.getDesktopFileName()).toBe(windowClass);
+  });
+
+  it('writes the desktop entry through electron-builder with Name=synora, the icon name, the window class and the executable', async () => {
+    const entry = await helper.computeDesktopEntry(linux);
+    expect(entry.split('\n')).toEqual([
+      '[Desktop Entry]',
+      'Name=synora',
+      'Exec=/opt/synora/synora-desktop %U',
+      'Terminal=false',
+      'Type=Application',
+      'Icon=synora-desktop',
+      'StartupWMClass=synora-desktop',
+      `Comment=${linux['description'] as string}`,
+      'Categories=Office;',
+      '',
+    ]);
+  });
+
+  it('ships the eight hicolor sizes as RGBA PNGs whose pixel size matches the file name', async () => {
+    const folder = linux['icon'] as string;
+    expect(folder).toBe('assets/brand/linux');
+    expect((await readdir(folder)).sort()).toEqual(
+      HICOLOR_SIZES.map((n) => `${n}x${n}.png`).sort(),
+    );
+    for (const size of HICOLOR_SIZES) {
+      const png = await readFile(join(folder, `${size}x${size}.png`));
+      expect(png.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(true);
+      expect(png.toString('latin1', 12, 16)).toBe('IHDR');
+      expect([png.readUInt32BE(16), png.readUInt32BE(20), png[24], png[25]]).toEqual([
+        size,
+        size,
+        8,
+        6,
+      ]);
+    }
+  });
+
+  it('resolves through electron-builder to exactly these eight sizes, without the 1024 px fallback', async () => {
+    const result = await convertIcon({
+      sources: [linux['icon'] as string],
+      fallbackSources: [],
+      roots: [process.cwd()],
+      format: 'set',
+      outDir: join(process.cwd(), 'release', '.icon-set-test-unused'),
+    });
+    expect(result.isFallback).toBe(false);
+    expect(result.icons.map((icon) => icon.size)).toEqual(HICOLOR_SIZES);
+    expect(result.icons.map((icon) => icon.file)).toEqual(
+      HICOLOR_SIZES.map((n) => join(process.cwd(), 'assets', 'brand', 'linux', `${n}x${n}.png`)),
+    );
+  });
+
+  it('reuses the macOS icon renditions byte for byte wherever the .icns carries the same size as a PNG', async () => {
+    const renditions = icnsPngRenditions(await readFile(mac['icon'] as string));
+    const shared: number[] = [];
+    for (const size of HICOLOR_SIZES) {
+      const png = await readFile(join(linux['icon'] as string, `${size}x${size}.png`));
+      const same = renditions.filter((data) => data.readUInt32BE(16) === size);
+      if (same.length === 0) continue;
+      shared.push(size);
+      for (const data of same) expect(data.equals(png)).toBe(true);
+    }
+    expect(shared).toEqual([32, 64, 128, 256, 512]);
+  });
+
+  it.each([
+    ['afterInstall', 'after-install'],
+    ['afterRemove', 'after-remove'],
+  ] as const)(
+    'keeps the electron-builder %s script and adds only the desktop and icon cache refresh',
+    async (key, name) => {
+      expect(deb[key]).toBe(`tools/release/deb/${name}.tpl`);
+      const ours = await readFile(deb[key] as string, 'utf8');
+      const upstream = await readFile(builderLib(`templates/linux/${name}.tpl`), 'utf8');
+      if (name === 'after-install') {
+        expect(upstream.split(CACHE_REFRESH)).toHaveLength(2);
+        expect(ours).toBe(upstream.replace(CACHE_REFRESH, CACHE_REFRESH + ICON_CACHE_REFRESH));
+      } else {
+        expect(upstream).not.toContain('update-desktop-database');
+        expect(ours).toBe(`${upstream}\n\n${CACHE_REFRESH}${ICON_CACHE_REFRESH}`);
+      }
+      expect(ours).toContain(
+        '    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true\n',
+      );
+    },
+  );
 });

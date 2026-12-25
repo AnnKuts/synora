@@ -1,12 +1,13 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 2 ]; then
-  echo "usage: $0 <executable> <resources folder>" >&2
+if [ "$#" -ne 2 ] && [ "$#" -ne 3 ]; then
+  echo "usage: $0 <executable> <resources folder> [expected WM_CLASS]" >&2
   exit 2
 fi
 executable="$1"
 resources="$2"
+wm_class="${3:-}"
 here="$(cd "$(dirname "$0")/../.." && pwd)"
 version="$(sed -n 's/^  "version": "\([^"]*\)",$/\1/p' "$here/package.json")"
 expected_protocol="{\"protocol\":1,\"version\":\"$version\"}"
@@ -49,6 +50,43 @@ until grep -q "$expected" "$log"; do
   elapsed=$((elapsed + 1))
 done
 cat "$log"
+
+if [ -n "$wm_class" ]; then
+  expected_class="\"$wm_class\", \"$wm_class\""
+  matched=0
+  elapsed=0
+  while [ "$matched" -eq 0 ] && [ "$elapsed" -lt 30 ]; do
+    windows=""
+    foreign=0
+    for id in $(xwininfo -root -children | sed -n 's/^ *\(0x[0-9a-f]*\) .*/\1/p'); do
+      class="$(xprop -id "$id" WM_CLASS 2>/dev/null | sed -n 's/^WM_CLASS(STRING) = //p')"
+      [ -n "$class" ] || continue
+      state="$(xwininfo -id "$id" | sed -n 's/^ *Map State: //p')"
+      windows="$windows
+  $id WM_CLASS=$class map=$state"
+      [ "$state" = "IsViewable" ] || continue
+      if [ "$class" = "$expected_class" ]; then
+        matched=$((matched + 1))
+      else
+        foreign=$((foreign + 1))
+      fi
+    done
+    if [ "$matched" -eq 0 ]; then
+      sleep 1
+      elapsed=$((elapsed + 1))
+    fi
+  done
+  echo "top-level X11 windows with WM_CLASS:$windows"
+  if [ "$matched" -eq 0 ]; then
+    echo "no mapped window has WM_CLASS $expected_class" >&2
+    exit 1
+  fi
+  if [ "$foreign" -ne 0 ]; then
+    echo "a mapped window has a WM_CLASS other than $expected_class" >&2
+    exit 1
+  fi
+  echo "mapped windows with WM_CLASS $expected_class: $matched"
+fi
 
 descends() {
   current="$1"

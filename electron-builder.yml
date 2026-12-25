@@ -4,6 +4,7 @@ directories:
   output: release
 extraMetadata:
   main: dist/viewer/electron/main.cjs
+  desktopName: synora-desktop.desktop
 files:
   - dist/viewer/electron/**
   - dist/viewer/desktop/**
@@ -42,17 +43,21 @@ linux:
         - x64
         - arm64
   executableName: synora-desktop
-  icon: assets/brand/app-icon.png
+  icon: assets/brand/linux
+  syncDesktopName: true
   category: Office
   synopsis: Knowledge graph of Markdown notes
   description: Synora Desktop shows the knowledge graph of a folder of Markdown notes and edits its notes.
   maintainer: Anna Kuts
   desktop:
     entry:
-      Name: Synora
-      StartupWMClass: synora
+      Name: synora
+      Icon: synora-desktop
+      StartupWMClass: synora-desktop
 deb:
   packageName: synora-desktop
+  afterInstall: tools/release/deb/after-install.tpl
+  afterRemove: tools/release/deb/after-remove.tpl
   depends:
     - libgtk-3-0
     - libnotify4

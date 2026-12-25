@@ -154,7 +154,7 @@ jobs:
           test "$(ls release/*.deb | wc -l)" -eq 1
           test -f "release/synora-desktop_${version}_${DEB_ARCH}.deb"
           if ls release/*.AppImage 2>/dev/null; then exit 1; fi
-      - name: Inspect the deb (name, paths, desktop entry, AppArmor profile, protocol file)
+      - name: Inspect the deb (name, paths, desktop entry, icons, maintainer scripts, AppArmor profile, protocol file)
         run: |
           set -eux
           dpkg-deb --info "$DEB"
@@ -174,9 +174,29 @@ jobs:
           dpkg-deb -e "$DEB" "$root/DEBIAN"
           desktop="$root/usr/share/applications/synora-desktop.desktop"
           cat "$desktop"
-          grep -qx 'Name=Synora' "$desktop"
-          grep -qx 'StartupWMClass=synora' "$desktop"
+          grep -qx 'Name=synora' "$desktop"
+          test "$(grep -c '^Name' "$desktop")" -eq 1
+          grep -qx 'Icon=synora-desktop' "$desktop"
+          grep -qx 'StartupWMClass=synora-desktop' "$desktop"
           grep -qx 'Exec=/opt/synora/synora-desktop %U' "$desktop"
+          icon="$(sed -n 's/^Icon=//p' "$desktop")"
+          grep '/usr/share/icons/' "$RUNNER_TEMP/deb-contents.txt" | grep -v '/$' | sed 's/^.* \.\//\//' | sort > "$RUNNER_TEMP/deb-icons.txt"
+          cat "$RUNNER_TEMP/deb-icons.txt"
+          for size in 16 24 32 48 64 128 256 512; do
+            echo "/usr/share/icons/hicolor/${size}x${size}/apps/${icon}.png"
+          done | sort > "$RUNNER_TEMP/expected-icons.txt"
+          diff "$RUNNER_TEMP/expected-icons.txt" "$RUNNER_TEMP/deb-icons.txt"
+          for size in 16 24 32 48 64 128 256 512; do
+            png="$root/usr/share/icons/hicolor/${size}x${size}/apps/${icon}.png"
+            file -b "$png"
+            file -b "$png" | grep -q "^PNG image data, ${size} x ${size}, 8-bit/color RGBA"
+            test "$(od -An -tu1 -j16 -N8 "$png" | tr -s ' ' | sed 's/^ //;s/ $//')" = "0 0 $((size / 256)) $((size % 256)) 0 0 $((size / 256)) $((size % 256))"
+          done
+          for script in after-install:postinst after-remove:postrm; do
+            sed -e 's/${executable}/synora-desktop/g' -e 's/${sanitizedProductName}/synora/g' "tools/release/deb/${script%%:*}.tpl" | cmp - "$root/DEBIAN/${script##*:}"
+            grep -qx '    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true' "$root/DEBIAN/${script##*:}"
+            grep -qx '    update-desktop-database /usr/share/applications || true' "$root/DEBIAN/${script##*:}"
+          done
           test "$(cat "$root/opt/synora/resources/launch-protocol.json")" = "$PROTOCOL"
           machine="$(readelf -h "$root/opt/synora/synora-desktop" | sed -n 's/^ *Machine: *//p')"
           test "$machine" = "$ELF_MACHINE"
@@ -204,7 +224,11 @@ jobs:
           sudo aa-status | grep synora-desktop
           test ! -e /usr/bin/synora
           if command -v synora; then exit 1; fi
-          xvfb-run -a ./tools/release/verify-linux-app.sh /usr/bin/synora-desktop /opt/synora/resources
+          ls -l /usr/share/icons/hicolor/*/apps/synora-desktop.png
+          if command -v gtk-update-icon-cache; then grep -q synora-desktop /usr/share/icons/hicolor/icon-theme.cache; else echo "gtk-update-icon-cache is not installed on the runner"; fi
+          wm_class="$(sed -n 's/^StartupWMClass=//p' /usr/share/applications/synora-desktop.desktop)"
+          test "$wm_class" = synora-desktop
+          xvfb-run -a ./tools/release/verify-linux-app.sh /usr/bin/synora-desktop /opt/synora/resources "$wm_class"
       - name: The npm CLI is not shadowed by the deb
         run: |
           set -eux
@@ -234,16 +258,22 @@ jobs:
               test "$(dpkg --print-architecture)" = "$1"
               ldd --version | head -1
               apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gtk-update-icon-cache >/dev/null
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "/release/$(basename "$0")" xvfb xauth >/dev/null
               ls -l /usr/bin/synora-desktop /opt/synora/chrome-sandbox
               test "$(readlink -f /usr/bin/synora-desktop)" = /opt/synora/synora-desktop
               test ! -e /usr/bin/synora
               if command -v synora; then exit 1; fi
               test -f /usr/share/applications/synora-desktop.desktop
+              for size in 16 24 32 48 64 128 256 512; do test -f "/usr/share/icons/hicolor/${size}x${size}/apps/synora-desktop.png"; done
+              grep -q synora-desktop /usr/share/icons/hicolor/icon-theme.cache
               useradd -m tester
               su tester -c "cd /w && xvfb-run -a ./tools/release/verify-linux-app.sh /usr/bin/synora-desktop /opt/synora/resources"
               apt-get remove -y -qq synora-desktop >/dev/null
               test ! -e /usr/bin/synora-desktop
+              test ! -e /usr/share/applications/synora-desktop.desktop
+              if ls /usr/share/icons/hicolor/*/apps/synora-desktop.png; then exit 1; fi
+              if grep -q synora-desktop /usr/share/icons/hicolor/icon-theme.cache; then exit 1; fi
             ' "$(basename "$DEB")" "$DEB_ARCH"
             echo "::endgroup::"
           done
