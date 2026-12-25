@@ -63,6 +63,8 @@ async function exercise() {
   const check = (condition, message) => {
     if (!condition) throw Error(message);
   };
+  const loaded = (id) =>
+    one('.note-path')?.textContent === id && button('Edit') && !button('Edit').disabled;
   const click = async (text) => {
     await until(() => button(text) && !button(text).disabled, text);
     button(text).click();
@@ -135,6 +137,7 @@ async function exercise() {
   await until(() => one('.markdown') && !one('.note-editor-footer'), 'view mode after button save');
   check(one('.markdown').textContent.includes('draft'), 'updated markdown rendered after save');
   // Re-enter Edit mode, modify, and save via Ctrl+S -> switches to View mode with updated Markdown.
+  await until(() => loaded('Root.md'), 'Root.md loaded before Edit');
   await click('Edit');
   await until(() => one('textarea'), 're-enter edit mode');
   await input('textarea', 'draft **saved** [[Root]]');
@@ -146,6 +149,7 @@ async function exercise() {
   const titleRect = one('.note-title').getBoundingClientRect();
   check(titleRect.height <= 36, 'note title wrapped across multiple lines: ' + titleRect.height);
   // Re-enter Edit mode for the duplicate-with-unsaved-draft test below.
+  await until(() => loaded('Root.md'), 'Root.md loaded before the second Edit');
   await click('Edit');
   await until(() => one('textarea'), 'edit mode for duplicate test');
   await input('textarea', 'draft [[Root]]');
@@ -221,6 +225,8 @@ const RENDERER_HELPERS = `
       await new Promise((resolve) => setTimeout(resolve, 16));
     }
   };
+  const loaded = (id) =>
+    one('.note-path')?.textContent === id && button('Edit') && !button('Edit').disabled;
   const pressed = () =>
     Array.from(document.querySelectorAll('[aria-label="View"] button[aria-pressed="true"]'))
       .map((b) => b.textContent.trim())
@@ -241,7 +247,7 @@ async function handOffScenarios(window) {
     `
     await until(() => one('[title="Root copy.md"]'), 'Root copy row');
     one('[title="Root copy.md"]').click();
-    await until(() => button('Edit') && !button('Edit').disabled, 'Edit');
+    await until(() => loaded('Root copy.md'), 'Root copy.md loaded before Edit');
     button('Edit').click();
     await until(() => one('textarea'), 'editor');
     const original = one('textarea').value;
@@ -331,7 +337,7 @@ async function handOffScenarios(window) {
     const during = pressed();
     button('Open note').click();
     await until(() => pressed() !== 'Graph', 'leaving the one-shot Graph View');
-    await until(() => button('Edit') && !button('Edit').disabled, 'opened note');
+    await until(() => loaded('Root copy.md'), 'opened note Root copy.md');
     return {
       during,
       pressed: pressed(),

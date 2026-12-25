@@ -4,7 +4,12 @@ import { builtinModules } from 'node:module';
 import { join } from 'node:path';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { RENDERER_ENTRY, rendererFile } from '../electron/protocol.js';
+import {
+  LAUNCH_PROTOCOL,
+  LAUNCH_PROTOCOL_FILE,
+  RENDERER_ENTRY,
+  rendererFile,
+} from '../electron/protocol.js';
 
 const viewer = join(import.meta.dirname, '..');
 const outDir = join(viewer, '..', '..', 'node_modules', '.synora-desktop-test');
@@ -54,6 +59,17 @@ describe('desktop build', () => {
 
     expect(icon.equals(source)).toBe(true);
     expect(await readFile(join(electronOut, 'main.cjs'), 'utf8')).toContain('app-icon.png');
+  });
+
+  it('writes the launch protocol file from the constant and the package version (AC-28.2)', async () => {
+    const pkg = JSON.parse(await readFile(join(viewer, '..', '..', 'package.json'), 'utf8')) as {
+      version: string;
+    };
+    const text = await readFile(join(electronOut, LAUNCH_PROTOCOL_FILE), 'utf8');
+
+    expect(JSON.parse(text)).toEqual({ protocol: LAUNCH_PROTOCOL, version: pkg.version });
+    expect(Object.keys(JSON.parse(text) as object)).toEqual(['protocol', 'version']);
+    expect(text.endsWith('}\n')).toBe(true);
   });
 
   it('bundles the preload as one file that requires only electron', async () => {

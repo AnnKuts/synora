@@ -15,6 +15,7 @@ const forward = (signal) => child.kill(signal);
 process.on('SIGINT', forward);
 process.on('SIGTERM', forward);
 child.on('error', (error) => {
+  process.exitCode = 1;
   console.error(`Electron E2E could not start: ${error.message}`);
 });
 child.on('close', (code) => {

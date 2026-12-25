@@ -12,7 +12,12 @@ export const CONTENT_SECURITY_POLICY =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 export const LAUNCH_PROTOCOL = 1;
+export const LAUNCH_PROTOCOL_FILE = 'launch-protocol.json';
 export const DEVELOPMENT_PROFILE = 'synora-dev';
+
+export function launchProtocolFile(version: string): string {
+  return `${JSON.stringify({ protocol: LAUNCH_PROTOCOL, version })}\n`;
+}
 
 export interface LaunchRequest {
   directory: string | null;

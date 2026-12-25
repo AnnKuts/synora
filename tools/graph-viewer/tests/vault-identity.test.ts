@@ -62,14 +62,24 @@ describe('open vault identity by filesystem (INV-2)', () => {
     },
   );
 
-  it('tells two folders apart whose names differ only in NFC and NFD when both exist', async () => {
+  it.skipIf(filesystem.normalizationInsensitive)(
+    'tells two folders apart whose names differ only in NFC and NFD (skipped: the filesystem cannot hold both names)',
+    async () => {
+      const nfdVault = await folder(NFD_NAME);
+      const nfcVault = await folder(NFC_NAME);
+
+      expect(await isOpenVaultRoot(nfdVault, nfcVault)).toBe(false);
+      expect(await isOpenVaultRoot(nfcVault, nfdVault)).toBe(false);
+      expect(await isOpenVaultRoot(nfdVault, nfdVault)).toBe(true);
+      expect(await isOpenVaultRoot(nfcVault, nfcVault)).toBe(true);
+    },
+  );
+
+  it('rejects a sibling folder whose name only starts like the vault name', async () => {
     const nfdVault = await folder(NFD_NAME);
-    const nfcPath = join(base, NFC_NAME);
-    if (!filesystem.normalizationInsensitive) {
-      await mkdir(nfcPath);
-      expect(await isOpenVaultRoot(nfdVault, nfcPath)).toBe(false);
-    }
-    expect(await isOpenVaultRoot(nfdVault, join(base, `${NFC_NAME} 2`))).toBe(false);
+
+    expect(await isOpenVaultRoot(nfdVault, await folder(`${NFC_NAME} 2`))).toBe(false);
+    expect(await isOpenVaultRoot(nfdVault, join(base, `${NFD_NAME} 3`))).toBe(false);
   });
 
   it('matches a symlink to the vault and a path through a symlinked parent', async () => {
