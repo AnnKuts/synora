@@ -157,6 +157,9 @@ export function rendererUrl(base: string, view: LaunchView | null): string {
 function originOf(url: string): string | null {
   try {
     const parsed = new URL(url);
+    if (parsed.username !== '' || parsed.password !== '') {
+      return null;
+    }
     return `${parsed.protocol}//${parsed.host}`;
   } catch {
     return null;

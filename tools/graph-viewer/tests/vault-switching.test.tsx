@@ -218,6 +218,20 @@ describe('open request on an open vault: unsaved changes (AC-25.5, CP-B finding 
     expect(context.left.current).toBe(false);
   });
 
+  it('keeps the vault and reports failure when opening the directory is rejected', async () => {
+    const { calls, context } = harness({ dirty: true, choices: ['discard'] });
+    context.openAt = vi.fn(async (directory: string) => {
+      calls.push(`openAt ${directory}`);
+      throw new Error('open request expired');
+    });
+
+    await expect(handleOpenRequest(toB, context)).resolves.toBe('failed');
+    expect(calls).toEqual(['confirm', 'openAt /vaults/B', 'finish']);
+    expect(context.left.current).toBe(false);
+    expect(context.busy.current).toBe(false);
+    expect(context.onChange).not.toHaveBeenCalled();
+  });
+
   it('does not ask again once the vault was left, and ignores a request while busy', async () => {
     const left = harness({ dirty: true, left: true, open: '/vaults/B' });
 

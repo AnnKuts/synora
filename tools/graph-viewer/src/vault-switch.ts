@@ -55,8 +55,8 @@ export async function handleOpenRequest(
         return 'stayed';
       }
     }
-    const result = await context.openAt(request.directory);
-    if (!result.ok) {
+    const result = await context.openAt(request.directory).catch(() => null);
+    if (result === null || !result.ok) {
       return 'failed';
     }
     context.left.current = true;

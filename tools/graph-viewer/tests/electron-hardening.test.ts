@@ -30,6 +30,7 @@ async function scratch(): Promise<string> {
 }
 
 const trusted = { senderFrame: { url: RENDERER_ENTRY } };
+const LOOKALIKE_ORIGINS = ['synora://app.evil/', 'synora://app:1/', 'synora://evil@app/'];
 
 function openAtChannel(openRoot: () => string | null) {
   const grants = openGrants();
@@ -110,6 +111,11 @@ describe('open-vault-at accepts only directories main authorized (SEC-1)', () =>
     await expect(
       channel.handler({ senderFrame: { url: 'https://evil.test/' } }, vault),
     ).rejects.toThrow('untrusted page');
+    for (const lookalike of LOOKALIKE_ORIGINS) {
+      await expect(
+        channel.handler({ senderFrame: { url: `${lookalike}desktop.html` } }, vault),
+      ).rejects.toThrow('untrusted page');
+    }
     await expect(channel.handler(trusted, 'relative/vault')).rejects.toThrow(
       'one absolute directory',
     );
@@ -189,6 +195,9 @@ describe('permission handlers of the default session (SEC-1)', () => {
     expect(permissionAllowed('clipboard-sanitized-write', 'file:///tmp/x.html', undefined)).toBe(
       false,
     );
+    for (const lookalike of LOOKALIKE_ORIGINS) {
+      expect(permissionAllowed('clipboard-sanitized-write', lookalike, undefined)).toBe(false);
+    }
     expect(permissionAllowed('clipboard-sanitized-write', '', undefined)).toBe(false);
     expect(permissionAllowed('clipboard-sanitized-write', undefined, undefined)).toBe(false);
   });
@@ -210,6 +219,9 @@ describe('permission handlers of the default session (SEC-1)', () => {
     expect(handlers.check(null, 'clipboard-read', 'synora://app')).toBe(false);
     expect(handlers.check(null, 'clipboard-sanitized-write', 'synora://app')).toBe(true);
     expect(handlers.check(null, 'clipboard-sanitized-write', 'https://evil.test')).toBe(false);
+    for (const lookalike of LOOKALIKE_ORIGINS) {
+      expect(handlers.check(null, 'clipboard-sanitized-write', lookalike)).toBe(false);
+    }
     expect(handlers.device()).toBe(false);
   });
 });
