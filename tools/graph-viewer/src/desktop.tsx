@@ -56,6 +56,7 @@ function Desktop({
       requestedView={vault.view}
       snapshot={vault.snapshot}
       source={window.synora}
+      webgl2Status={window.synora.webgl2Status}
       vault={{
         controls: window.synora,
         onChange: (snapshot, view) => show(snapshot, undefined, view ?? null),

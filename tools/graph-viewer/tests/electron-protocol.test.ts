@@ -22,6 +22,7 @@ import {
   noteRequestHandlers,
   RENDERER_ENTRY,
   rendererFile,
+  webgl2StatusRequestHandler,
 } from '../electron/protocol.js';
 import { type GraphSnapshot, NO_TAG_RELATIONS } from '../src/snapshot.js';
 
@@ -86,6 +87,33 @@ describe('graph IPC', () => {
     expect(() => handle({ senderFrame: { url: 'https://example.com/' } })).toThrow('untrusted');
     expect(() => handle({ senderFrame: null })).toThrow('untrusted');
     expect(() => handle({ senderFrame: { url: RENDERER_ENTRY } }, '/etc')).toThrow('no arguments');
+  });
+});
+
+describe('WebGL 2 status IPC (D-120)', () => {
+  it('answers the trusted renderer with the status alone', () => {
+    let reads = 0;
+    const handle = webgl2StatusRequestHandler(() => {
+      reads += 1;
+      return 'software';
+    }, DEV);
+    expect(handle({ senderFrame: { url: RENDERER_ENTRY } })).toBe('software');
+    expect(handle({ senderFrame: { url: 'http://localhost:5173/' } })).toBe('software');
+    expect(reads).toBe(2);
+  });
+
+  it('refuses untrusted senders and arguments without reading the status', () => {
+    let reads = 0;
+    const handle = webgl2StatusRequestHandler(() => {
+      reads += 1;
+      return 'enabled';
+    }, undefined);
+    expect(() => handle({ senderFrame: { url: 'https://example.com/' } })).toThrow('untrusted');
+    expect(() => handle({ senderFrame: { url: 'http://localhost:5173/' } })).toThrow('untrusted');
+    expect(() => handle({ senderFrame: null })).toThrow('untrusted');
+    expect(() => handle({})).toThrow('untrusted');
+    expect(() => handle({ senderFrame: { url: RENDERER_ENTRY } }, 'basic')).toThrow('no arguments');
+    expect(reads).toBe(0);
   });
 });
 

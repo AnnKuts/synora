@@ -1005,6 +1005,23 @@ button.tag:hover {
   font-size: var(--text-sm);
 }
 
+.graph-notice {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: min(420px, calc(100% - var(--space-4)));
+  margin: 0;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
 .graph-view-toggle .segment {
   min-width: calc(var(--control) - 2px);
   font-size: var(--text-xs);

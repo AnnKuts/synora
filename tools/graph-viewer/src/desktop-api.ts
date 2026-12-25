@@ -12,6 +12,7 @@ import type {
 } from './note-source.js';
 import type { OpenRequest } from './open-request.js';
 import type { GraphSnapshot } from './snapshot.js';
+import type { WebGL2Status } from './webgl-status.js';
 
 export type VaultOpenResult =
   | { ok: true; snapshot: GraphSnapshot; note?: NoteContent }
@@ -41,6 +42,7 @@ export interface SynoraDesktopApi extends VaultControls {
   onOpenRequest(listener: (request: OpenRequest) => void): () => void;
   startNote(): Promise<VaultOpenResult>;
   getGraph(): Promise<GraphSnapshot | null>;
+  webgl2Status(): Promise<WebGL2Status>;
   readNote(id: string): Promise<NoteReadResult>;
   saveNote(id: string, text: string, baseline: string): Promise<NoteSaveResult>;
   listFolders(): Promise<string[]>;

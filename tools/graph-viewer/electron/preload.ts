@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { SynoraDesktopApi, VaultAction } from '../src/desktop-api.js';
 import type { ExternalChange } from '../src/note-source.js';
 import { latestRequest, type OpenRequest, openRequestOf } from '../src/open-request.js';
+import { webgl2StatusOf } from '../src/webgl-status.js';
 import {
   CLOSE_VAULT_CHANNEL,
   CONFIRM_UNSAVED_CHANNEL,
@@ -25,6 +26,7 @@ import {
   LIST_LEFTOVERS_CHANNEL,
   RECOVER_LEFTOVER_CHANNEL,
   SAVE_NOTE_CHANNEL,
+  WEBGL2_STATUS_CHANNEL,
 } from './ipc.js';
 
 const MENU_ACTIONS = new Set<unknown>(['open', 'create', 'close']);
@@ -42,6 +44,7 @@ ipcRenderer.on(OPEN_REQUEST_CHANNEL, (_event: IpcRendererEvent, value: unknown) 
 const api: SynoraDesktopApi = {
   startNote: () => ipcRenderer.invoke(START_NOTE_CHANNEL),
   getGraph: () => ipcRenderer.invoke(GET_GRAPH_CHANNEL),
+  webgl2Status: async () => webgl2StatusOf(await ipcRenderer.invoke(WEBGL2_STATUS_CHANNEL)),
   readNote: (id) => ipcRenderer.invoke(READ_NOTE_CHANNEL, id),
   saveNote: (id, text, baseline) => ipcRenderer.invoke(SAVE_NOTE_CHANNEL, id, text, baseline),
   openVault: () => ipcRenderer.invoke(OPEN_VAULT_CHANNEL),

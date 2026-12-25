@@ -4,6 +4,7 @@ import type { NoteService } from '../note-service.js';
 import { type LaunchView, launchView, VIEW_QUERY } from '../src/open-request.js';
 import { VAULT_IMAGE_ROUTE } from '../src/vault-image.js';
 import type { GraphSnapshot } from '../src/snapshot.js';
+import type { WebGL2Status } from '../src/webgl-status.js';
 
 export const APP_SCHEME = 'synora';
 export const APP_ORIGIN = `${APP_SCHEME}://app`;
@@ -223,6 +224,19 @@ export function graphRequestHandler(
       throw new Error('The graph request takes no arguments');
     }
     return snapshot();
+  };
+}
+
+export function webgl2StatusRequestHandler(
+  status: () => WebGL2Status,
+  developmentUrl: string | undefined,
+): (event: GraphRequest, ...args: unknown[]) => WebGL2Status {
+  return (event, ...args) => {
+    checkSender(event, developmentUrl, 'Graphics status');
+    if (args.length !== 0) {
+      throw new Error('The graphics status request takes no arguments');
+    }
+    return status();
   };
 }
 

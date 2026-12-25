@@ -16,6 +16,7 @@ import type { UnsavedChoice, VaultAction, VaultOpenResult } from '../src/desktop
 import type { EntryDeleteResult, ExternalChange } from '../src/note-source.js';
 import { latestRequest, type OpenRequest } from '../src/open-request.js';
 import type { GraphSnapshot } from '../src/snapshot.js';
+import { webgl2Status } from '../src/webgl-status.js';
 import { defaultVaultDirectory, prepareNewVault } from '../vault-directory.js';
 import { watchFolder } from '../vault-watch.js';
 import {
@@ -42,6 +43,7 @@ import {
   LIST_LEFTOVERS_CHANNEL,
   RECOVER_LEFTOVER_CHANNEL,
   SAVE_NOTE_CHANNEL,
+  WEBGL2_STATUS_CHANNEL,
 } from './ipc.js';
 import {
   APP_SCHEME,
@@ -67,6 +69,7 @@ import {
   singleInstanceData,
   vaultImageRequest,
   vaultRequestHandler,
+  webgl2StatusRequestHandler,
 } from './protocol.js';
 
 const rendererRoot = join(__dirname, '..', 'desktop');
@@ -356,6 +359,10 @@ async function start(): Promise<void> {
   ipcMain.handle(
     GET_GRAPH_CHANNEL,
     graphRequestHandler(() => vault?.snapshot() ?? null, developmentUrl),
+  );
+  ipcMain.handle(
+    WEBGL2_STATUS_CHANNEL,
+    webgl2StatusRequestHandler(() => webgl2Status(app.getGPUFeatureStatus()), developmentUrl),
   );
   ipcMain.handle(READ_NOTE_CHANNEL, notes.read);
   ipcMain.handle(SAVE_NOTE_CHANNEL, notes.save);

@@ -521,18 +521,145 @@ async function snippetMenuScenario(window) {
   assert.equal(keys.shiftTab, keys.withSlash);
 }
 
+const WORKS_IN_2D = 'The 2D graph works normally.';
+const VIEW_3D_HINT = 'Show the graph in 3D: drag to rotate, scroll to zoom, right-drag to pan';
+const VIEW_3D_UNAVAILABLE = {
+  unavailable: "3D view needs WebGL 2, which isn't available on this system. " + WORKS_IN_2D,
+  disabled: '3D view needs WebGL 2, which is disabled for this graphics driver. ' + WORKS_IN_2D,
+  software: "3D view needs WebGL 2, which isn't available with software rendering. " + WORKS_IN_2D,
+  lost: '3D view stopped because the graphics context was lost. ' + WORKS_IN_2D,
+};
+const CHROMIUM_WEBGL2 = {
+  enabled: 'enabled',
+  enabled_on: 'enabled',
+  enabled_force: 'enabled',
+  enabled_force_on: 'enabled',
+  enabled_readback: 'enabled',
+  disabled_software: 'software',
+  unavailable_software: 'software',
+  unavailable_off: 'disabled',
+  unavailable_off_ok: 'disabled',
+};
+
+async function graphicsScenario(window) {
+  const features = app.getGPUFeatureStatus();
+  const feature = features.webgl2 ?? features.webgl;
+  const before = await inRenderer(
+    window,
+    `
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2');
+    const real = gl !== null && !gl.isContextLost();
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    await until(() => one('textarea'), 'editor before the 3D check');
+    const original = one('textarea').value;
+    type('unsaved 3D edit');
+    await until(() => one('.note-title-row .dirty-mark'), 'dirty mark before the 3D check');
+    one('[aria-label="Show relations through shared tags"]').click();
+    await until(() => one('[aria-label="Hide relations through shared tags"]'), 'tag layer on');
+    const toggle = one('[aria-label="Graph view"]');
+    const view = (label) =>
+      [...toggle.querySelectorAll('button')].find((b) => b.textContent.trim() === label);
+    return {
+      original,
+      real,
+      status: await window.synora.webgl2Status(),
+      disabled: view('3D').disabled,
+      title: view('3D').title,
+      pressed: view('2D').getAttribute('aria-pressed'),
+      active: one('.tree-row.active')?.title,
+      back: one('[aria-label="Back"]').disabled,
+    };
+  `,
+  );
+  assert.equal(before.status, CHROMIUM_WEBGL2[feature] ?? 'unavailable', 'status of ' + feature);
+  assert.equal(before.pressed, 'true');
+  console.log(
+    'WebGL 2: probe ' + before.real + ', Chromium ' + feature + ', status ' + before.status,
+  );
+  if (!before.real) {
+    assert.equal(before.disabled, true, '3D offered without WebGL 2');
+    assert.equal(
+      before.title,
+      VIEW_3D_UNAVAILABLE[before.status] ?? VIEW_3D_UNAVAILABLE.unavailable,
+    );
+    return;
+  }
+  assert.equal(before.disabled, false, '3D not offered although WebGL 2 works');
+  assert.equal(before.title, VIEW_3D_HINT);
+  const after = await inRenderer(
+    window,
+    `
+    const toggle = one('[aria-label="Graph view"]');
+    const view = (label) =>
+      [...toggle.querySelectorAll('button')].find((b) => b.textContent.trim() === label);
+    view('3D').click();
+    const end = performance.now() + 20000;
+    while (!one('.graph-canvas-3d canvas') && view('3D').title === ${JSON.stringify(VIEW_3D_HINT)}) {
+      if (performance.now() > end) throw Error('Waiting for the 3D canvas');
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+    if (!one('.graph-canvas-3d canvas')) throw Error('3D did not start: ' + view('3D').title);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const gl = one('.graph-canvas-3d canvas').getContext('webgl2');
+    const kind = gl instanceof WebGL2RenderingContext;
+    gl.getExtension('WEBGL_lose_context').loseContext();
+    await until(() => view('2D').getAttribute('aria-pressed') === 'true', '2D after context loss');
+    await until(() => one('.graph-notice'), 'fallback notice');
+    const notice = one('.graph-notice span').textContent;
+    const role = one('.graph-notice').getAttribute('role');
+    one('.graph-notice [aria-label="Dismiss"]').click();
+    await until(() => !one('.graph-notice'), 'notice dismissed');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const state = {
+      kind,
+      notice,
+      role,
+      pressed: view('2D').getAttribute('aria-pressed'),
+      disabled: view('3D').disabled,
+      title: view('3D').title,
+      canvas3d: one('.graph-canvas-3d') !== null,
+      canvas2d: one('.graph-canvas') !== null,
+      text: one('textarea')?.value,
+      dirty: !!one('.note-title-row .dirty-mark'),
+      active: one('.tree-row.active')?.title,
+      back: one('[aria-label="Back"]').disabled,
+      tags: !!one('[aria-label="Hide relations through shared tags"]'),
+    };
+    type(${JSON.stringify(before.original)});
+    return state;
+  `,
+  );
+  assert.deepEqual(after, {
+    kind: true,
+    notice: VIEW_3D_UNAVAILABLE.lost,
+    role: 'status',
+    pressed: 'true',
+    disabled: true,
+    title: VIEW_3D_UNAVAILABLE.lost,
+    canvas3d: false,
+    canvas2d: true,
+    text: 'unsaved 3D edit',
+    dirty: true,
+    active: before.active,
+    back: before.back,
+    tags: true,
+  });
+}
+
 let activeWindow = null;
 const cleanup = () => {
   if (activeWindow && !activeWindow.isDestroyed()) activeWindow.destroy();
 };
 const guard = setTimeout(() => {
-  console.error('Electron E2E timed out after 45s');
+  console.error('Electron E2E timed out after 90s');
   cleanup();
   app.exit(1);
-}, 45_000);
+}, 90_000);
 
 app.once('browser-window-created', (_, window) => {
   activeWindow = window;
+  window.webContents.setBackgroundThrottling(false);
   window.webContents.once('did-finish-load', async () => {
     try {
       assert.deepEqual(
@@ -555,6 +682,7 @@ app.once('browser-window-created', (_, window) => {
       ]);
       await handOffScenarios(window);
       await snippetMenuScenario(window);
+      await graphicsScenario(window);
       assert.ok(lateReads > 0, 'note reads were not delayed: the read channel name changed');
       console.log('Note management Electron scenarios passed');
       clearTimeout(guard);

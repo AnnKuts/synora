@@ -66,6 +66,7 @@ import { tagIndex } from './tags.js';
 import { handleOpenRequest, mayLeaveVault } from './vault-switch.js';
 import { type LaunchView, latestRequest, type OpenRequest } from './open-request.js';
 import { followDisk, overwrite, renameBlocker, restore } from './conflict-actions.js';
+import { type View3DFailure, view3DUnavailable, type WebGL2Status } from './webgl-status.js';
 
 const SAVE_KEY = 's';
 const REVEAL_LABEL =
@@ -94,6 +95,7 @@ export function App({
   initialNote,
   requestedView = null,
   vault: switching,
+  webgl2Status,
 }: {
   snapshot: GraphSnapshot;
   source: NoteSource;
@@ -101,6 +103,7 @@ export function App({
   initialNote?: NoteData | undefined;
   requestedView?: LaunchView | null;
   vault?: VaultSwitching;
+  webgl2Status?: () => Promise<WebGL2Status>;
 }) {
   const [snapshot, setSnapshot] = useState(initial);
   const [session, dispatch] = useReducer(noteSession, INITIAL_SESSION, (state) =>
@@ -121,8 +124,24 @@ export function App({
   const [saved3d] = useState(() => load3D(storage, vault));
   const memory = useRef<GraphMemory>({ positions: load2D(storage, vault), viewport: null });
   const [view, setView] = useState<View>('2d');
-  const [view3dFailed, setView3dFailed] = useState(false);
+  const [failure3d, setFailure3d] = useState<View3DFailure | null>(null);
+  const [notice3d, setNotice3d] = useState(false);
   const webgl = useMemo(() => typeof document !== 'undefined' && webglAvailable(), []);
+  const [graphics, setGraphics] = useState<WebGL2Status | null>(null);
+  useEffect(() => {
+    if (webgl || webgl2Status === undefined) {
+      return undefined;
+    }
+    let current = true;
+    webgl2Status().then(
+      (status) => current && setGraphics(status),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [webgl, webgl2Status]);
+  const unavailable3d = view3DUnavailable(webgl, graphics, failure3d);
   const memory3d = useRef<Graph3DMemory>({
     ...emptyGraph3DMemory(),
     positions: saved3d.positions,
@@ -149,10 +168,13 @@ export function App({
       setPinned3d((current) => (current.has(id) ? current : new Set([...current, id]))),
     [],
   );
-  const fail3d = useCallback(() => {
+  const fail3d = useCallback((failure: View3DFailure) => {
     setView('2d');
-    setView3dFailed(true);
+    setFailure3d((current) => current ?? failure);
+    setNotice3d(true);
   }, []);
+  const failStart3d = useCallback(() => fail3d('start'), [fail3d]);
+  const lose3d = useCallback(() => fail3d('lost'), [fail3d]);
   const notesById = useMemo(
     () => new Map(snapshot.notes.map((note) => [note.id, note])),
     [snapshot],
@@ -1121,7 +1143,8 @@ export function App({
                       onPin={pin3d}
                       onLayoutChange={persist3d}
                       resetRequest={resetRequest}
-                      onFail={fail3d}
+                      onFail={failStart3d}
+                      onContextLost={lose3d}
                     />
                   ) : (
                     <GraphCanvas
@@ -1142,19 +1165,23 @@ export function App({
                     />
                   )}
                   {selectedEdge === null && graphNode !== null && <GraphLegend note={graphNode} />}
+                  {notice3d && failure3d !== null && (
+                    <p className="graph-notice" role="status">
+                      <span>{unavailable3d}</span>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label="Dismiss"
+                        title="Dismiss"
+                        onClick={() => setNotice3d(false)}
+                      >
+                        <Icon icon={faXmark} />
+                      </button>
+                    </p>
+                  )}
                   <div className="graph-controls">
                     <div className="graph-control-group">
-                      <GraphViewToggle
-                        view={view}
-                        unavailable={
-                          !webgl
-                            ? 'The 3D view needs WebGL, which is not available here'
-                            : view3dFailed
-                              ? 'The 3D view could not start; the graph is shown in 2D'
-                              : null
-                        }
-                        onView={setView}
-                      />
+                      <GraphViewToggle view={view} unavailable={unavailable3d} onView={setView} />
                     </div>
                     <div className="graph-control-group" role="group" aria-label="Graph navigation">
                       <button

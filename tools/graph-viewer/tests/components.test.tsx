@@ -1409,10 +1409,13 @@ describe('2D / 3D graph view (x9)', () => {
   });
 
   it('disables only 3D, with the reason, when it cannot be shown', () => {
-    const html = toggle('2d', 'The 3D view needs WebGL, which is not available here');
+    const html = toggle(
+      '2d',
+      "3D view needs WebGL 2, which isn't available on this system. The 2D graph works normally.",
+    );
 
     expect(html).toContain(
-      'aria-pressed="false" disabled="" title="The 3D view needs WebGL, which is not available here">3D</button>',
+      'aria-pressed="false" disabled="" title="3D view needs WebGL 2, which isn&#x27;t available on this system. The 2D graph works normally.">3D</button>',
     );
     expect(html).toContain('aria-pressed="true" title="Show the graph in 2D">2D</button>');
   });
