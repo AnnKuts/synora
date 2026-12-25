@@ -77,7 +77,7 @@ describe('3D view tooltip (D-120)', () => {
 
   it('names a cause only when Chromium reports the feature disabled or software-only', () => {
     expect(view3DUnavailable(false, 'disabled', null)).toBe(
-      '3D view needs WebGL 2, which is disabled for this graphics driver. The 2D graph works normally.',
+      '3D view needs WebGL 2, which is disabled for this hardware or driver. The 2D graph works normally.',
     );
     expect(view3DUnavailable(false, 'software', null)).toBe(
       "3D view needs WebGL 2, which isn't available with software rendering. The 2D graph works normally.",

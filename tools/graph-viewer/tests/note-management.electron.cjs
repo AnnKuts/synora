@@ -525,7 +525,7 @@ const WORKS_IN_2D = 'The 2D graph works normally.';
 const VIEW_3D_HINT = 'Show the graph in 3D: drag to rotate, scroll to zoom, right-drag to pan';
 const VIEW_3D_UNAVAILABLE = {
   unavailable: "3D view needs WebGL 2, which isn't available on this system. " + WORKS_IN_2D,
-  disabled: '3D view needs WebGL 2, which is disabled for this graphics driver. ' + WORKS_IN_2D,
+  disabled: '3D view needs WebGL 2, which is disabled for this hardware or driver. ' + WORKS_IN_2D,
   software: "3D view needs WebGL 2, which isn't available with software rendering. " + WORKS_IN_2D,
   lost: '3D view stopped because the graphics context was lost. ' + WORKS_IN_2D,
 };
@@ -577,6 +577,7 @@ async function graphicsScenario(window) {
   console.log(
     'WebGL 2: probe ' + before.real + ', Chromium ' + feature + ', status ' + before.status,
   );
+  console.log('GPU feature keys: ' + Object.keys(features).sort().join(', '));
   if (!before.real) {
     assert.equal(before.disabled, true, '3D offered without WebGL 2');
     assert.equal(
@@ -593,14 +594,28 @@ async function graphicsScenario(window) {
     const toggle = one('[aria-label="Graph view"]');
     const view = (label) =>
       [...toggle.querySelectorAll('button')].find((b) => b.textContent.trim() === label);
-    view('3D').click();
-    const end = performance.now() + 20000;
-    while (!one('.graph-canvas-3d canvas') && view('3D').title === ${JSON.stringify(VIEW_3D_HINT)}) {
-      if (performance.now() > end) throw Error('Waiting for the 3D canvas');
-      await new Promise((resolve) => setTimeout(resolve, 16));
-    }
-    if (!one('.graph-canvas-3d canvas')) throw Error('3D did not start: ' + view('3D').title);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    const start3d = async () => {
+      view('3D').click();
+      const end = performance.now() + 20000;
+      while (!one('.graph-canvas-3d canvas') && view('3D').title === ${JSON.stringify(VIEW_3D_HINT)}) {
+        if (performance.now() > end) throw Error('Waiting for the 3D canvas');
+        await new Promise((resolve) => setTimeout(resolve, 16));
+      }
+      if (!one('.graph-canvas-3d canvas')) throw Error('3D did not start: ' + view('3D').title);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    };
+    await start3d();
+    view('2D').click();
+    await until(() => view('2D').getAttribute('aria-pressed') === 'true', '2D after the switch');
+    await until(() => !one('.graph-canvas-3d'), '3D canvas removed after the switch');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const switched = {
+      notice: one('.graph-notice') !== null,
+      disabled: view('3D').disabled,
+      title: view('3D').title,
+      canvas2d: one('.graph-canvas') !== null,
+    };
+    await start3d();
     const gl = one('.graph-canvas-3d canvas').getContext('webgl2');
     const kind = gl instanceof WebGL2RenderingContext;
     gl.getExtension('WEBGL_lose_context').loseContext();
@@ -612,6 +627,7 @@ async function graphicsScenario(window) {
     await until(() => !one('.graph-notice'), 'notice dismissed');
     await new Promise((resolve) => setTimeout(resolve, 500));
     const state = {
+      switched,
       kind,
       notice,
       role,
@@ -631,6 +647,7 @@ async function graphicsScenario(window) {
   `,
   );
   assert.deepEqual(after, {
+    switched: { notice: false, disabled: false, title: VIEW_3D_HINT, canvas2d: true },
     kind: true,
     notice: VIEW_3D_UNAVAILABLE.lost,
     role: 'status',
@@ -652,10 +669,10 @@ const cleanup = () => {
   if (activeWindow && !activeWindow.isDestroyed()) activeWindow.destroy();
 };
 const guard = setTimeout(() => {
-  console.error('Electron E2E timed out after 90s');
+  console.error('Electron E2E timed out after 60s');
   cleanup();
   app.exit(1);
-}, 90_000);
+}, 60_000);
 
 app.once('browser-window-created', (_, window) => {
   activeWindow = window;

@@ -37,7 +37,7 @@ const WORKS_IN_2D = 'The 2D graph works normally.';
 
 export const VIEW_3D_UNAVAILABLE = {
   unavailable: `3D view needs WebGL 2, which isn't available on this system. ${WORKS_IN_2D}`,
-  disabled: `3D view needs WebGL 2, which is disabled for this graphics driver. ${WORKS_IN_2D}`,
+  disabled: `3D view needs WebGL 2, which is disabled for this hardware or driver. ${WORKS_IN_2D}`,
   software: `3D view needs WebGL 2, which isn't available with software rendering. ${WORKS_IN_2D}`,
   start: `3D view couldn't start on this system. ${WORKS_IN_2D}`,
   lost: `3D view stopped because the graphics context was lost. ${WORKS_IN_2D}`,
