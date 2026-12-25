@@ -727,7 +727,7 @@ describe('Linux deb adapters on x64 and arm64 (FR-29, D-118, D-119)', () => {
         problem: null,
       }),
     ).toEqual([
-      'Synora Desktop is not installed yet; to finish:',
+      'synora desktop is not installed yet; to finish:',
       "  1. Install the package: sudo apt install '/home/me/Down loads/x.deb'",
       '  2. Run again: synora open /v',
     ]);

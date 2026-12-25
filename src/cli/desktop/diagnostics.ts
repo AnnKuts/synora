@@ -39,19 +39,19 @@ function listed({ location, unreadable }: IncompatibleCandidate): string {
 }
 
 export function describe(detection: DesktopUnavailable, version: string): Description {
-  const install = `Install Synora Desktop ${version} from the release page below`;
+  const install = `Install synora desktop ${version} from the release page below`;
   switch (detection.status) {
     case 'unsupported':
       return {
-        reason: `there is no Synora Desktop build for ${detection.platform}`,
+        reason: `there is no synora desktop build for ${detection.platform}`,
         details: [],
-        advice: 'Set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable to use one anyway.',
+        advice: 'Set SYNORA_DESKTOP_PATH to a synora desktop app or executable to use one anyway.',
       };
     case 'missing':
       return {
         reason: `no installed app was found (searched: ${detection.searched.join(', ')})`,
         details: [],
-        advice: `${install}, or set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable.`,
+        advice: `${install}, or set SYNORA_DESKTOP_PATH to a synora desktop app or executable.`,
       };
     case 'incompatible': {
       const { candidates, requiredProtocol } = detection;
@@ -66,7 +66,7 @@ export function describe(detection: DesktopUnavailable, version: string): Descri
           return {
             reason: `SYNORA_DESKTOP_PATH points to ${path}, which ${which}`,
             details: [],
-            advice: `Point SYNORA_DESKTOP_PATH to a Synora Desktop app with launch protocol ${requiredProtocol} or later, or unset it to use the installed app.`,
+            advice: `Point SYNORA_DESKTOP_PATH to a synora desktop app with launch protocol ${requiredProtocol} or later, or unset it to use the installed app.`,
           };
         }
         return {
@@ -94,7 +94,7 @@ export function unavailableDiagnostic(
 ): string[] {
   const { reason, details, advice } = describe(detection, version);
   return [
-    `Error: Synora Desktop is not available: ${reason}`,
+    `Error: synora desktop is not available: ${reason}`,
     ...details,
     ...(replacedAdvice ?? [advice]),
     `  CLI version:  ${version}`,
@@ -109,5 +109,5 @@ export function launchFailure(
   reason: string,
   hint: readonly string[],
 ): string[] {
-  return [`Error: Cannot start Synora Desktop: ${location.executable} ${reason}`, ...hint];
+  return [`Error: Cannot start synora desktop: ${location.executable} ${reason}`, ...hint];
 }

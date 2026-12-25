@@ -2,7 +2,7 @@ import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { askYesNo, parseAnswer } from '../../src/cli/desktop/prompt.js';
 
-const QUESTION = 'Download Synora Desktop? (Y/n) ';
+const QUESTION = 'Download synora desktop? (Y/n) ';
 
 function streams(terminal = false) {
   const input = new PassThrough();
@@ -114,7 +114,7 @@ describe('prompt answers (AC-27.1, AC-27.2)', () => {
     await new Promise((resolve) => setImmediate(resolve));
     io.input.write('n\n');
     expect(await pending).toBe('no');
-    expect(io.written()).toBe(`${QUESTION}Please answer y or n. Download Synora Desktop? (Y/n) `);
+    expect(io.written()).toBe(`${QUESTION}Please answer y or n. Download synora desktop? (Y/n) `);
   });
 
   it('stops reading the input after the answer', async () => {

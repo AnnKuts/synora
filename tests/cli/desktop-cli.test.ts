@@ -216,7 +216,7 @@ describe('synora open / visualize with an installed app (AC-25.1, AC-25.4)', () 
       code: EXIT_FAILURE,
       out: [],
       error: [
-        `Error: Cannot start Synora Desktop: ${EXECUTABLE} ${reason}`,
+        `Error: Cannot start synora desktop: ${EXECUTABLE} ${reason}`,
         `If macOS blocked the app, open ${APP} once from Finder, then run this command again.`,
       ],
     });
@@ -307,7 +307,7 @@ describe('synora open / visualize with the Linux deb (FR-29, D-118)', () => {
         code: EXIT_FAILURE,
         out: [],
         error: [
-          `Error: Cannot start Synora Desktop: ${DEB_EXECUTABLE} ${reason}`,
+          `Error: Cannot start synora desktop: ${DEB_EXECUTABLE} ${reason}`,
           `Run ${DEB_EXECUTABLE} in a terminal to see why it does not start, then run this command again.`,
         ],
       });
@@ -364,8 +364,8 @@ describe('synora open / visualize with the Linux deb (FR-29, D-118)', () => {
       code: EXIT_UNAVAILABLE,
       out: [],
       error: [
-        'Error: Synora Desktop is not available: SYNORA_DESKTOP_PATH points to /srv/old, which is too old for this CLI (version 0.1.9, launch protocol 0, required 1)',
-        'Point SYNORA_DESKTOP_PATH to a Synora Desktop app with launch protocol 1 or later, or unset it to use the installed app.',
+        'Error: synora desktop is not available: SYNORA_DESKTOP_PATH points to /srv/old, which is too old for this CLI (version 0.1.9, launch protocol 0, required 1)',
+        'Point SYNORA_DESKTOP_PATH to a synora desktop app with launch protocol 1 or later, or unset it to use the installed app.',
         ...footer('linux-x64'),
       ],
     });
@@ -394,7 +394,7 @@ describe('synora open / visualize with the Linux deb (FR-29, D-118)', () => {
     expect(await run(['open', vault], { desktop: deps })).toEqual({
       code: EXIT_FAILURE,
       out: [],
-      error: ['Error: Cannot start Synora Desktop: /home/me/bin/wrapper exited with code 3'],
+      error: ['Error: Cannot start synora desktop: /home/me/bin/wrapper exited with code 3'],
     });
   });
 });
@@ -467,10 +467,10 @@ describe('apps in /Applications and ~/Applications (CP-B decision: first compati
       code: EXIT_UNAVAILABLE,
       out: [],
       error: [
-        'Error: Synora Desktop is not available: none of the installed apps can be used by this CLI (required launch protocol 1):',
+        'Error: synora desktop is not available: none of the installed apps can be used by this CLI (required launch protocol 1):',
         `  ${APP}: version 0.1.1-beta, launch protocol 0`,
         `  ${HOME_APP}: cannot be checked for compatibility (CFBundleShortVersionString cannot be read from ${HOME_APP}/Contents/Info.plist)`,
-        `Install Synora Desktop ${VERSION} from the release page below and replace one of these apps with it (quit the old app first); this CLI leaves the existing installations untouched.`,
+        `Install synora desktop ${VERSION} from the release page below and replace one of these apps with it (quit the old app first); this CLI leaves the existing installations untouched.`,
         ...footer('darwin-arm64'),
       ],
     });
@@ -486,7 +486,7 @@ describe('SYNORA_DESKTOP_PATH diagnostics (CP-B decision)', () => {
     ...installed,
   };
   const advice =
-    'Point SYNORA_DESKTOP_PATH to a Synora Desktop app with launch protocol 1 or later, or unset it to use the installed app.';
+    'Point SYNORA_DESKTOP_PATH to a synora desktop app with launch protocol 1 or later, or unset it to use the installed app.';
 
   it.each<[string, CommandRunner, string]>([
     [
@@ -511,7 +511,7 @@ describe('SYNORA_DESKTOP_PATH diagnostics (CP-B decision)', () => {
         code: EXIT_UNAVAILABLE,
         out: [],
         error: [
-          `Error: Synora Desktop is not available: ${reason}`,
+          `Error: synora desktop is not available: ${reason}`,
           advice,
           ...footer('darwin-arm64'),
         ],
@@ -628,8 +628,8 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
       'missing',
       {},
       [
-        `Error: Synora Desktop is not available: no installed app was found (searched: ${APP}, ${HOME}/Applications/synora.app)`,
-        `Install Synora Desktop ${VERSION} from the release page below, or set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable.`,
+        `Error: synora desktop is not available: no installed app was found (searched: ${APP}, ${HOME}/Applications/synora.app)`,
+        `Install synora desktop ${VERSION} from the release page below, or set SYNORA_DESKTOP_PATH to a synora desktop app or executable.`,
         ...footer('darwin-arm64'),
       ],
     ],
@@ -637,8 +637,8 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
       'unsupported (linux-riscv64; linux-x64 and linux-arm64 are supported rows since D-118 and D-119)',
       { platform: 'linux', arch: 'riscv64', entries: { ...installed, [OPT]: 'directory' } },
       [
-        'Error: Synora Desktop is not available: there is no Synora Desktop build for linux-riscv64',
-        'Set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable to use one anyway.',
+        'Error: synora desktop is not available: there is no synora desktop build for linux-riscv64',
+        'Set SYNORA_DESKTOP_PATH to a synora desktop app or executable to use one anyway.',
         ...footer('linux-riscv64'),
       ],
     ],
@@ -646,8 +646,8 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
       'missing on linux-arm64 (AC-29.1, D-119)',
       { platform: 'linux', arch: 'arm64', entries: installed },
       [
-        `Error: Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
-        `Install Synora Desktop ${VERSION} from the release page below, or set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable.`,
+        `Error: synora desktop is not available: no installed app was found (searched: ${OPT})`,
+        `Install synora desktop ${VERSION} from the release page below, or set SYNORA_DESKTOP_PATH to a synora desktop app or executable.`,
         ...footer('linux-arm64'),
       ],
     ],
@@ -655,8 +655,8 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
       'missing on linux-x64 (AC-29.1)',
       { platform: 'linux', arch: 'x64', entries: installed },
       [
-        `Error: Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
-        `Install Synora Desktop ${VERSION} from the release page below, or set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable.`,
+        `Error: synora desktop is not available: no installed app was found (searched: ${OPT})`,
+        `Install synora desktop ${VERSION} from the release page below, or set SYNORA_DESKTOP_PATH to a synora desktop app or executable.`,
         ...footer('linux-x64'),
       ],
     ],
@@ -669,8 +669,8 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
         files: { [PROTOCOL_FILE]: '{"protocol":0,"version":"0.1.9"}' },
       },
       [
-        `Error: Synora Desktop is not available: the app at ${OPT} (version 0.1.9) is too old for this CLI (launch protocol 0, required 1)`,
-        `Install Synora Desktop ${VERSION} from the release page below and replace the app at ${OPT} with it (quit the old app first); this CLI leaves the existing installation untouched.`,
+        `Error: synora desktop is not available: the app at ${OPT} (version 0.1.9) is too old for this CLI (launch protocol 0, required 1)`,
+        `Install synora desktop ${VERSION} from the release page below and replace the app at ${OPT} with it (quit the old app first); this CLI leaves the existing installation untouched.`,
         ...footer('linux-x64'),
       ],
     ],
@@ -683,8 +683,8 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
         files: { [PROTOCOL_FILE]: '{"protocol":' },
       },
       [
-        `Error: Synora Desktop is not available: the app at ${OPT} cannot be checked for compatibility (${PROTOCOL_FILE} is not valid JSON)`,
-        `Install Synora Desktop ${VERSION} from the release page below and replace the app at ${OPT} with it (quit the old app first); this CLI leaves the existing installation untouched.`,
+        `Error: synora desktop is not available: the app at ${OPT} cannot be checked for compatibility (${PROTOCOL_FILE} is not valid JSON)`,
+        `Install synora desktop ${VERSION} from the release page below and replace the app at ${OPT} with it (quit the old app first); this CLI leaves the existing installation untouched.`,
         ...footer('linux-x64'),
       ],
     ],
@@ -692,8 +692,8 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
       'unsupported x64 Node without Rosetta',
       { arch: 'x64', entries: installed },
       [
-        'Error: Synora Desktop is not available: there is no Synora Desktop build for darwin-x64',
-        'Set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable to use one anyway.',
+        'Error: synora desktop is not available: there is no synora desktop build for darwin-x64',
+        'Set SYNORA_DESKTOP_PATH to a synora desktop app or executable to use one anyway.',
         ...footer('darwin-x64'),
       ],
     ],
@@ -701,8 +701,8 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
       'an installed 0.1.x app (protocol 0)',
       { entries: installed, run: plutil(null, '0.1.1-beta') },
       [
-        `Error: Synora Desktop is not available: the app at ${APP} (version 0.1.1-beta) is too old for this CLI (launch protocol 0, required 1)`,
-        `Install Synora Desktop ${VERSION} from the release page below and replace the app at ${APP} with it (quit the old app first); this CLI leaves the existing installation untouched.`,
+        `Error: synora desktop is not available: the app at ${APP} (version 0.1.1-beta) is too old for this CLI (launch protocol 0, required 1)`,
+        `Install synora desktop ${VERSION} from the release page below and replace the app at ${APP} with it (quit the old app first); this CLI leaves the existing installation untouched.`,
         ...footer('darwin-arm64'),
       ],
     ],
@@ -710,8 +710,8 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
       'an unreadable plist',
       { entries: installed, run: () => ({ status: 1, stdout: '' }) },
       [
-        `Error: Synora Desktop is not available: the app at ${APP} cannot be checked for compatibility (CFBundleShortVersionString cannot be read from ${APP}/Contents/Info.plist)`,
-        `Install Synora Desktop ${VERSION} from the release page below and replace the app at ${APP} with it (quit the old app first); this CLI leaves the existing installation untouched.`,
+        `Error: synora desktop is not available: the app at ${APP} cannot be checked for compatibility (CFBundleShortVersionString cannot be read from ${APP}/Contents/Info.plist)`,
+        `Install synora desktop ${VERSION} from the release page below and replace the app at ${APP} with it (quit the old app first); this CLI leaves the existing installation untouched.`,
         ...footer('darwin-arm64'),
       ],
     ],
@@ -760,20 +760,20 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
 
   it('documents Desktop discovery and exit 69 in the help', () => {
     expect(HELP).toContain('SYNORA_DESKTOP_PATH');
-    expect(HELP).toContain('69 Synora Desktop not available');
+    expect(HELP).toContain('69 synora desktop not available');
     expect(HELP).toContain('in Graph View');
   });
 
   it('says what exit 0 of open and visualize means and what open without a directory does (CP-B)', () => {
     const text = HELP.replace(/\s+/g, ' ');
     expect(text).toContain(
-      'open and visualize return once Synora Desktop has started or the request has been passed to the running Synora Desktop.',
+      'open and visualize return once synora desktop has started or the request has been passed to the running synora desktop.',
     );
     expect(text).toContain(
       'Exit 0 does not mean the folder was opened: the app may ask about unsaved changes and reports problems in its own window.',
     );
     expect(text).toContain(
-      'without a directory, show the welcome screen, or bring a running Synora Desktop to the front',
+      'without a directory, show the welcome screen, or bring a running synora desktop to the front',
     );
     expect(text).toContain(
       'the first compatible app of /Applications/synora.app and ~/Applications/synora.app',
@@ -781,6 +781,6 @@ describe('Desktop unavailable (AC-26.1, AC-26.2, exit 69)', () => {
     expect(text).toContain(
       '~/Applications/synora.app on macOS, or /opt/synora/synora-desktop on Linux.',
     );
-    expect(text).not.toContain('returns once Synora Desktop has started.');
+    expect(text).not.toContain('returns once synora desktop has started.');
   });
 });

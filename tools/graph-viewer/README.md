@@ -1,4 +1,4 @@
-# Synora Graph Viewer (Desktop & Browser UI)
+# synora graph viewer (desktop and browser UI)
 
 Technical documentation for the Electron desktop application and React graph
 viewer in `tools/graph-viewer/`.

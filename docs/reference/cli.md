@@ -12,14 +12,14 @@ The npm package is planned for v0.2.0-beta.0 and is not published yet. Once it
 is, install it with Node.js 22.12 or newer:
 
 ```sh
-npm install -g synora
+npm install -g synora@beta
 synora --help
 ```
 
 or run it without a global install:
 
 ```sh
-npx synora problems "$HOME/Documents/My Notes"
+npx synora@beta problems "$HOME/Documents/My Notes"
 ```
 
 The package contains the CLI, the [TypeScript API](api.md) and the core engine.
@@ -146,7 +146,7 @@ up to 1.5 seconds for an early failure:
   code is `0`. Exit `0` does not mean the folder was opened: the app may ask
   about unsaved changes and reports problems in its own window.
 - If the app cannot be started or exits early with an error or a signal, the
-  CLI prints `Cannot start Synora Desktop: …` with the reason and exits with
+  CLI prints `Cannot start synora desktop: …` with the reason and exits with
   `1`. On macOS it adds a hint to open the app once from Finder, because
   Gatekeeper may stop an app that was never opened. On Linux it suggests
   running `/opt/synora/synora-desktop` in a terminal to see the error.
@@ -172,8 +172,8 @@ too old, the CLI prints one block on stderr and exits with `69`. It makes no
 network request. Example on Linux:
 
 ```text
-Error: Synora Desktop is not available: no installed app was found (searched: /opt/synora)
-Install Synora Desktop 0.2.0-beta.0 from the release page below, or set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable.
+Error: synora desktop is not available: no installed app was found (searched: /opt/synora)
+Install synora desktop 0.2.0-beta.0 from the release page below, or set SYNORA_DESKTOP_PATH to a synora desktop app or executable.
   CLI version:  0.2.0-beta.0
   Platform:     linux-x64
   Release:      https://github.com/AnnKuts/synora/releases/tag/v0.2.0-beta.0
@@ -204,7 +204,7 @@ The flow:
 
 1. The CLI reads the GitHub release tagged `v<CLI version>` (never "latest")
    and shows the version, platform, file name and size, then asks
-   `Download Synora Desktop? (Y/n)`. Enter, `y` or `yes` accepts; `n`, `no` or
+   `Download synora desktop? (Y/n)`. Enter, `y` or `yes` accepts; `n`, `no` or
    end of input declines, prints the release page and exits with `69`.
 2. It downloads the file for this platform (`synora-<version>-arm64.dmg` on
    macOS, `synora-desktop_<version>_<amd64|arm64>.deb` on Linux) into a private
@@ -234,15 +234,15 @@ Example on Ubuntu (abbreviated; the size and progress lines are omitted):
 
 ```text
 $ synora visualize 'My Notes'
-Synora Desktop is not available: no installed app was found (searched: /opt/synora)
-A matching Synora Desktop is available from the official GitHub release:
+synora desktop is not available: no installed app was found (searched: /opt/synora)
+A matching synora desktop is available from the official GitHub release:
   Version:   0.2.0-beta.0
   Platform:  linux x64
   File:      synora-desktop_0.2.0-beta.0_amd64.deb
   Release:   https://github.com/AnnKuts/synora/releases/tag/v0.2.0-beta.0
-Download Synora Desktop? (Y/n) y
+Download synora desktop? (Y/n) y
 Downloaded and verified: /home/user/Downloads/synora-desktop_0.2.0-beta.0_amd64.deb
-Synora Desktop is not installed yet; to finish:
+synora desktop is not installed yet; to finish:
   1. Install the package: sudo apt install /home/user/Downloads/synora-desktop_0.2.0-beta.0_amd64.deb
   2. Run again: synora visualize '/home/user/My Notes'
 ```
@@ -275,4 +275,3 @@ Synora Desktop is not installed yet; to finish:
 - By default, the CLI scans all directories inside `<directory>`, including
   hidden folders.
 - There is no `--yes` flag and no separate command to install the desktop app.
-- Messages printed by the CLI still call the app "Synora Desktop".

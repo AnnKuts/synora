@@ -222,7 +222,7 @@ describe('non-interactive sessions never prompt or download (AC-26.2, AC-27.6)',
     const result = await cli(['open', vault], dependencies);
     expect(result.code).toBe(EXIT_UNAVAILABLE);
     expect(result.error[0]).toBe(
-      'Error: Synora Desktop is not available: there is no Synora Desktop build for linux-riscv64',
+      'Error: synora desktop is not available: there is no synora desktop build for linux-riscv64',
     );
     expect(fetched).toEqual([]);
   });
@@ -238,7 +238,7 @@ describe('non-interactive sessions never prompt or download (AC-26.2, AC-27.6)',
     });
     const result = await cli(['open', vault], dependencies);
     expect(result.code).toBe(EXIT_UNAVAILABLE);
-    expect(result.error[0]).toMatch(/^Error: Synora Desktop is not available: SYNORA_DESKTOP_PATH/);
+    expect(result.error[0]).toMatch(/^Error: synora desktop is not available: SYNORA_DESKTOP_PATH/);
     expect(fetched).toEqual([]);
   });
 
@@ -277,11 +277,11 @@ describe('interactive offer from synora open/visualize (AC-27.1, AC-27.2, AC-27.
     expect(result.code).toBe(EXIT_UNAVAILABLE);
     expect(result.error).toContain(`  Version:   ${VERSION}`);
     expect(result.error.slice(-3)).toEqual([
-      'Not downloading. Install Synora Desktop from the release page:',
+      'Not downloading. Install synora desktop from the release page:',
       `  Release:      https://github.com/AnnKuts/synora/releases/tag/${TAG}`,
       '  All releases: https://github.com/AnnKuts/synora/releases',
     ]);
-    expect(prompt()).toBe('Download Synora Desktop? (Y/n) ');
+    expect(prompt()).toBe('Download synora desktop? (Y/n) ');
     expect(fetched).toEqual([`${fixture.origin('api')}${API_PATH}`]);
   });
 
@@ -301,8 +301,8 @@ describe('interactive offer from synora open/visualize (AC-27.1, AC-27.2, AC-27.
     const result = await cli(['open', vault], dependencies);
     expect(result.code).toBe(EXIT_UNAVAILABLE);
     expect(result.error.slice(0, 2)).toEqual([
-      `Synora Desktop is not available: the app at ${APP} (version 0.1.1-beta) is too old for this CLI (launch protocol 0, required 1)`,
-      `This CLI needs Synora Desktop ${VERSION}. Downloading it does not change the installed app; replace that app yourself after quitting it.`,
+      `synora desktop is not available: the app at ${APP} (version 0.1.1-beta) is too old for this CLI (launch protocol 0, required 1)`,
+      `This CLI needs synora desktop ${VERSION}. Downloading it does not change the installed app; replace that app yourself after quitting it.`,
     ]);
     expect(fetched).toHaveLength(1);
   });
@@ -520,21 +520,21 @@ describe('Linux deb download offer on x64 and arm64 (FR-30, AC-30.1, AC-30.2, D-
       code: 0,
       out: [],
       error: [
-        `Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
-        'A matching Synora Desktop is available from the official GitHub release:',
+        `synora desktop is not available: no installed app was found (searched: ${OPT})`,
+        'A matching synora desktop is available from the official GitHub release:',
         `  Version:   ${VERSION}`,
         '  Platform:  linux x64',
         `  File:      ${DEB}`,
         '  Size:      5.0 kB (5,000 bytes)',
         `  Release:   https://github.com/AnnKuts/synora/releases/tag/${TAG}`,
         `Downloaded and verified: ${saved}`,
-        'Synora Desktop is not installed yet; to finish:',
+        'synora desktop is not installed yet; to finish:',
         `  1. Install the package: sudo apt install '${saved}'`,
         `  2. Run again: synora visualize '${vault}'`,
       ],
     });
     expect(shellWords(`sudo apt install '${saved}'`)).toEqual(['sudo', 'apt', 'install', saved]);
-    expect(prompt()).toBe('Download Synora Desktop? (Y/n) ');
+    expect(prompt()).toBe('Download synora desktop? (Y/n) ');
     expect(stdin.readableLength).toBe(0);
     expect(await readFile(saved)).toEqual(DEB_BYTES);
     expect(await readdir(spaced)).toEqual([DEB]);
@@ -566,15 +566,15 @@ describe('Linux deb download offer on x64 and arm64 (FR-30, AC-30.1, AC-30.2, D-
         code: 0,
         out: [],
         error: [
-          `Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
-          'A matching Synora Desktop is available from the official GitHub release:',
+          `synora desktop is not available: no installed app was found (searched: ${OPT})`,
+          'A matching synora desktop is available from the official GitHub release:',
           `  Version:   ${VERSION}`,
           `  Platform:  linux ${arch}`,
           `  File:      ${name}`,
           `  Size:      ${size}`,
           `  Release:   https://github.com/AnnKuts/synora/releases/tag/${TAG}`,
           `Downloaded and verified: ${saved}`,
-          'Synora Desktop is not installed yet; to finish:',
+          'synora desktop is not installed yet; to finish:',
           `  1. Install the package: sudo apt install '${saved}'`,
           `  2. Run again: synora open '${vault}'`,
         ],
@@ -608,11 +608,11 @@ describe('Linux deb download offer on x64 and arm64 (FR-30, AC-30.1, AC-30.2, D-
     expect(result.code).toBe(EXIT_UNAVAILABLE);
     expect(result.error).toContain(`  File:      ${DEB}`);
     expect(result.error.slice(-3)).toEqual([
-      'Not downloading. Install Synora Desktop from the release page:',
+      'Not downloading. Install synora desktop from the release page:',
       `  Release:      https://github.com/AnnKuts/synora/releases/tag/${TAG}`,
       '  All releases: https://github.com/AnnKuts/synora/releases',
     ]);
-    expect(prompt()).toBe('Download Synora Desktop? (Y/n) ');
+    expect(prompt()).toBe('Download synora desktop? (Y/n) ');
     expect(fetched).toEqual([`${fixture.origin('api')}${API_PATH}`]);
   });
 
@@ -622,7 +622,7 @@ describe('Linux deb download offer on x64 and arm64 (FR-30, AC-30.1, AC-30.2, D-
     expect(result.code).toBe(EXIT_UNAVAILABLE);
     expect(result.error.slice(-4)).toEqual([
       `  Release:   https://github.com/AnnKuts/synora/releases/tag/${TAG}`,
-      'Not downloading. Install Synora Desktop from the release page:',
+      'Not downloading. Install synora desktop from the release page:',
       `  Release:      https://github.com/AnnKuts/synora/releases/tag/${TAG}`,
       '  All releases: https://github.com/AnnKuts/synora/releases',
     ]);
@@ -701,9 +701,9 @@ describe('Linux deb download offer on x64 and arm64 (FR-30, AC-30.1, AC-30.2, D-
         code: EXIT_UNAVAILABLE,
         out: [],
         error: [
-          `Error: Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
-          `Synora Desktop for Linux is published only as a .deb package for Debian and Ubuntu on x64 and arm64, and this system does not look like one (${reason}), so no download is offered.`,
-          'On Debian or Ubuntu, install the .deb from the release page below; on another system, set SYNORA_DESKTOP_PATH to a Synora Desktop executable.',
+          `Error: synora desktop is not available: no installed app was found (searched: ${OPT})`,
+          `synora desktop for Linux is published only as a .deb package for Debian and Ubuntu on x64 and arm64, and this system does not look like one (${reason}), so no download is offered.`,
+          'On Debian or Ubuntu, install the .deb from the release page below; on another system, set SYNORA_DESKTOP_PATH to a synora desktop executable.',
           ...LINUX_FOOTER,
         ],
       });
@@ -730,9 +730,9 @@ describe('Linux deb download offer on x64 and arm64 (FR-30, AC-30.1, AC-30.2, D-
       code: EXIT_UNAVAILABLE,
       out: [],
       error: [
-        `Error: Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
-        'Synora Desktop for Linux is published only as a .deb package for Debian and Ubuntu on x64 and arm64, and this system does not look like one (/etc/os-release names fedora), so no download is offered.',
-        'On Debian or Ubuntu, install the .deb from the release page below; on another system, set SYNORA_DESKTOP_PATH to a Synora Desktop executable.',
+        `Error: synora desktop is not available: no installed app was found (searched: ${OPT})`,
+        'synora desktop for Linux is published only as a .deb package for Debian and Ubuntu on x64 and arm64, and this system does not look like one (/etc/os-release names fedora), so no download is offered.',
+        'On Debian or Ubuntu, install the .deb from the release page below; on another system, set SYNORA_DESKTOP_PATH to a synora desktop executable.',
         ...LINUX_FOOTER.map((line) => line.replace('linux-x64', 'linux-arm64')),
       ],
     });
@@ -749,8 +749,8 @@ describe('Linux deb download offer on x64 and arm64 (FR-30, AC-30.1, AC-30.2, D-
       code: EXIT_UNAVAILABLE,
       out: [],
       error: [
-        `Error: Synora Desktop is not available: no installed app was found (searched: ${OPT})`,
-        `Install Synora Desktop ${VERSION} from the release page below, or set SYNORA_DESKTOP_PATH to a Synora Desktop app or executable.`,
+        `Error: synora desktop is not available: no installed app was found (searched: ${OPT})`,
+        `Install synora desktop ${VERSION} from the release page below, or set SYNORA_DESKTOP_PATH to a synora desktop app or executable.`,
         ...LINUX_FOOTER,
       ],
     });
@@ -772,8 +772,8 @@ describe('Linux deb download offer on x64 and arm64 (FR-30, AC-30.1, AC-30.2, D-
     const result = await cli(['open', vault], dependencies);
     expect(result.code).toBe(EXIT_UNAVAILABLE);
     expect(result.error.slice(0, 2)).toEqual([
-      `Synora Desktop is not available: the app at ${OPT} (version 0.1.9) is too old for this CLI (launch protocol 0, required 1)`,
-      `This CLI needs Synora Desktop ${VERSION}. Downloading it does not change the installed app; replace that app yourself after quitting it.`,
+      `synora desktop is not available: the app at ${OPT} (version 0.1.9) is too old for this CLI (launch protocol 0, required 1)`,
+      `This CLI needs synora desktop ${VERSION}. Downloading it does not change the installed app; replace that app yourself after quitting it.`,
     ]);
     expect(reads).toEqual([`${OPT}/resources/launch-protocol.json`, '/etc/os-release']);
   });
@@ -783,7 +783,7 @@ describe('Linux deb download offer on x64 and arm64 (FR-30, AC-30.1, AC-30.2, D-
     const result = await cli(['open', vault], dependencies);
     expect(result.code).toBe(EXIT_UNAVAILABLE);
     expect(result.error[0]).toBe(
-      'Error: Synora Desktop is not available: there is no Synora Desktop build for linux-riscv64',
+      'Error: synora desktop is not available: there is no synora desktop build for linux-riscv64',
     );
     expect(reads).toEqual([]);
     expect(fetched).toEqual([]);

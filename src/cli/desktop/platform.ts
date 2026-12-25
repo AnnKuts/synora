@@ -92,11 +92,11 @@ export const macOSArm64 = {
   openInstaller: (path) => ({ command: 'open', args: [path] }),
   installSteps: (path, rerun, state) => [
     ...(state.opened
-      ? ['Synora Desktop is not installed yet. The disk image was opened; to finish:']
+      ? ['synora desktop is not installed yet. The disk image was opened; to finish:']
       : [
           state.problem === null
-            ? 'Synora Desktop is not installed yet; to finish:'
-            : `Could not open the disk image (${state.problem}). Synora Desktop is not installed yet; to finish:`,
+            ? 'synora desktop is not installed yet; to finish:'
+            : `Could not open the disk image (${state.problem}). synora desktop is not installed yet; to finish:`,
           `  0. Open ${path} in Finder.`,
         ]),
     '  1. In the disk image window, drag synora to Applications.',
@@ -213,7 +213,7 @@ export function linuxDeb(arch: LinuxArch): PlatformAdapter {
     assetName: (version) => `synora-desktop_${version}_${DEB_ARCHITECTURES[arch]}.deb`,
     openInstaller: () => null,
     installSteps: (path, rerun) => [
-      'Synora Desktop is not installed yet; to finish:',
+      'synora desktop is not installed yet; to finish:',
       `  1. Install the package: sudo apt install ${shellQuote(path)}`,
       `  2. Run again: ${rerun}`,
     ],
@@ -222,8 +222,8 @@ export function linuxDeb(arch: LinuxArch): PlatformAdapter {
       return problem === null
         ? null
         : [
-            `Synora Desktop for Linux is published only as a .deb package for Debian and Ubuntu on x64 and arm64, and this system does not look like one (${problem}), so no download is offered.`,
-            'On Debian or Ubuntu, install the .deb from the release page below; on another system, set SYNORA_DESKTOP_PATH to a Synora Desktop executable.',
+            `synora desktop for Linux is published only as a .deb package for Debian and Ubuntu on x64 and arm64, and this system does not look like one (${problem}), so no download is offered.`,
+            'On Debian or Ubuntu, install the .deb from the release page below; on another system, set SYNORA_DESKTOP_PATH to a synora desktop executable.',
           ];
     },
     quote: shellQuote,

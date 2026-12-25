@@ -76,7 +76,7 @@ Apple Developer ID certificate, a hardened-runtime build and notarization, which
 not have. Updates require manually replacing the app with a newer build; vault folders stay in
 place, and no update feed is packaged.
 
-If `synora open` or `synora visualize` reports `Cannot start Synora Desktop` right after an
+If `synora open` or `synora visualize` reports `Cannot start synora desktop` right after an
 install, macOS may have stopped an app that was never opened. Open it once from Finder, then run
 the command again.
 

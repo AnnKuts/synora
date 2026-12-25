@@ -312,16 +312,16 @@ function rethrow(error: unknown, session: Session, what: string): never {
   if (error instanceof Failure || error instanceof Interrupted) throw error;
   if (session.interrupt.aborted) throw new Interrupted();
   throw new Failure(EXIT_FAILURE, [
-    `Error: Cannot download Synora Desktop: network error while ${what} (${networkReason(error)}).`,
-    'Check the connection and run the command again, or download Synora Desktop manually:',
+    `Error: Cannot download synora desktop: network error while ${what} (${networkReason(error)}).`,
+    'Check the connection and run the command again, or download synora desktop manually:',
     ...manual(session),
   ]);
 }
 
 function notPublished(session: Session, tag: string): Failure {
   return new Failure(EXIT_UNAVAILABLE, [
-    `Error: Synora Desktop is not available: there is no published release ${tag} on GitHub.`,
-    `Synora Desktop ${session.version} may not be released yet; see the releases page:`,
+    `Error: synora desktop is not available: there is no published release ${tag} on GitHub.`,
+    `synora desktop ${session.version} may not be released yet; see the releases page:`,
     ...manual(session),
   ]);
 }
@@ -414,27 +414,27 @@ async function fetchRelease(session: Session): Promise<Release> {
         resetTime(response.headers.get('x-ratelimit-reset')) ??
         'Try again later.';
       throw new Failure(EXIT_FAILURE, [
-        `Error: Cannot download Synora Desktop: the GitHub API rate limit is exhausted (HTTP ${response.status}).`,
-        `${when} Set GITHUB_TOKEN to a GitHub token to raise the limit, or download Synora Desktop manually:`,
+        `Error: Cannot download synora desktop: the GitHub API rate limit is exhausted (HTTP ${response.status}).`,
+        `${when} Set GITHUB_TOKEN to a GitHub token to raise the limit, or download synora desktop manually:`,
         ...manual(session),
       ]);
     }
     if (response.status !== 200) {
       await response.body?.cancel();
       throw new Failure(EXIT_FAILURE, [
-        `Error: Cannot download Synora Desktop: GitHub answered HTTP ${response.status} for release ${tag}.`,
+        `Error: Cannot download synora desktop: GitHub answered HTTP ${response.status} for release ${tag}.`,
         ...(response.status === 401 && headers['authorization'] !== undefined
           ? ['Check the token in GITHUB_TOKEN, or unset it.']
           : []),
-        'Run the command again later, or download Synora Desktop manually:',
+        'Run the command again later, or download synora desktop manually:',
         ...manual(session),
       ]);
     }
     const text = await readLimited(response, METADATA_LIMIT);
     if (text === null) {
       throw new Failure(EXIT_FAILURE, [
-        `Error: Cannot download Synora Desktop: the metadata of release ${tag} is larger than ${formatBytes(METADATA_LIMIT)}.`,
-        'Download Synora Desktop manually:',
+        `Error: Cannot download synora desktop: the metadata of release ${tag} is larger than ${formatBytes(METADATA_LIMIT)}.`,
+        'Download synora desktop manually:',
         ...manual(session),
       ]);
     }
@@ -450,8 +450,8 @@ async function fetchRelease(session: Session): Promise<Release> {
     const release = readRelease(body, tag);
     if (release === null) {
       throw new Failure(EXIT_FAILURE, [
-        `Error: Cannot download Synora Desktop: GitHub returned unexpected metadata for release ${tag}.`,
-        'Download Synora Desktop manually:',
+        `Error: Cannot download synora desktop: GitHub returned unexpected metadata for release ${tag}.`,
+        'Download synora desktop manually:',
         ...manual(session),
       ]);
     }
@@ -468,7 +468,7 @@ function expectedDigest(session: Session, asset: ReleaseAsset): string {
   if (match === null) {
     throw new Failure(EXIT_FAILURE, [
       `Error: verification failed: the release does not publish a SHA-256 digest for ${asset.name}${asset.digest === null ? '' : ` (found "${asset.digest}")`}.`,
-      'Nothing was downloaded. Download Synora Desktop manually and check it yourself:',
+      'Nothing was downloaded. Download synora desktop manually and check it yourself:',
       ...manual(session),
     ]);
   }
@@ -478,8 +478,8 @@ function expectedDigest(session: Session, asset: ReleaseAsset): string {
 function requireUrl(session: Session, asset: ReleaseAsset): string {
   if (asset.url === null) {
     throw new Failure(EXIT_FAILURE, [
-      `Error: Cannot download Synora Desktop: release v${session.version} lists no download address for ${asset.name}.`,
-      'Nothing was downloaded. Download Synora Desktop manually:',
+      `Error: Cannot download synora desktop: release v${session.version} lists no download address for ${asset.name}.`,
+      'Nothing was downloaded. Download synora desktop manually:',
       ...manual(session),
     ]);
   }
@@ -494,8 +494,8 @@ function blocked(session: Session, url: string, problem: Exclude<UrlProblem, nul
         ? 'contains credentials'
         : 'is not an allowed GitHub download host';
   return new Failure(EXIT_FAILURE, [
-    `Error: Cannot download Synora Desktop: the download address ${url} ${why}; the download was stopped.`,
-    'Download Synora Desktop manually:',
+    `Error: Cannot download synora desktop: the download address ${url} ${why}; the download was stopped.`,
+    'Download synora desktop manually:',
     ...manual(session),
   ]);
 }
@@ -527,8 +527,8 @@ async function openAsset(
       if (response.status !== 200) {
         await response.body?.cancel();
         throw new Failure(EXIT_FAILURE, [
-          `Error: Cannot download Synora Desktop: HTTP ${response.status} for ${asset.name}.`,
-          'Run the command again later, or download Synora Desktop manually:',
+          `Error: Cannot download synora desktop: HTTP ${response.status} for ${asset.name}.`,
+          'Run the command again later, or download synora desktop manually:',
           ...manual(session),
         ]);
       }
@@ -539,8 +539,8 @@ async function openAsset(
     const next: URL | null = location === null ? null : parseUrl(location, current);
     if (hop >= MAX_REDIRECTS || next === null) {
       throw new Failure(EXIT_FAILURE, [
-        `Error: Cannot download Synora Desktop: ${next === null ? 'a redirect without a valid target' : `more than ${MAX_REDIRECTS} redirects`} for ${asset.name}.`,
-        'Download Synora Desktop manually:',
+        `Error: Cannot download synora desktop: ${next === null ? 'a redirect without a valid target' : `more than ${MAX_REDIRECTS} redirects`} for ${asset.name}.`,
+        'Download synora desktop manually:',
         ...manual(session),
       ]);
     }
@@ -551,15 +551,15 @@ async function openAsset(
 function verificationFailure(session: Session, asset: ReleaseAsset, detail: string): Failure {
   return new Failure(EXIT_FAILURE, [
     `Error: verification failed for ${asset.name}: ${detail}. The downloaded data was deleted.`,
-    'Run the command again, or download Synora Desktop manually:',
+    'Run the command again, or download synora desktop manually:',
     ...manual(session),
   ]);
 }
 
 function diskFailure(session: Session, path: string, error: unknown): Failure {
   return new Failure(EXIT_FAILURE, [
-    `Error: Cannot save Synora Desktop to ${path} (${errorCode(error) ?? (error as Error).message}).`,
-    'Free some disk space or make the folder writable, then run the command again, or download Synora Desktop manually:',
+    `Error: Cannot save synora desktop to ${path} (${errorCode(error) ?? (error as Error).message}).`,
+    'Free some disk space or make the folder writable, then run the command again, or download synora desktop manually:',
     ...manual(session),
   ]);
 }
@@ -760,7 +760,7 @@ async function copyInto(
     await fs.unlink(target).catch(() => undefined);
     throw new Failure(EXIT_FAILURE, [
       `Error: verification failed for ${target}: the copy does not match the verified download. The copy was deleted.`,
-      'Run the command again, or download Synora Desktop manually:',
+      'Run the command again, or download synora desktop manually:',
       ...manual(session),
     ]);
   }
@@ -825,10 +825,10 @@ async function verifiedChecksums(
 
 function intro(offer: DownloadOffer): string[] {
   const { reason, details } = describe(offer.detection, offer.version);
-  const lines = [`Synora Desktop is not available: ${reason}`, ...details];
+  const lines = [`synora desktop is not available: ${reason}`, ...details];
   if (offer.detection.status === 'incompatible') {
     lines.push(
-      `This CLI needs Synora Desktop ${offer.version}. Downloading it does not change the installed app; replace that app yourself after quitting it.`,
+      `This CLI needs synora desktop ${offer.version}. Downloading it does not change the installed app; replace that app yourself after quitting it.`,
     );
   }
   return lines;
@@ -836,14 +836,14 @@ function intro(offer: DownloadOffer): string[] {
 
 async function confirm(session: Session, asset: ReleaseAsset, platform: string): Promise<Answer> {
   const { deps } = session;
-  session.output('A matching Synora Desktop is available from the official GitHub release:');
+  session.output('A matching synora desktop is available from the official GitHub release:');
   session.output(`  Version:   ${session.version}`);
   session.output(`  Platform:  ${platform.replace('-', ' ')}`);
   session.output(`  File:      ${asset.name}`);
   session.output(`  Size:      ${formatBytes(asset.size)}`);
   session.output(`  Release:   ${releaseUrl(session.version)}`);
   return askYesNo(
-    'Download Synora Desktop? (Y/n) ',
+    'Download synora desktop? (Y/n) ',
     { input: deps.stdin, output: deps.stderr, terminal: deps.terminal },
     session.interrupt,
   );
@@ -867,7 +867,7 @@ async function flow(
   if (asset === undefined) {
     const available = release.assets.map((entry) => entry.name);
     throw new Failure(EXIT_UNAVAILABLE, [
-      `Error: Synora Desktop is not available: release v${version} has no file for ${offer.detection.platform} (expected ${name}).`,
+      `Error: synora desktop is not available: release v${version} has no file for ${offer.detection.platform} (expected ${name}).`,
       `Files in the release: ${available.length === 0 ? 'none' : available.join(', ')}`,
       ...manual(session),
     ]);
@@ -883,7 +883,7 @@ async function flow(
   const answer = await confirm(session, asset, offer.detection.platform);
   if (answer === 'interrupted') return interrupted(session);
   if (answer === 'no') {
-    session.output('Not downloading. Install Synora Desktop from the release page:');
+    session.output('Not downloading. Install synora desktop from the release page:');
     manual(session).forEach(session.output);
     return EXIT_UNAVAILABLE;
   }
@@ -956,7 +956,7 @@ export async function offerDownload(
   const adapter = (deps.platforms ?? PLATFORMS)[offer.detection.platform];
   const output = (line: string): void => offer.output.error(line);
   if (adapter === undefined) {
-    output(`Error: there is no Synora Desktop build for ${offer.detection.platform}.`);
+    output(`Error: there is no synora desktop build for ${offer.detection.platform}.`);
     return EXIT_UNAVAILABLE;
   }
   const controller = new AbortController();

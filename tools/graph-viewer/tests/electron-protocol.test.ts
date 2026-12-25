@@ -310,8 +310,8 @@ describe('a launch from another protocol version (CP-B finding 3)', () => {
   it('builds the notice that names the protocol and tells the user what to do', () => {
     expect(incompatibleLaunchNotice(2)).toEqual({
       type: 'warning',
-      message: 'A request from another Synora version (launch protocol 2) was ignored.',
-      detail: 'Quit Synora and run the command again.',
+      message: 'A request from another synora version (launch protocol 2) was ignored.',
+      detail: 'Quit synora and run the command again.',
     });
   });
 });

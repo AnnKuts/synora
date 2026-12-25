@@ -115,12 +115,12 @@ cli_run() {
 cli="$(command -v synora)" || fail "synora is not on PATH"
 echo "synora resolves to $cli -> $(readlink -f "$cli")"
 case "$(readlink -f "$cli")" in
-  /opt/synora/*) fail "synora resolves to the Desktop app" ;;
+  /opt/synora/*) fail "synora resolves to the desktop app" ;;
 esac
 case "$cli" in
   /usr/bin/* | /usr/sbin/* | /bin/* | /sbin/*) fail "synora resolves to a system path" ;;
 esac
-synora --help | grep -q 'Synora Desktop' || fail "synora --help is not the CLI help"
+synora --help | grep -q 'synora desktop' || fail "synora --help is not the CLI help"
 
 mkdir "$home"
 cp -R "$here/examples/notes" "$one"
@@ -130,7 +130,7 @@ real_profile_before=absent
 if [ -e "$real_profile" ]; then real_profile_before=present; fi
 
 if [ -n "$(main_processes)" ]; then
-  fail "a Synora Desktop process is already running: $(main_processes | tr '\n' ' ')"
+  fail "a synora desktop process is already running: $(main_processes | tr '\n' ' ')"
 fi
 
 start="$(date +%s)"

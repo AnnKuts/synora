@@ -59,7 +59,7 @@ export function askYesNo(
         (text) => {
           const answer = parseAnswer(text);
           if (answer === null) {
-            ask('Please answer y or n. Download Synora Desktop? (Y/n) ');
+            ask('Please answer y or n. Download synora desktop? (Y/n) ');
           } else {
             finish(answer);
           }

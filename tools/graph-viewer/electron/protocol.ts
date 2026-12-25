@@ -74,8 +74,8 @@ export function secondInstanceRequest(_argv: readonly string[], additionalData: 
 export function incompatibleLaunchNotice(protocol: number) {
   return {
     type: 'warning' as const,
-    message: `A request from another Synora version (launch protocol ${protocol}) was ignored.`,
-    detail: 'Quit Synora and run the command again.',
+    message: `A request from another synora version (launch protocol ${protocol}) was ignored.`,
+    detail: 'Quit synora and run the command again.',
   };
 }
 

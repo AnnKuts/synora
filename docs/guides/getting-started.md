@@ -85,9 +85,9 @@ to start in an empty folder.
 The npm package is planned for v0.2.0-beta.0 and not published yet. Once it is:
 
 ```sh
-npm install -g synora      # the synora command
-npx synora --help          # or run it without a global install
-npm install synora         # the TypeScript API in your project
+npm install -g synora@beta      # the synora command
+npx synora@beta --help          # or run it without a global install
+npm install synora@beta         # the TypeScript API in your project
 ```
 
 The package depends only on `yaml` and never installs the desktop app. Then
@@ -167,7 +167,7 @@ for more commands and controls.
 
 ## Use the TypeScript API
 
-After `npm install synora` (from v0.2.0-beta.0), or in a built checkout:
+After `npm install synora@beta` (from v0.2.0-beta.0), or in a built checkout:
 
 ```ts
 import { SynoraEngine } from 'synora';

@@ -259,7 +259,7 @@ function served(server: string): string[] {
 }
 
 const PROMPT_LINES = [
-  'A matching Synora Desktop is available from the official GitHub release:',
+  'A matching synora desktop is available from the official GitHub release:',
   `  Version:   ${VERSION}`,
   '  Platform:  darwin arm64',
   `  File:      ${ASSET}`,
@@ -268,7 +268,7 @@ const PROMPT_LINES = [
 ];
 
 const INTRO = [
-  'Synora Desktop is not available: no installed app was found (searched: /Applications/synora.app, /Users/me/Applications/synora.app)',
+  'synora desktop is not available: no installed app was found (searched: /Applications/synora.app, /Users/me/Applications/synora.app)',
 ];
 
 describe('accepted download (AC-27.1, AC-27.3, AC-27.4)', () => {
@@ -281,12 +281,12 @@ describe('accepted download (AC-27.1, AC-27.3, AC-27.4)', () => {
       ...INTRO,
       ...PROMPT_LINES,
       `Downloaded and verified: ${saved}`,
-      'Synora Desktop is not installed yet. The disk image was opened; to finish:',
+      'synora desktop is not installed yet. The disk image was opened; to finish:',
       '  1. In the disk image window, drag synora to Applications.',
       '  2. Eject the disk image.',
       "  3. Run again: synora open '/Users/me/my notes'",
     ]);
-    expect(outcome.stderr).toBe('Download Synora Desktop? (Y/n) ');
+    expect(outcome.stderr).toBe('Download synora desktop? (Y/n) ');
     expect(outcome.lines.join('\n')).not.toMatch(
       /(?:is|was|has been) installed|installed successfully/i,
     );
@@ -372,8 +372,8 @@ describe('accepted download (AC-27.1, AC-27.3, AC-27.4)', () => {
     });
     expect(outcome.code).toBe(69);
     expect(outcome.lines.slice(0, 2)).toEqual([
-      'Synora Desktop is not available: the app at /Applications/synora.app (version 0.1.1-beta) is too old for this CLI (launch protocol 0, required 1)',
-      `This CLI needs Synora Desktop ${VERSION}. Downloading it does not change the installed app; replace that app yourself after quitting it.`,
+      'synora desktop is not available: the app at /Applications/synora.app (version 0.1.1-beta) is too old for this CLI (launch protocol 0, required 1)',
+      `This CLI needs synora desktop ${VERSION}. Downloading it does not change the installed app; replace that app yourself after quitting it.`,
     ]);
     expect(outcome.opened).toEqual([]);
   });
@@ -432,7 +432,7 @@ describe('accepted download (AC-27.1, AC-27.3, AC-27.4)', () => {
     expect(outcome.lines).toContain(`  File:      ${name}`);
     expect(outcome.lines.slice(-4)).toEqual([
       `Downloaded and verified: ${saved}`,
-      'Synora Desktop is not installed yet; to finish:',
+      'synora desktop is not installed yet; to finish:',
       `  1. Install the package: sudo apt install ${shellQuote(saved)}`,
       "  2. Run again: synora visualize '/home/me/my notes'",
     ]);
@@ -459,7 +459,7 @@ describe('declined or interrupted prompt (AC-27.2, AC-27.5)', () => {
     expect(outcome.lines).toEqual([
       ...INTRO,
       ...PROMPT_LINES,
-      'Not downloading. Install Synora Desktop from the release page:',
+      'Not downloading. Install synora desktop from the release page:',
       ...MANUAL,
     ]);
     expect(served('github')).toEqual([]);
@@ -515,8 +515,8 @@ describe('release lookup failures (requirements §9)', () => {
     expect(outcome.code).toBe(69);
     expect(outcome.lines).toEqual([
       ...INTRO,
-      `Error: Synora Desktop is not available: there is no published release ${TAG} on GitHub.`,
-      `Synora Desktop ${VERSION} may not be released yet; see the releases page:`,
+      `Error: synora desktop is not available: there is no published release ${TAG} on GitHub.`,
+      `synora desktop ${VERSION} may not be released yet; see the releases page:`,
       ...MANUAL,
     ]);
     expect(outcome.stderr).toBe('');
@@ -530,7 +530,7 @@ describe('release lookup failures (requirements §9)', () => {
     const outcome = await run();
     expect(outcome.code).toBe(69);
     expect(outcome.lines).toContain(
-      `Error: Synora Desktop is not available: there is no published release ${TAG} on GitHub.`,
+      `Error: synora desktop is not available: there is no published release ${TAG} on GitHub.`,
     );
   });
 
@@ -545,7 +545,7 @@ describe('release lookup failures (requirements §9)', () => {
     const outcome = await run();
     expect(outcome.code).toBe(69);
     expect(outcome.lines.slice(1)).toEqual([
-      `Error: Synora Desktop is not available: release ${TAG} has no file for darwin-arm64 (expected ${ASSET}).`,
+      `Error: synora desktop is not available: release ${TAG} has no file for darwin-arm64 (expected ${ASSET}).`,
       `Files in the release: ${ZIP}`,
       ...MANUAL,
     ]);
@@ -565,8 +565,8 @@ describe('release lookup failures (requirements §9)', () => {
       const outcome = await run();
       expect(outcome.code).toBe(1);
       expect(outcome.lines.slice(1)).toEqual([
-        `Error: Cannot download Synora Desktop: the GitHub API rate limit is exhausted (HTTP ${status}).`,
-        'The limit resets at 2026-01-01T00:00:00.000Z. Set GITHUB_TOKEN to a GitHub token to raise the limit, or download Synora Desktop manually:',
+        `Error: Cannot download synora desktop: the GitHub API rate limit is exhausted (HTTP ${status}).`,
+        'The limit resets at 2026-01-01T00:00:00.000Z. Set GITHUB_TOKEN to a GitHub token to raise the limit, or download synora desktop manually:',
         ...MANUAL,
       ]);
     },
@@ -580,7 +580,7 @@ describe('release lookup failures (requirements §9)', () => {
     const outcome = await run();
     expect(outcome.code).toBe(1);
     expect(outcome.lines[1]).toBe(
-      `Error: Cannot download Synora Desktop: GitHub answered HTTP 403 for release ${TAG}.`,
+      `Error: Cannot download synora desktop: GitHub answered HTTP 403 for release ${TAG}.`,
     );
   });
 
@@ -616,7 +616,7 @@ describe('release lookup failures (requirements §9)', () => {
     const outcome = await run();
     expect(outcome.code).toBe(1);
     expect(outcome.lines[1]).toBe(
-      `Error: Cannot download Synora Desktop: GitHub returned unexpected metadata for release ${TAG}.`,
+      `Error: Cannot download synora desktop: GitHub returned unexpected metadata for release ${TAG}.`,
     );
   });
 
@@ -626,8 +626,8 @@ describe('release lookup failures (requirements §9)', () => {
     const outcome = await run({ deps: { endpoints } });
     expect(outcome.code).toBe(1);
     expect(outcome.lines.slice(1)).toEqual([
-      'Error: Cannot download Synora Desktop: network error while reading the release metadata (ECONNREFUSED).',
-      'Check the connection and run the command again, or download Synora Desktop manually:',
+      'Error: Cannot download synora desktop: network error while reading the release metadata (ECONNREFUSED).',
+      'Check the connection and run the command again, or download synora desktop manually:',
       ...MANUAL,
     ]);
   });
@@ -639,7 +639,7 @@ describe('release lookup failures (requirements §9)', () => {
     const outcome = await run({ deps: { fetch: () => Promise.reject(error) } });
     expect(outcome.code).toBe(1);
     expect(outcome.lines[1]).toBe(
-      `Error: Cannot download Synora Desktop: network error while reading the release metadata (${reason}).`,
+      `Error: Cannot download synora desktop: network error while reading the release metadata (${reason}).`,
     );
   });
 
@@ -648,7 +648,7 @@ describe('release lookup failures (requirements §9)', () => {
     const outcome = await run({ deps: { timeouts: { response: 100, idle: 100 } } });
     expect(outcome.code).toBe(1);
     expect(outcome.lines[1]).toBe(
-      'Error: Cannot download Synora Desktop: network error while reading the release metadata (the connection timed out).',
+      'Error: Cannot download synora desktop: network error while reading the release metadata (the connection timed out).',
     );
   });
 });
@@ -666,7 +666,7 @@ describe('integrity and transport failures (NFR-18, AC-27.3)', () => {
     expect(outcome.code).toBe(1);
     expect(outcome.lines.slice(1)).toEqual([
       `Error: verification failed: the release does not publish a SHA-256 digest for ${ASSET}.`,
-      'Nothing was downloaded. Download Synora Desktop manually and check it yourself:',
+      'Nothing was downloaded. Download synora desktop manually and check it yourself:',
       ...MANUAL,
     ]);
     expect(outcome.stderr).toBe('');
@@ -694,7 +694,7 @@ describe('integrity and transport failures (NFR-18, AC-27.3)', () => {
     expect(outcome.code).toBe(1);
     expect(outcome.lines.slice(-4)).toEqual([
       `Error: verification failed for ${ASSET}: SHA-256 ${DIGEST} does not match the release digest ${other.slice(7)}. The downloaded data was deleted.`,
-      'Run the command again, or download Synora Desktop manually:',
+      'Run the command again, or download synora desktop manually:',
       ...MANUAL,
     ]);
     await expectNothingLeft(outcome);
@@ -792,7 +792,7 @@ describe('integrity and transport failures (NFR-18, AC-27.3)', () => {
     expect(
       outcome.lines.some((line) =>
         line.startsWith(
-          `Error: Cannot download Synora Desktop: network error while downloading ${ASSET} (`,
+          `Error: Cannot download synora desktop: network error while downloading ${ASSET} (`,
         ),
       ),
     ).toBe(true);
@@ -809,7 +809,7 @@ describe('integrity and transport failures (NFR-18, AC-27.3)', () => {
     const outcome = await run({ deps: { timeouts: { response: 5000, idle: 150 } } });
     expect(outcome.code).toBe(1);
     expect(outcome.lines).toContain(
-      `Error: Cannot download Synora Desktop: network error while downloading ${ASSET} (the connection timed out).`,
+      `Error: Cannot download synora desktop: network error while downloading ${ASSET} (the connection timed out).`,
     );
     await expectNothingLeft(outcome);
   });
@@ -822,7 +822,7 @@ describe('integrity and transport failures (NFR-18, AC-27.3)', () => {
     const outcome = await run();
     expect(outcome.code).toBe(1);
     expect(outcome.lines).toContain(
-      `Error: Cannot download Synora Desktop: the download address ${fixture.origin('foreign')}${BLOB_PATH(ASSET)} is not an allowed GitHub download host; the download was stopped.`,
+      `Error: Cannot download synora desktop: the download address ${fixture.origin('foreign')}${BLOB_PATH(ASSET)} is not an allowed GitHub download host; the download was stopped.`,
     );
     expect(served('foreign')).toEqual([]);
     await expectNothingLeft(outcome);
@@ -870,7 +870,7 @@ describe('integrity and transport failures (NFR-18, AC-27.3)', () => {
     const outcome = await run();
     expect(outcome.code).toBe(1);
     expect(outcome.lines).toContain(
-      `Error: Cannot download Synora Desktop: more than ${MAX_REDIRECTS} redirects for ${ASSET}.`,
+      `Error: Cannot download synora desktop: more than ${MAX_REDIRECTS} redirects for ${ASSET}.`,
     );
     expect(served('cdn').filter((path) => path === '/loop')).toHaveLength(MAX_REDIRECTS);
     await expectNothingLeft(outcome);
@@ -885,7 +885,7 @@ describe('integrity and transport failures (NFR-18, AC-27.3)', () => {
     const outcome = await run();
     expect(outcome.code).toBe(1);
     expect(outcome.lines).toContain(
-      `Error: Cannot download Synora Desktop: HTTP 500 for ${ASSET}.`,
+      `Error: Cannot download synora desktop: HTTP 500 for ${ASSET}.`,
     );
     await expectNothingLeft(outcome);
   });
@@ -1025,7 +1025,7 @@ describe('saving into the downloads folder (Q-7)', () => {
     expect(writes).toBe(2);
     expect(outcome.code).toBe(1);
     expect(outcome.lines).toContain(
-      `Error: Cannot save Synora Desktop to ${join(downloads, ASSET)} (ENOSPC).`,
+      `Error: Cannot save synora desktop to ${join(downloads, ASSET)} (ENOSPC).`,
     );
     expect(await downloadEntries()).toEqual([]);
     expect(await tempEntries()).toEqual([]);
@@ -1037,8 +1037,8 @@ describe('saving into the downloads folder (Q-7)', () => {
     const outcome = await run();
     expect(outcome.code).toBe(1);
     expect(outcome.lines.slice(-4)).toEqual([
-      `Error: Cannot save Synora Desktop to ${join(downloads, ASSET)} (EACCES).`,
-      'Free some disk space or make the folder writable, then run the command again, or download Synora Desktop manually:',
+      `Error: Cannot save synora desktop to ${join(downloads, ASSET)} (EACCES).`,
+      'Free some disk space or make the folder writable, then run the command again, or download synora desktop manually:',
       ...MANUAL,
     ]);
     expect(await tempEntries()).toEqual([]);
@@ -1050,7 +1050,7 @@ describe('saving into the downloads folder (Q-7)', () => {
     const outcome = await run({ deps: { downloadsDir: missing } });
     expect(outcome.code).toBe(1);
     expect(outcome.lines).toContain(
-      `Error: Cannot save Synora Desktop to ${join(missing, ASSET)} (ENOENT).`,
+      `Error: Cannot save synora desktop to ${join(missing, ASSET)} (ENOENT).`,
     );
     expect(await tempEntries()).toEqual([]);
   });
@@ -1073,7 +1073,7 @@ describe('saving into the downloads folder (Q-7)', () => {
     expect(outcome.code).toBe(1);
     expect(
       outcome.lines.some((line) =>
-        /^Error: Cannot save Synora Desktop to .*synora-.* \(ENOSPC\)\.$/.test(line),
+        /^Error: Cannot save synora desktop to .*synora-.* \(ENOSPC\)\.$/.test(line),
       ),
     ).toBe(true);
     expect(await tempEntries()).toEqual([]);
@@ -1085,7 +1085,7 @@ describe('saving into the downloads folder (Q-7)', () => {
     const outcome = await run({ deps: { tmpdir: join(root, 'missing-tmp') } });
     expect(outcome.code).toBe(1);
     expect(outcome.lines).toContain(
-      `Error: Cannot save Synora Desktop to ${join(root, 'missing-tmp')} (ENOENT).`,
+      `Error: Cannot save synora desktop to ${join(root, 'missing-tmp')} (ENOENT).`,
     );
   });
 });
@@ -1098,7 +1098,7 @@ describe('opener and progress', () => {
     expect(outcome.code).toBe(0);
     expect(outcome.lines.slice(-6)).toEqual([
       `Downloaded and verified: ${saved}`,
-      'Could not open the disk image (open exited with code 1). Synora Desktop is not installed yet; to finish:',
+      'Could not open the disk image (open exited with code 1). synora desktop is not installed yet; to finish:',
       `  0. Open ${saved} in Finder.`,
       '  1. In the disk image window, drag synora to Applications.',
       '  2. Eject the disk image.',
@@ -1126,7 +1126,7 @@ describe('opener and progress', () => {
     let clock = 0;
     const outcome = await run({ tty: false, deps: { now: () => (clock += 1000) } });
     expect(outcome.code).toBe(0);
-    expect(outcome.stderr).toBe('Download Synora Desktop? (Y/n) ');
+    expect(outcome.stderr).toBe('Download synora desktop? (Y/n) ');
   });
 });
 
@@ -1319,7 +1319,7 @@ describe('CP-C fix round', () => {
       expect(outcome.code).toBe(1);
       expect(
         outcome.lines.some((line) =>
-          /^Error: Cannot save Synora Desktop to .*synora-.*\.dmg \(no data was written\)\.$/.test(
+          /^Error: Cannot save synora desktop to .*synora-.*\.dmg \(no data was written\)\.$/.test(
             line,
           ),
         ),
@@ -1441,7 +1441,7 @@ describe('CP-C fix round', () => {
       });
       expect(outcome.code).toBe(1);
       expect(outcome.lines).toContain(
-        `Error: Cannot save Synora Desktop to ${join(downloads, SECOND)} (EMFILE).`,
+        `Error: Cannot save synora desktop to ${join(downloads, SECOND)} (EMFILE).`,
       );
       expect(created).toEqual([join(downloads, ASSET), join(downloads, SECOND)]);
       expect(await downloadEntries()).toEqual([ASSET]);
@@ -1484,7 +1484,7 @@ describe('CP-C fix round', () => {
       expect(outcome.code).toBe(1);
       expect(written).toBe(1000);
       expect(outcome.lines).toContain(
-        `Error: Cannot save Synora Desktop to ${join(downloads, SECOND)} (EIO).`,
+        `Error: Cannot save synora desktop to ${join(downloads, SECOND)} (EIO).`,
       );
       expect(await downloadEntries()).toEqual([ASSET]);
       expect(await readFile(join(downloads, ASSET))).toEqual(OLD);
@@ -1515,7 +1515,7 @@ describe('CP-C fix round', () => {
       });
       expect(outcome.code).toBe(1);
       expect(outcome.lines).toContain(
-        `Error: Cannot save Synora Desktop to ${join(downloads, ASSET)} (EACCES).`,
+        `Error: Cannot save synora desktop to ${join(downloads, ASSET)} (EACCES).`,
       );
       expect(unlinked).toEqual([]);
       expect(await readFile(join(downloads, ASSET))).toEqual(OLD);
@@ -1556,18 +1556,18 @@ describe('CP-C fix round', () => {
         `  3. Run again: ${RERUN}`,
       ];
       expect(macOSArm64.installSteps('/d/x.dmg', RERUN, { opened: true })).toEqual([
-        'Synora Desktop is not installed yet. The disk image was opened; to finish:',
+        'synora desktop is not installed yet. The disk image was opened; to finish:',
         ...tail,
       ]);
       expect(
         macOSArm64.installSteps('/d/x.dmg', RERUN, { opened: false, problem: 'open failed' }),
       ).toEqual([
-        'Could not open the disk image (open failed). Synora Desktop is not installed yet; to finish:',
+        'Could not open the disk image (open failed). synora desktop is not installed yet; to finish:',
         '  0. Open /d/x.dmg in Finder.',
         ...tail,
       ]);
       expect(macOSArm64.installSteps('/d/x.dmg', RERUN, { opened: false, problem: null })).toEqual([
-        'Synora Desktop is not installed yet; to finish:',
+        'synora desktop is not installed yet; to finish:',
         '  0. Open /d/x.dmg in Finder.',
         ...tail,
       ]);
@@ -1658,7 +1658,7 @@ describe('CP-C fix round', () => {
     const KEPT = (saved: string) => [
       `Downloaded and verified: ${saved}`,
       'Interrupted; the verified download was kept.',
-      'Synora Desktop is not installed yet; to finish:',
+      'synora desktop is not installed yet; to finish:',
       `  0. Open ${saved} in Finder.`,
       '  1. In the disk image window, drag synora to Applications.',
       '  2. Eject the disk image.',
@@ -1742,7 +1742,7 @@ describe('CP-C fix round', () => {
       expect(outcome.code).toBe(1);
       expect(outcome.lines.slice(1)).toEqual([
         `Error: verification failed: the release does not publish a SHA-256 digest for ${CHECKSUMS_ASSET}${found}.`,
-        'Nothing was downloaded. Download Synora Desktop manually and check it yourself:',
+        'Nothing was downloaded. Download synora desktop manually and check it yourself:',
         ...MANUAL,
       ]);
       expect(outcome.stderr).toBe('');
@@ -1779,8 +1779,8 @@ describe('CP-C fix round', () => {
       const outcome = await run();
       expect(outcome.code).toBe(1);
       expect(outcome.lines.slice(1)).toEqual([
-        `Error: Cannot download Synora Desktop: release ${TAG} lists no download address for ${name}.`,
-        'Nothing was downloaded. Download Synora Desktop manually:',
+        `Error: Cannot download synora desktop: release ${TAG} lists no download address for ${name}.`,
+        'Nothing was downloaded. Download synora desktop manually:',
         ...MANUAL,
       ]);
       expect(outcome.lines.join('\n')).not.toContain('address  ');
@@ -1804,8 +1804,8 @@ describe('CP-C fix round', () => {
         const outcome = await run();
         expect(outcome.code).toBe(1);
         expect(outcome.lines.slice(1)).toEqual([
-          `Error: Cannot download Synora Desktop: the GitHub API rate limit is exhausted (HTTP ${status}).`,
-          'Try again after 1970-01-01T00:01:00.000Z (in 60 seconds). Set GITHUB_TOKEN to a GitHub token to raise the limit, or download Synora Desktop manually:',
+          `Error: Cannot download synora desktop: the GitHub API rate limit is exhausted (HTTP ${status}).`,
+          'Try again after 1970-01-01T00:01:00.000Z (in 60 seconds). Set GITHUB_TOKEN to a GitHub token to raise the limit, or download synora desktop manually:',
           ...MANUAL,
         ]);
       },
@@ -1819,14 +1819,14 @@ describe('CP-C fix round', () => {
       const outcome = await run();
       expect(outcome.code).toBe(1);
       expect(outcome.lines[2]).toBe(
-        'Try again after 2027-01-01T00:00:00.000Z. Set GITHUB_TOKEN to a GitHub token to raise the limit, or download Synora Desktop manually:',
+        'Try again after 2027-01-01T00:00:00.000Z. Set GITHUB_TOKEN to a GitHub token to raise the limit, or download synora desktop manually:',
       );
     });
   });
 
   describe('huge Retry-After values (CP-C nit, DST-L3)', () => {
     const tail =
-      ' Set GITHUB_TOKEN to a GitHub token to raise the limit, or download Synora Desktop manually:';
+      ' Set GITHUB_TOKEN to a GitHub token to raise the limit, or download synora desktop manually:';
     it.each<[string, number, Record<string, string>, string]>([
       ['20 digits', 429, { 'retry-after': '99999999999999999999' }, 'Try again later.'],
       ['400 digits', 403, { 'retry-after': '9'.repeat(400) }, 'Try again later.'],
@@ -1878,7 +1878,7 @@ describe('CP-C fix round', () => {
         const outcome = await run();
         expect(outcome.code).toBe(1);
         expect(outcome.lines.slice(1)).toEqual([
-          `Error: Cannot download Synora Desktop: the GitHub API rate limit is exhausted (HTTP ${status}).`,
+          `Error: Cannot download synora desktop: the GitHub API rate limit is exhausted (HTTP ${status}).`,
           `${when}${tail}`,
           ...MANUAL,
         ]);
@@ -1899,8 +1899,8 @@ describe('CP-C fix round', () => {
         const outcome = await run();
         expect(outcome.code).toBe(1);
         expect(outcome.lines.slice(1)).toEqual([
-          `Error: Cannot download Synora Desktop: the metadata of release ${TAG} is larger than 5.0 MB (5,000,000 bytes).`,
-          'Download Synora Desktop manually:',
+          `Error: Cannot download synora desktop: the metadata of release ${TAG} is larger than 5.0 MB (5,000,000 bytes).`,
+          'Download synora desktop manually:',
           ...MANUAL,
         ]);
         expect(outcome.stderr).toBe('');
@@ -1925,7 +1925,7 @@ describe('CP-C fix round', () => {
       expect(outcome.lines).toEqual([
         ...INTRO,
         ...PROMPT_LINES,
-        'Not downloading. Install Synora Desktop from the release page:',
+        'Not downloading. Install synora desktop from the release page:',
         ...MANUAL,
       ]);
     });
@@ -1963,7 +1963,7 @@ describe('Q-13 mutation follow-up', () => {
   const DECLINED = [
     ...INTRO,
     ...PROMPT_LINES,
-    'Not downloading. Install Synora Desktop from the release page:',
+    'Not downloading. Install synora desktop from the release page:',
     ...MANUAL,
   ];
 
@@ -2132,8 +2132,8 @@ describe('Q-13 mutation follow-up', () => {
       const outcome = await run();
       expect(outcome.code).toBe(1);
       expect(outcome.lines.slice(1)).toEqual([
-        `Error: Cannot download Synora Desktop: the GitHub API rate limit is exhausted (HTTP ${status}).`,
-        'Try again later. Set GITHUB_TOKEN to a GitHub token to raise the limit, or download Synora Desktop manually:',
+        `Error: Cannot download synora desktop: the GitHub API rate limit is exhausted (HTTP ${status}).`,
+        'Try again later. Set GITHUB_TOKEN to a GitHub token to raise the limit, or download synora desktop manually:',
         ...MANUAL,
       ]);
     });
@@ -2150,8 +2150,8 @@ describe('Q-13 mutation follow-up', () => {
       const outcome = await run({ env });
       expect(outcome.code).toBe(1);
       expect(outcome.lines.slice(1)).toEqual([
-        `Error: Cannot download Synora Desktop: GitHub answered HTTP ${status} for release ${TAG}.`,
-        'Run the command again later, or download Synora Desktop manually:',
+        `Error: Cannot download synora desktop: GitHub answered HTTP ${status} for release ${TAG}.`,
+        'Run the command again later, or download synora desktop manually:',
         ...MANUAL,
       ]);
     });
@@ -2164,8 +2164,8 @@ describe('Q-13 mutation follow-up', () => {
       const outcome = await run();
       expect(outcome.code).toBe(1);
       expect(outcome.lines.slice(1)).toEqual([
-        `Error: Cannot download Synora Desktop: GitHub returned unexpected metadata for release ${TAG}.`,
-        'Download Synora Desktop manually:',
+        `Error: Cannot download synora desktop: GitHub returned unexpected metadata for release ${TAG}.`,
+        'Download synora desktop manually:',
         ...MANUAL,
       ]);
     });
@@ -2180,8 +2180,8 @@ describe('Q-13 mutation follow-up', () => {
       const outcome = await run();
       expect(outcome.code).toBe(1);
       expect(outcome.lines.slice(1)).toEqual([
-        `Error: Cannot download Synora Desktop: GitHub returned unexpected metadata for release ${TAG}.`,
-        'Download Synora Desktop manually:',
+        `Error: Cannot download synora desktop: GitHub returned unexpected metadata for release ${TAG}.`,
+        'Download synora desktop manually:',
         ...MANUAL,
       ]);
       expect(outcome.stderr).toBe('');
@@ -2205,7 +2205,7 @@ describe('Q-13 mutation follow-up', () => {
       const outcome = await run({ deps: { timeouts: { response: 1500, idle: 1500 } } });
       expect(outcome.code).toBe(1);
       expect(outcome.lines[1]).toBe(
-        `Error: Cannot download Synora Desktop: the metadata of release ${TAG} is larger than 5.0 MB (5,000,000 bytes).`,
+        `Error: Cannot download synora desktop: the metadata of release ${TAG} is larger than 5.0 MB (5,000,000 bytes).`,
       );
     });
 
@@ -2231,7 +2231,7 @@ describe('Q-13 mutation follow-up', () => {
       const outcome = await run();
       expect(outcome.code).toBe(69);
       expect(outcome.lines.slice(1)).toEqual([
-        `Error: Synora Desktop is not available: release ${TAG} has no file for darwin-arm64 (expected ${ASSET}).`,
+        `Error: synora desktop is not available: release ${TAG} has no file for darwin-arm64 (expected ${ASSET}).`,
         `Files in the release: ${files}`,
         ...MANUAL,
       ]);
@@ -2241,7 +2241,7 @@ describe('Q-13 mutation follow-up', () => {
       publish();
       const outcome = await run({ detection: { ...MISSING, platform: 'plan9-mips' } });
       expect(outcome.code).toBe(69);
-      expect(outcome.lines).toEqual(['Error: there is no Synora Desktop build for plan9-mips.']);
+      expect(outcome.lines).toEqual(['Error: there is no synora desktop build for plan9-mips.']);
       expect(outcome.fetched).toEqual([]);
       expect(outcome.stderr).toBe('');
     });
@@ -2295,8 +2295,8 @@ describe('Q-13 mutation follow-up', () => {
       const outcome = await run();
       expect(outcome.code).toBe(1);
       expect(outcome.lines.slice(-4)).toEqual([
-        `Error: Cannot download Synora Desktop: the download address ${new URL(location).href} ${why}; the download was stopped.`,
-        'Download Synora Desktop manually:',
+        `Error: Cannot download synora desktop: the download address ${new URL(location).href} ${why}; the download was stopped.`,
+        'Download synora desktop manually:',
         ...MANUAL,
       ]);
       expect(served('cdn')).toEqual([BLOB_PATH(CHECKSUMS_ASSET)]);
@@ -2312,8 +2312,8 @@ describe('Q-13 mutation follow-up', () => {
       const outcome = await run();
       expect(outcome.code).toBe(1);
       expect(outcome.lines.slice(-4)).toEqual([
-        `Error: Cannot download Synora Desktop: a redirect without a valid target for ${ASSET}.`,
-        'Download Synora Desktop manually:',
+        `Error: Cannot download synora desktop: a redirect without a valid target for ${ASSET}.`,
+        'Download synora desktop manually:',
         ...MANUAL,
       ]);
       await expectNothingSaved(outcome);
@@ -2328,8 +2328,8 @@ describe('Q-13 mutation follow-up', () => {
       const outcome = await run();
       expect(outcome.code).toBe(1);
       expect(outcome.lines.slice(-4)).toEqual([
-        `Error: Cannot download Synora Desktop: HTTP 500 for ${ASSET}.`,
-        'Run the command again later, or download Synora Desktop manually:',
+        `Error: Cannot download synora desktop: HTTP 500 for ${ASSET}.`,
+        'Run the command again later, or download synora desktop manually:',
         ...MANUAL,
       ]);
     });
@@ -2469,7 +2469,7 @@ describe('Q-13 mutation follow-up', () => {
       expect(outcome.code).toBe(1);
       expect(
         outcome.lines.some((line) =>
-          /^Error: Cannot save Synora Desktop to .*synora-.*\.dmg \(no data was written\)\.$/.test(
+          /^Error: Cannot save synora desktop to .*synora-.*\.dmg \(no data was written\)\.$/.test(
             line,
           ),
         ),
@@ -2654,8 +2654,8 @@ describe('Q-13 mutation follow-up', () => {
       });
       expect(outcome.code).toBe(1);
       expect(outcome.lines.slice(-4)).toEqual([
-        `Error: Cannot save Synora Desktop to ${join(downloads, ASSET)} (EIO).`,
-        'Free some disk space or make the folder writable, then run the command again, or download Synora Desktop manually:',
+        `Error: Cannot save synora desktop to ${join(downloads, ASSET)} (EIO).`,
+        'Free some disk space or make the folder writable, then run the command again, or download synora desktop manually:',
         ...MANUAL,
       ]);
       expect(created).toEqual([]);
@@ -2680,7 +2680,7 @@ describe('Q-13 mutation follow-up', () => {
       expect(targets).toHaveLength(1000);
       expect(targets.at(-1)).toBe(join(downloads, `synora-${VERSION}-arm64 (999).dmg`));
       expect(outcome.lines).toContain(
-        `Error: Cannot save Synora Desktop to ${join(downloads, ASSET)} (no free file name).`,
+        `Error: Cannot save synora desktop to ${join(downloads, ASSET)} (no free file name).`,
       );
       await expectNothingSaved(outcome);
     });
@@ -2711,7 +2711,7 @@ describe('Q-13 mutation follow-up', () => {
       expect(outcome.code).toBe(1);
       expect(closed).toEqual([join(downloads, ASSET)]);
       expect(outcome.lines).toContain(
-        `Error: Cannot save Synora Desktop to ${join(downloads, ASSET)} (EIO).`,
+        `Error: Cannot save synora desktop to ${join(downloads, ASSET)} (EIO).`,
       );
       await expectNothingSaved(outcome);
     });
@@ -2757,7 +2757,7 @@ describe('Q-13 mutation follow-up', () => {
       expect(outcome.code).toBe(1);
       expect(outcome.lines.slice(-4)).toEqual([
         `Error: verification failed for ${join(downloads, ASSET)}: the copy does not match the verified download. The copy was deleted.`,
-        'Run the command again, or download Synora Desktop manually:',
+        'Run the command again, or download synora desktop manually:',
         ...MANUAL,
       ]);
     });

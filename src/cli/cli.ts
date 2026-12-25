@@ -60,26 +60,26 @@ Commands:
   isolated <directory>               list notes without links
   components <directory>             list weakly connected components
   cycles <directory>                 show one directed cycle, if any
-  visualize <directory>              open <directory> in Synora Desktop, in Graph View
-  open [directory]                   open <directory> as the vault in Synora Desktop
+  visualize <directory>              open <directory> in synora desktop, in Graph View
+  open [directory]                   open <directory> as the vault in synora desktop
                                      (also: open --dir <directory>); without a directory,
-                                     show the welcome screen, or bring a running Synora
-                                     Desktop to the front
+                                     show the welcome screen, or bring a running synora
+                                     desktop to the front
 
 Notes are identified by their path relative to <directory>, e.g. CS/Algorithms.md.
 Every command builds the graph from <directory> again; nothing is stored between runs.
 
-Synora Desktop is taken from SYNORA_DESKTOP_PATH (an app or executable), a built
+synora desktop is taken from SYNORA_DESKTOP_PATH (an app or executable), a built
 repository checkout, or the first compatible app of /Applications/synora.app and
 ~/Applications/synora.app on macOS, or /opt/synora/synora-desktop on Linux.
-open and visualize return once Synora Desktop has started or the request has been
-passed to the running Synora Desktop. Exit 0 does not mean the folder was opened:
+open and visualize return once synora desktop has started or the request has been
+passed to the running synora desktop. Exit 0 does not mean the folder was opened:
 the app may ask about unsaved changes and reports problems in its own window.
 
 Options:
   -h, --help                         show this help
 
-Exit codes: 0 success, 1 error, 2 usage error, 69 Synora Desktop not available.`;
+Exit codes: 0 success, 1 error, 2 usage error, 69 synora desktop not available.`;
 
 type Command = (engine: SynoraEngine, output: CliOutput, args: string[]) => void;
 

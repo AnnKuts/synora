@@ -10,7 +10,7 @@ The npm package is planned for v0.2.0-beta.0 and is not published yet. Once it
 is, install it in your project:
 
 ```sh
-npm install synora
+npm install synora@beta
 ```
 
 - Node.js 22.12 or newer (`engines.node` is `>=22.12.0`). CI checks the package

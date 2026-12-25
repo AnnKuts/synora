@@ -609,7 +609,7 @@ published yet.
 - **AC-25.4**: An installed app is started detached without
   `ELECTRON_RUN_AS_NODE`. The CLI waits up to 1.5 s: if the app is still
   running or exited with `0` (hand-off), it exits `0`; a spawn failure or an
-  early non-zero exit or signal gives `Cannot start Synora Desktop: …`, the
+  early non-zero exit or signal gives `Cannot start synora desktop: …`, the
   reason, a platform hint and exit `1`. The CLI never waits for the window to
   close.
 - **AC-25.5**: A second launch passes its request to the running app and exits
@@ -640,7 +640,7 @@ published yet.
 - **AC-27.1**: On an interactive terminal, on a supported platform, with the
   app missing or every installed app too old, the CLI reads the release tagged
   `v<cliVersion>`, shows version, platform, file and size, and asks
-  `Download Synora Desktop? (Y/n)`. Empty input means yes.
+  `Download synora desktop? (Y/n)`. Empty input means yes.
 - **AC-27.2**: Declining downloads nothing, prints the release URL and exits
   `69`.
 - **AC-27.3**: Accepting downloads the asset to a private temporary directory
