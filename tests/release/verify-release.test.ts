@@ -361,6 +361,43 @@ describe('command line', () => {
     ]);
   });
 
+  it('exits 3 with the retry time when the API answers 403 with x-ratelimit-remaining: 0', async () => {
+    routes.set(`/repos/AnnKuts/synora/releases/tags/${TAG}`, (respond) =>
+      respond(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1798200000' }, Buffer.from('{"message":"API rate limit exceeded"}')),
+    );
+    const result = await run([TAG, '--api', origin, '--metadata-only']);
+    expect(result.code).toBe(3);
+    expect(result.err).toEqual([
+      `rate limited, retry after 2026-12-25T12:00:00.000Z (HTTP 403 from ${origin}/repos/AnnKuts/synora/releases/tags/${TAG})`,
+    ]);
+    expect(objectRequests()).toEqual([]);
+  });
+
+  it('exits 3 with the retry time when the API answers 429 with retry-after', async () => {
+    routes.set(`/repos/AnnKuts/synora/releases/tags/${TAG}`, (respond) => respond(429, { 'retry-after': '120' }));
+    const before = Date.now();
+    const result = await run([TAG, '--api', origin, '--metadata-only']);
+    const after = Date.now();
+    expect(result.code).toBe(3);
+    expect(result.err).toHaveLength(1);
+    const match = /^rate limited, retry after (\S+) \(HTTP 429 from (\S+)\)$/.exec(result.err[0] ?? '');
+    expect(match?.[2]).toBe(`${origin}/repos/AnnKuts/synora/releases/tags/${TAG}`);
+    const retryAt = Date.parse(match?.[1] ?? '');
+    expect(retryAt).toBeGreaterThanOrEqual(Math.floor(before / 1000) * 1000 + 120_000 - 1000);
+    expect(retryAt).toBeLessThanOrEqual(after + 120_000);
+  });
+
+  it('exits 3 when an asset download is rate limited, and 1 for a 403 that is not a rate limit', async () => {
+    routes.set('/objects/SHA256SUMS.txt', (respond) => respond(429, { 'retry-after': 'Fri, 25 Dec 2026 14:00:00 GMT' }));
+    const limited = await run([TAG, '--api', origin, '--metadata-only']);
+    expect(limited.code).toBe(3);
+    expect(limited.err).toEqual([`rate limited, retry after 2026-12-25T14:00:00.000Z (HTTP 429 from ${origin}/objects/SHA256SUMS.txt)`]);
+    routes.set(`/repos/AnnKuts/synora/releases/tags/${TAG}`, (respond) => respond(403, { 'x-ratelimit-remaining': '12' }));
+    const forbidden = await run([TAG, '--api', origin, '--metadata-only']);
+    expect(forbidden.code).toBe(1);
+    expect(forbidden.err).toEqual([`FAIL: release lookup for ${TAG} returned HTTP 403`]);
+  });
+
   it('exits 2 on bad arguments without any request', async () => {
     for (const argv of [[], ['v1'], [TAG, '--unknown'], [TAG, '--tarball'], [TAG, '--draft'], [TAG, '--release-json', 'x.json'], [TAG, '--release-json', 'x', '--local-dir', 'y', '--metadata-only']]) {
       const result = await run(argv);

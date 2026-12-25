@@ -14,6 +14,32 @@ export const DOWNLOAD_HOSTS = Object.freeze([
 ]);
 export const MAX_REDIRECTS = 5;
 export const MAX_SUMS_BYTES = 65_536;
+export const EXIT_RATE_LIMITED = 3;
+
+export class RateLimitError extends Error {
+  constructor(retryAt, status, url) {
+    super(`rate limited, retry after ${retryAt} (HTTP ${status} from ${url})`);
+    this.name = 'RateLimitError';
+    this.retryAt = retryAt;
+    this.status = status;
+  }
+}
+
+export function rateLimitRetryAt(status, headers, now = Date.now()) {
+  const retryAfter = headers.get('retry-after');
+  const remaining = headers.get('x-ratelimit-remaining');
+  const limited = status === 429 || (status === 403 && (remaining === '0' || retryAfter !== null));
+  if (!limited) return undefined;
+  if (retryAfter !== null) {
+    const trimmed = retryAfter.trim();
+    if (/^\d+$/.test(trimmed)) return new Date(now + Number(trimmed) * 1000).toISOString();
+    const date = Date.parse(trimmed);
+    if (!Number.isNaN(date)) return new Date(date).toISOString();
+  }
+  const reset = headers.get('x-ratelimit-reset');
+  if (reset !== null && /^\d+$/.test(reset.trim())) return new Date(Number(reset.trim()) * 1000).toISOString();
+  return 'an unknown time';
+}
 
 const TAG_PATTERN = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)$/;
 const SUMS_LINE = /^([0-9a-f]{64}) [ *](.+)$/;
@@ -159,6 +185,11 @@ async function request(fetchImpl, startUrl, apiOrigin, headers) {
       url = new URL(location, url);
       continue;
     }
+    const retryAt = rateLimitRetryAt(response.status, response.headers);
+    if (retryAt !== undefined) {
+      await response.body?.cancel();
+      throw new RateLimitError(retryAt, response.status, url.href);
+    }
     return { response, url };
   }
   throw new Error(`more than ${MAX_REDIRECTS} redirects for ${startUrl}`);
@@ -254,6 +285,7 @@ export async function verifyPublicRelease({
         problems.push(`asset ${asset.name} size ${asset.size} differs from downloaded ${result.size}`);
       }
     } catch (error) {
+      if (error instanceof RateLimitError) throw error;
       problems.push(error instanceof Error ? error.message : String(error));
     }
   }
@@ -306,7 +338,8 @@ export function verifyLocalRelease({ tag, releaseJson, localDir, expectDraft = f
 
 const USAGE = `usage:
   verify-release.mjs <tag> [--metadata-only] [--tarball <file>] [--download-dir <dir>] [--require-immutable] [--repo <owner/name>] [--api <url>]
-  verify-release.mjs <tag> --release-json <file> --local-dir <dir> [--draft]`;
+  verify-release.mjs <tag> --release-json <file> --local-dir <dir> [--draft]
+exit codes: 0 verified, 1 problems found, 2 bad arguments, 3 rate limited (transient, retry later)`;
 
 export function parseArgs(argv) {
   const options = { metadataOnly: false, draft: false, requireImmutable: false };
@@ -371,6 +404,10 @@ export async function main(argv, { fetchImpl = fetch, out = console.log, err = c
       });
     }
   } catch (error) {
+    if (error instanceof RateLimitError) {
+      err(error.message);
+      return EXIT_RATE_LIMITED;
+    }
     err(`FAIL: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   }

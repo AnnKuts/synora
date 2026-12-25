@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 interface Step {
+  id?: string;
   name?: string;
   uses?: string;
   run?: string;
@@ -15,8 +16,10 @@ interface Job {
   name?: string;
   needs?: string | string[];
   if?: string;
+  'runs-on'?: string;
+  'timeout-minutes'?: number;
   permissions?: Record<string, string>;
-  strategy?: { matrix?: unknown };
+  strategy?: { matrix?: { include?: Record<string, string>[] } };
   env?: Record<string, string>;
   steps: Step[];
 }
@@ -94,6 +97,14 @@ describe('release workflow', () => {
     const built = job(release, 'build-linux');
     const checked = job(ci, 'linux-desktop');
     expect(built.strategy).toEqual(checked.strategy);
+    expect(built['runs-on']).toBe(checked['runs-on']);
+    expect(built['timeout-minutes']).toBe(checked['timeout-minutes']);
+    const runners = (entry: Job): string[] =>
+      (entry.strategy?.matrix?.include ?? []).map((row) => (entry['runs-on'] ?? '').replace('${{ matrix.runner }}', row.runner ?? ''));
+    expect(runners(built)).toEqual(['ubuntu-24.04', 'ubuntu-24.04-arm']);
+    expect(runners(built)).toEqual(runners(checked));
+    expect(checked.steps[0]?.with).toBeUndefined();
+    expect(built.steps[0]?.with).toEqual({ ref: '${{ github.sha }}', 'persist-credentials': false });
     expect({ ...built.env, COMMIT: undefined }).toEqual({ ...checked.env, COMMIT: undefined });
     expect(built.env?.COMMIT).toBe('${{ github.sha }}');
     expect(built.steps[0]?.uses).toBe(checked.steps[0]?.uses);
@@ -127,6 +138,63 @@ describe('release workflow', () => {
     expect(publishScript).toContain('-F draft=false');
   });
 
+  it('passes GH_TOKEN only to the publish steps that run gh, never at job level', () => {
+    const publish = job(release, 'publish');
+    expect(publish.env).not.toHaveProperty('GH_TOKEN');
+    const runsGh = (step: Step): boolean => /(^|[\s;&|(])gh\s/m.test(step.run ?? '');
+    const withGh = publish.steps.filter(runsGh).map((step) => step.name);
+    expect(withGh).toEqual([
+      'Find an existing release for the tag',
+      'Create the draft release, or reuse the existing draft and drop its assets',
+      'Upload every asset to the draft by its release id',
+      'Read back size and digest of every asset and compare them with the local files and SHA256SUMS.txt',
+      'Publish the draft',
+    ]);
+    for (const step of publish.steps) {
+      const label = step.name ?? step.uses ?? '';
+      if (runsGh(step)) expect(step.env?.GH_TOKEN, label).toBe('${{ secrets.GITHUB_TOKEN }}');
+      else expect(step.env ?? {}, label).not.toHaveProperty('GH_TOKEN');
+    }
+    for (const [id, entry] of Object.entries(release.jobs)) {
+      if (id === 'publish') continue;
+      expect(entry.env ?? {}, id).not.toHaveProperty('GH_TOKEN');
+      for (const step of entry.steps) {
+        expect(runsGh(step), `${id}: ${step.name ?? step.uses ?? ''}`).toBe(false);
+        expect(step.env ?? {}, `${id}: ${step.name ?? step.uses ?? ''}`).not.toHaveProperty('GH_TOKEN');
+      }
+    }
+  });
+
+  it('uploads the assets to the draft by its release id through the REST upload endpoint', () => {
+    const steps = job(release, 'publish').steps;
+    const upload = steps.find((step) => step.name === 'Upload every asset to the draft by its release id');
+    expect(upload?.env?.RELEASE_ID).toBe('${{ steps.draft.outputs.id }}');
+    expect(upload?.run).toContain('[[ "$RELEASE_ID" =~ ^[0-9]+$ ]]');
+    expect(upload?.run).toContain('[[ "$name" =~ ^[A-Za-z0-9._-]+$ ]]');
+    expect(upload?.run).toContain('gh api --method POST -H "Content-Type: application/octet-stream" --input "$file"');
+    expect(upload?.run).toContain('"https://uploads.github.com/repos/${GH_REPO}/releases/${RELEASE_ID}/assets?name=${name}"');
+    expect(steps.findIndex((step) => step.id === 'draft')).toBeLessThan(steps.indexOf(upload as Step));
+    for (const step of steps) expect(step.run ?? '').not.toContain('gh release');
+  });
+
+  it('treats a rate-limited completeness check (exit 3) as transient and keeps «publish a new version» for real gaps', () => {
+    const steps = job(release, 'publish').steps;
+    const state = steps.find((step) => step.id === 'state')?.run ?? '';
+    expect(state).toContain('node tools/release/verify-release.mjs "$TAG" --metadata-only --repo "$GH_REPO" || code=$?');
+    const transient = state.indexOf('if [ "$code" -eq 3 ]; then');
+    const rateMessage = state.indexOf('rate limited (see the retry time above). This is transient: rerun this job later.');
+    const newVersion = state.indexOf('publish a new version');
+    expect(transient).toBeGreaterThan(-1);
+    expect(rateMessage).toBeGreaterThan(transient);
+    expect(newVersion).toBeGreaterThan(rateMessage);
+    expect(state.slice(transient, newVersion)).toContain('exit 1');
+    expect(state.match(/publish a new version/g)).toHaveLength(1);
+    const check = steps.find((step) => step.name === 'Check the public release without authentication')?.run ?? '';
+    expect(check).toContain('|| code=$?');
+    expect(check).toContain('if [ "$code" -eq 3 ]; then');
+    expect(check).toContain('rate limited');
+  });
+
   it('publishes to npm only the release tarball artifact, with provenance, after the public release check', () => {
     const steps = job(release, 'npm-publish').steps;
     const check = steps.findIndex((step) => step.run?.includes('verify-release.mjs "$TAG" --metadata-only'));
@@ -138,5 +206,9 @@ describe('release workflow', () => {
       'npm publish "$RUNNER_TEMP/npm/synora-${VERSION}.tgz" --tag "$NPM_TAG" --provenance --access public',
     );
     expect(steps.find((step) => step.uses?.startsWith('actions/download-artifact@'))?.with?.name).toBe('release-npm');
+    const setup = steps.find((step) => step.uses?.startsWith('actions/setup-node@'));
+    expect(setup?.with).toEqual({ 'node-version': 24 });
+    for (const step of steps) expect(step.env ?? {}).not.toHaveProperty('NODE_AUTH_TOKEN');
+    expect(job(release, 'npm-publish').env ?? {}).not.toHaveProperty('NODE_AUTH_TOKEN');
   });
 });

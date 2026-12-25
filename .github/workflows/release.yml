@@ -368,7 +368,6 @@ jobs:
       TAG: ${{ github.ref_name }}
       VERSION: ${{ needs.validate.outputs.version }}
       PRERELEASE: ${{ needs.validate.outputs.prerelease }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -380,6 +379,8 @@ jobs:
           node-version: 24
       - name: Find an existing release for the tag
         id: state
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           gh api --paginate "repos/${GH_REPO}/releases?per_page=100" \
@@ -401,12 +402,18 @@ jobs:
             echo "state=draft" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if node tools/release/verify-release.mjs "$TAG" --metadata-only --repo "$GH_REPO"; then
+          code=0
+          node tools/release/verify-release.mjs "$TAG" --metadata-only --repo "$GH_REPO" || code=$?
+          if [ "$code" -eq 0 ]; then
             echo "::notice::Release ${TAG} is already published and complete; nothing is changed"
             echo "state=complete" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "::error::Release ${TAG} is published but failed the public completeness check above. A published release is never modified here (immutable releases); rerun later if the check failed for a transient reason, otherwise publish a new version."
+          if [ "$code" -eq 3 ]; then
+            echo "::error::Release ${TAG} is published, but the public completeness check was rate limited (see the retry time above). This is transient: rerun this job later. Nothing was changed."
+            exit 1
+          fi
+          echo "::error::Release ${TAG} is published but failed the public completeness check above (exit ${code}). A published release is never modified here (immutable releases); publish a new version."
           exit 1
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: steps.state.outputs.state != 'complete'
@@ -443,6 +450,7 @@ jobs:
         id: draft
         if: steps.state.outputs.state != 'complete'
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           STATE: ${{ steps.state.outputs.state }}
           EXISTING_ID: ${{ steps.state.outputs.id }}
         run: |
@@ -463,12 +471,25 @@ jobs:
             done < "$RUNNER_TEMP/old-assets.txt"
           fi
           echo "id=${id}" >> "$GITHUB_OUTPUT"
-      - name: Upload every asset to the draft
+      - name: Upload every asset to the draft by its release id
         if: steps.state.outputs.state != 'complete'
-        run: gh release upload "$TAG" assets/* --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ steps.draft.outputs.id }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
+          for file in assets/*; do
+            name="$(basename "$file")"
+            [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]]
+            gh api --method POST -H "Content-Type: application/octet-stream" --input "$file" \
+              "https://uploads.github.com/repos/${GH_REPO}/releases/${RELEASE_ID}/assets?name=${name}" \
+              --jq '.name + " " + (.size | tostring) + " " + .state'
+          done
       - name: Read back size and digest of every asset and compare them with the local files and SHA256SUMS.txt
         if: steps.state.outputs.state != 'complete'
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_ID: ${{ steps.draft.outputs.id }}
         run: |
           set -euo pipefail
@@ -484,6 +505,7 @@ jobs:
       - name: Publish the draft
         if: steps.state.outputs.state != 'complete'
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_ID: ${{ steps.draft.outputs.id }}
         run: gh api --method PATCH "repos/${GH_REPO}/releases/${RELEASE_ID}" -F draft=false --jq '.html_url'
       - name: Check the public release without authentication
@@ -491,8 +513,14 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in 1 2 3 4 5 6; do
-            if node tools/release/verify-release.mjs "$TAG" --metadata-only --repo "$GH_REPO"; then
+            code=0
+            node tools/release/verify-release.mjs "$TAG" --metadata-only --repo "$GH_REPO" || code=$?
+            if [ "$code" -eq 0 ]; then
               exit 0
+            fi
+            if [ "$code" -eq 3 ]; then
+              echo "::error::The release ${TAG} is published, but the public check was rate limited (see the retry time above). This is transient: rerun this job later; it skips a complete release."
+              exit 1
             fi
             sleep 10
           done
@@ -520,7 +548,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-npm
