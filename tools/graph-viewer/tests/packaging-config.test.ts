@@ -8,7 +8,6 @@ const config = parse(source) as Record<string, unknown>;
 const pkg = JSON.parse(await readFile('package.json', 'utf8')) as Record<string, unknown>;
 const mac = config['mac'] as Record<string, unknown>;
 const linux = config['linux'] as Record<string, unknown>;
-const appImage = config['appImage'] as Record<string, unknown>;
 const deb = config['deb'] as Record<string, unknown>;
 
 describe('macOS packaging settings (AUD-09, AUD-10)', () => {
@@ -49,11 +48,11 @@ describe('launch protocol file for every platform (AC-28.2)', () => {
 });
 
 describe('Linux x64 packaging settings (FR-28, NFR-23)', () => {
-  it('builds an AppImage and a deb for x64 only', () => {
-    expect(linux['target']).toEqual([
-      { target: 'AppImage', arch: 'x64' },
-      { target: 'deb', arch: 'x64' },
-    ]);
+  it('builds only a deb for x64; the AppImage is deferred (Q-L1 fallback)', () => {
+    expect(linux['target']).toEqual([{ target: 'deb', arch: 'x64' }]);
+    expect(config).not.toHaveProperty('appImage');
+    expect(config).not.toHaveProperty('toolsets');
+    expect(source).not.toMatch(/appimage/i);
   });
 
   it('names the executable and the deb package synora-desktop, never synora (AC-28.1)', () => {
@@ -68,8 +67,7 @@ describe('Linux x64 packaging settings (FR-28, NFR-23)', () => {
     expect(deb['depends']).toEqual(expect.arrayContaining(['libgtk-3-0', 'libnss3', 'libxss1']));
   });
 
-  it('names the release assets as FR-28 requires', () => {
-    expect(appImage['artifactName']).toBe('synora-desktop-${version}-linux-x64.${ext}');
+  it('names the deb release asset as FR-28 requires', () => {
     expect(deb['artifactName']).toBe('synora-desktop_${version}_amd64.${ext}');
   });
 
@@ -80,14 +78,9 @@ describe('Linux x64 packaging settings (FR-28, NFR-23)', () => {
     });
   });
 
-  it('uses the static AppImage runtime with gzip SquashFS', () => {
-    expect(config['toolsets']).toEqual({ appimage: '1.0.3' });
-    expect(appImage['compression']).toBe('gzip');
-  });
-
   it('never turns the Chromium sandbox off (NFR-23)', () => {
     expect(source).not.toMatch(/no-sandbox/);
-    for (const section of [linux, appImage, deb]) {
+    for (const section of [linux, deb]) {
       expect(section).not.toHaveProperty('executableArgs');
     }
   });

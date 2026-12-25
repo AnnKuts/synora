@@ -96,18 +96,17 @@ jobs:
       - name: Install the test tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb xauth squashfs-tools binutils file
+          sudo apt-get install -y -qq xvfb xauth binutils
       - run: npm ci
-      - name: Package the Linux AppImage and deb
+      - name: Package the Linux deb
         run: npm run package:desktop:linux
       - name: Locate the artifacts
         run: |
           version="$(node -p "require('./package.json').version")"
-          echo "APPIMAGE=$PWD/release/synora-desktop-${version}-linux-x64.AppImage" >> "$GITHUB_ENV"
           echo "DEB=$PWD/release/synora-desktop_${version}_amd64.deb" >> "$GITHUB_ENV"
           echo "PROTOCOL={\"protocol\":1,\"version\":\"${version}\"}" >> "$GITHUB_ENV"
-          echo "PROBE=$RUNNER_TEMP/probe" >> "$GITHUB_ENV"
           ls -l release
+          if ls release/*.AppImage 2>/dev/null; then exit 1; fi
       - name: Inspect the deb (name, paths, desktop entry, AppArmor profile, protocol file)
         run: |
           set -eux
@@ -136,84 +135,19 @@ jobs:
           grep -q 'userns,' "$root/opt/synora/resources/apparmor-profile"
           grep -q "update-alternatives --install '/usr/bin/synora-desktop' 'synora-desktop' '/opt/synora/synora-desktop'" "$root/DEBIAN/postinst"
           if grep -rn -e '--no-sandbox' "$desktop" "$root/DEBIAN"; then exit 1; fi
-      - name: Inspect the AppImage (runtime, SquashFS, desktop entry, protocol file, sizes, digest cost)
-        run: |
-          set -eux
-          mkdir -p "$PROBE"
-          ls -l "$APPIMAGE" "$DEB"
-          offset="$(python3 -c 'import struct,sys; h=open(sys.argv[1],"rb").read(64); print(struct.unpack_from("<Q",h,40)[0]+struct.unpack_from("<H",h,58)[0]*struct.unpack_from("<H",h,60)[0])' "$APPIMAGE")"
-          echo "runtime size (SquashFS offset): $offset"
-          head -c "$offset" "$APPIMAGE" > "$PROBE/runtime"
-          file "$PROBE/runtime"
-          readelf -d "$PROBE/runtime" 2>&1 | tee "$PROBE/runtime-dynamic.txt"
-          if grep -q '(NEEDED)' "$PROBE/runtime-dynamic.txt"; then exit 1; fi
-          file "$PROBE/runtime" | grep -q 'static-pie linked'
-          "$APPIMAGE" --appimage-version
-          readelf -S -W "$PROBE/runtime"
-          for section in .upd_info .sha256_sig .sig_key; do
-            readelf -x "$section" "$PROBE/runtime" 2>/dev/null | head -4 || true
-          done
-          strings -n 8 "$PROBE/runtime" | grep -i -E 'fusermount|libfuse|extract-and-run|squashfuse' | sort -u
-          unsquashfs -s -o "$offset" "$APPIMAGE" | tee "$PROBE/superblock.txt"
-          grep -q 'Compression gzip' "$PROBE/superblock.txt"
-          squashfs_bytes="$(sed -n 's/^Filesystem size \([0-9]*\) bytes.*/\1/p' "$PROBE/superblock.txt")"
-          echo "trailing bytes after the SquashFS image: $(( $(stat -c %s "$APPIMAGE") - offset - squashfs_bytes ))"
-          unsquashfs -q -n -o "$offset" -d "$PROBE/appimage-root" "$APPIMAGE"
-          ls -la "$PROBE/appimage-root" "$PROBE/appimage-root/resources"
-          cat "$PROBE/appimage-root/synora-desktop.desktop" "$PROBE/appimage-root/AppRun"
-          grep -qx 'Name=Synora' "$PROBE/appimage-root/synora-desktop.desktop"
-          grep -qx 'StartupWMClass=synora' "$PROBE/appimage-root/synora-desktop.desktop"
-          if grep -rn -e '--no-sandbox' "$PROBE/appimage-root/synora-desktop.desktop" "$PROBE/appimage-root/AppRun"; then exit 1; fi
-          test "$(cat "$PROBE/appimage-root/resources/launch-protocol.json")" = "$PROTOCOL"
-          grep -abo "$PROTOCOL" "$APPIMAGE" || echo "the protocol JSON is not stored uncompressed in the AppImage"
-          time sha256sum "$APPIMAGE"
-          time sha256sum "$DEB"
-          node -e "const c=require('node:crypto'),f=require('node:fs');const t=process.hrtime.bigint();c.createHash('sha256').update(f.readFileSync(process.argv[1])).digest('hex');console.log('node sha256 ms',Number(process.hrtime.bigint()-t)/1e6)" "$APPIMAGE"
-      - name: Record the glibc floor and the FUSE and namespace settings of the runner
+      - name: Record the glibc floor, the size and digest cost of the deb, and the namespace settings of the runner
         run: |
           set -x
           ldd --version | head -1
-          objdump -T "$PROBE/appimage-root/synora-desktop" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -3
-          for lib in "$PROBE"/appimage-root/*.so*; do echo "$lib $(objdump -T "$lib" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"; done
-          ls -l /dev/fuse || true
-          command -v fusermount fusermount3 || true
-          ldconfig -p | grep -i fuse || true
+          objdump -T "$RUNNER_TEMP/deb-root/opt/synora/synora-desktop" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -3
+          for lib in "$RUNNER_TEMP"/deb-root/opt/synora/*.so* "$RUNNER_TEMP/deb-root/opt/synora/chrome-sandbox" "$RUNNER_TEMP/deb-root/opt/synora/chrome_crashpad_handler"; do echo "$lib $(objdump -T "$lib" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"; done
+          ls -l "$DEB" "$RUNNER_TEMP/deb-root/opt/synora/synora-desktop"
+          time sha256sum "$DEB"
           cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns /proc/sys/kernel/unprivileged_userns_clone /proc/sys/user/max_user_namespaces 2>&1 || true
-      - name: Blocker evidence - AppImage with user namespaces restricted by AppArmor must not run unsandboxed
-        continue-on-error: true
-        run: |
-          set -x
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
-          if unshare -Ur true; then echo "unshare -Ur: allowed"; else echo "unshare -Ur: denied"; fi
-          profile="$(mktemp -d)"
-          xvfb-run -a "$APPIMAGE" --user-data-dir="$profile" --dir "$PWD/examples/notes" > "$PROBE/restricted.log" 2>&1 &
-          runner=$!
-          for second in $(seq 1 60); do
-            if grep -q 'synora: 7 notes' "$PROBE/restricted.log" || ! kill -0 "$runner" 2>/dev/null; then break; fi
-            sleep 1
-          done
-          sleep 3
-          ps -eo pid,ppid,args | grep -F -- "$profile" | grep -v grep | cut -c1-220 | tee "$PROBE/restricted-ps.txt" || true
-          ps -eo pid,args | grep -F synora-desktop | grep -v grep | cut -c1-220 | tee -a "$PROBE/restricted-ps.txt" || true
-          pkill -f -- "$profile" || true
-          kill "$runner" 2>/dev/null || true
-          code=0
-          wait "$runner" || code=$?
-          cat "$PROBE/restricted.log"
-          echo "xvfb-run exit code: $code"
-          rm -rf "$profile"
-          if grep -q -e '--no-sandbox' "$PROBE/restricted-ps.txt"; then
-            echo "::error::the AppImage started with --no-sandbox while user namespaces were restricted (added by the electron-builder AppRun)"
-            exit 1
-          fi
-          if grep -q 'synora: 7 notes' "$PROBE/restricted.log"; then
-            echo "::error::the AppImage reported the vault while user namespaces were restricted"
-            exit 1
-          fi
-          grep -i 'sandbox' "$PROBE/restricted.log"
       - name: Install the deb on the runner (AppArmor restriction on) and run the packaged smoke
         run: |
           set -eux
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
           sudo apt-get install -y -qq "$DEB"
           ls -l /usr/bin/synora-desktop /opt/synora/chrome-sandbox /etc/apparmor.d/synora-desktop
           test "$(readlink -f /usr/bin/synora-desktop)" = /opt/synora/synora-desktop
@@ -232,46 +166,11 @@ jobs:
           case "$(command -v synora)" in /usr/bin/*) exit 1 ;; esac
           synora --help
           synora build "$PWD/examples/notes"
-      - name: AppImage with user namespaces allowed runs sandboxed (packaged smoke)
+      - name: Run Electron note management E2E under Xvfb (user namespaces allowed for the unpackaged Electron)
         run: |
-          set -x
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          xvfb-run -a ./tools/release/verify-linux-app.sh "$APPIMAGE" "$PROBE/appimage-root/resources"
-      - name: Run Electron note management E2E under Xvfb
-        run: xvfb-run -a npm run test:e2e:electron
+          xvfb-run -a npm run test:e2e:electron
         timeout-minutes: 5
-      - name: AppImage runtime needs no libfuse but needs kernel FUSE and fusermount
-        run: |
-          set -x
-          printf '%s\n' 'FROM ubuntu:24.04' 'RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb xauth libgtk-3-0t64 libnss3 libxss1 libxtst6 libatspi2.0-0t64 libsecret-1-0 libasound2t64 libgbm1 libnotify4 >/dev/null && useradd -m tester' | docker build -q -t synora-appimage-probe -
-          cp "$APPIMAGE" "$PROBE/app.AppImage"
-          run() {
-            label="$1"; shift
-            set +e
-            timeout 300 docker run --rm --security-opt seccomp=unconfined "$@" -v "$PWD:/w:ro" -v "$PROBE:/probe:ro" synora-appimage-probe bash -c '
-              if [ -n "${EXTRA_PACKAGES:-}" ]; then apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $EXTRA_PACKAGES >/dev/null; fi
-              ldconfig -p | grep -i fuse || echo "no libfuse in the image"
-              command -v fusermount fusermount3 || echo "no fusermount in the image"
-              ls -l /dev/fuse 2>&1
-              su tester -c "cd /w && xvfb-run -a env ${APPIMAGE_ENV:-} ./tools/release/verify-linux-app.sh /probe/app.AppImage /probe/appimage-root/resources"
-            ' > "$PROBE/fuse-$label.log" 2>&1
-            code=$?
-            set -e
-            cat "$PROBE/fuse-$label.log"
-            echo "FUSE probe $label: exit code $code"
-            eval "code_$label=$code"
-          }
-          run no_device
-          run extract_and_run -e APPIMAGE_ENV=APPIMAGE_EXTRACT_AND_RUN=1
-          run device_without_fusermount --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined
-          run device_with_fuse3 --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined -e EXTRA_PACKAGES=fuse3
-          echo "no_device=$code_no_device extract_and_run=$code_extract_and_run device_without_fusermount=$code_device_without_fusermount device_with_fuse3=$code_device_with_fuse3"
-          grep -q 'Cannot mount AppImage' "$PROBE/fuse-no_device.log"
-          grep -q 'No suitable fusermount binary' "$PROBE/fuse-device_without_fusermount.log"
-          test "$code_no_device" -ne 0
-          test "$code_device_without_fusermount" -ne 0
-          test "$code_extract_and_run" -eq 0
-          test "$code_device_with_fuse3" -eq 0
       - name: Install the deb in Ubuntu 22.04, Ubuntu 24.04 and Debian 12 containers
         run: |
           set -eux

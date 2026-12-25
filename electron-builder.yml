@@ -35,12 +35,8 @@ mac:
     SynoraLaunchProtocol: 1
 dmg:
   sign: false
-toolsets:
-  appimage: '1.0.3'
 linux:
   target:
-    - target: AppImage
-      arch: x64
     - target: deb
       arch: x64
   executableName: synora-desktop
@@ -53,9 +49,6 @@ linux:
     entry:
       Name: Synora
       StartupWMClass: synora
-appImage:
-  compression: gzip
-  artifactName: synora-desktop-${version}-linux-x64.${ext}
 deb:
   packageName: synora-desktop
   depends:

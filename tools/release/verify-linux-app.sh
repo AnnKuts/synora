@@ -2,7 +2,7 @@
 set -eu
 
 if [ "$#" -ne 2 ]; then
-  echo "usage: $0 <executable or AppImage> <resources folder>" >&2
+  echo "usage: $0 <executable> <resources folder>" >&2
   exit 2
 fi
 executable="$1"
@@ -34,7 +34,6 @@ log="$workdir/launch.log"
   cd /
   exec env -i HOME="$workdir/home" PATH=/usr/bin:/bin \
     ${DISPLAY:+DISPLAY="$DISPLAY"} ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \
-    ${APPIMAGE_EXTRACT_AND_RUN:+APPIMAGE_EXTRACT_AND_RUN="$APPIMAGE_EXTRACT_AND_RUN"} \
     "$executable" --user-data-dir="$workdir/profile" --dir "$workdir/vault" >"$log" 2>&1
 ) &
 pid=$!
