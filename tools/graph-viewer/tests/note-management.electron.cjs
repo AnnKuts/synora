@@ -357,6 +357,91 @@ async function handOffScenarios(window) {
   assert.equal(prompts, before.prompts);
 }
 
+async function snippetMenuScenario(window) {
+  window.setSize(980, 640);
+  const lines = Array.from({ length: 48 }, (_, index) => 'line ' + index).join('\n') + '\n';
+  const opened = await inRenderer(
+    window,
+    `
+    await until(() => loaded('Root copy.md'), 'Root copy.md before the snippet menu');
+    button('Edit').click();
+    await until(() => one('textarea'), 'editor for the snippet menu');
+    const original = one('textarea').value;
+    type(${JSON.stringify(lines)});
+    await new Promise((resolve) => setTimeout(resolve, 32));
+    const area = one('textarea');
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+    document.execCommand('insertText', false, '/');
+    await until(() => one('.snippet-menu'), 'snippet menu');
+    await new Promise((resolve) => setTimeout(resolve, 32));
+    const menu = one('.snippet-menu').getBoundingClientRect();
+    const editor = area.getBoundingClientRect();
+    return {
+      original,
+      value: area.value,
+      width: area.clientWidth,
+      menu: { top: menu.top, bottom: menu.bottom, left: menu.left, right: menu.right },
+      editor: { top: editor.top, bottom: editor.bottom, left: editor.left, right: editor.right },
+      above: one('.snippet-menu').style.bottom !== '' && one('.snippet-menu').style.top === '',
+    };
+  `,
+  );
+  assert.equal(opened.value, lines + '/');
+  assert.ok(opened.width < 560, 'Split editor is not narrow: ' + opened.width);
+  assert.ok(opened.above, 'menu near the bottom did not open above the caret');
+  assert.ok(
+    opened.menu.top >= Math.floor(opened.editor.top) &&
+      opened.menu.bottom <= Math.ceil(opened.editor.bottom) &&
+      opened.menu.left >= Math.floor(opened.editor.left) &&
+      opened.menu.right <= Math.ceil(opened.editor.right),
+    'menu not fully visible: ' + JSON.stringify(opened),
+  );
+  const picked = await inRenderer(
+    window,
+    `
+    const search = one('.snippet-menu input');
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(search), 'value').set.call(search, 'table');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await until(
+      () => one('.snippet-item.active .snippet-abbreviation')?.textContent === ';table',
+      ';table active',
+    );
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    await until(() => !one('.snippet-menu'), 'menu closed after Tab');
+    const area = one('textarea');
+    const selected = () => area.value.slice(area.selectionStart, area.selectionEnd) + '@' + area.selectionStart;
+    const stops = [selected()];
+    for (let step = 0; step < 4; step += 1) {
+      area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      await new Promise((resolve) => setTimeout(resolve, 16));
+      stops.push(selected());
+    }
+    return { value: area.value, stops };
+  `,
+  );
+  const start = lines.length;
+  assert.equal(picked.value, lines + '| Column | Column |\n| --- | --- |\n|  |  |\n');
+  assert.deepEqual(picked.stops, [
+    'Column@' + (start + 2),
+    'Column@' + (start + 11),
+    '@' + (start + 36),
+    '@' + (start + 39),
+    '@' + (start + 42),
+  ]);
+  window.webContents.undo();
+  const undone = await inRenderer(
+    window,
+    `
+    await until(() => !one('textarea').value.includes('Column'), 'undo of the snippet');
+    const value = one('textarea').value;
+    type(${JSON.stringify(opened.original)});
+    return value;
+  `,
+  );
+  assert.equal(undone, lines + '/');
+}
+
 let activeWindow = null;
 const cleanup = () => {
   if (activeWindow && !activeWindow.isDestroyed()) activeWindow.destroy();
@@ -390,6 +475,7 @@ app.once('browser-window-created', (_, window) => {
         'Nested.md',
       ]);
       await handOffScenarios(window);
+      await snippetMenuScenario(window);
       assert.ok(lateReads > 0, 'note reads were not delayed: the read channel name changed');
       console.log('Note management Electron scenarios passed');
       clearTimeout(guard);

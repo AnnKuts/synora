@@ -1,9 +1,15 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { type Format, formatEdit, formatForShortcut } from '../editor/format.js';
 import { caretOffset } from '../snippets/caret.js';
-import { abbreviationBefore, refusal, slashOpensMenu } from '../snippets/context.js';
+import {
+  continuation,
+  expandableAbbreviation,
+  refusal,
+  slashOpensMenu,
+} from '../snippets/context.js';
 import { SNIPPETS, type Snippet, snippetByAbbreviation } from '../snippets/definitions.js';
 import { replaceText } from '../snippets/insert-text.js';
+import { type MenuPosition, menuPlacement } from '../snippets/menu.js';
 import {
   applyEdit,
   currentStop,
@@ -14,11 +20,13 @@ import {
   textEdit,
 } from '../snippets/session.js';
 import type { TabStop } from '../snippets/template.js';
-import { expandTemplate } from '../snippets/template.js';
+import { expandTemplate, indentExpansion } from '../snippets/template.js';
 import { FormatBar } from './FormatBar.js';
 import { SnippetMenu } from './SnippetMenu.js';
 
 const MENU_WIDTH = 320;
+const MENU_HEIGHT = 320;
+const MENU_GAP = 4;
 const BAR_WIDTH = 330;
 const BAR_HEIGHT = 32;
 const LINE_HEIGHT = 20;
@@ -33,7 +41,8 @@ interface NoteEditorProps {
 interface OpenMenu {
   start: number;
   end: number;
-  position: { top: number; left: number };
+  slash: boolean;
+  position: MenuPosition;
 }
 
 interface ActiveSession {
@@ -43,6 +52,7 @@ interface ActiveSession {
 
 export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps) {
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
   useEffect(() => {
     textarea.current?.focus();
   }, []);
@@ -79,7 +89,10 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
     if (element === null) {
       return;
     }
-    const { text, stops } = expandTemplate(snippet.body);
+    const { text, stops } = indentExpansion(
+      expandTemplate(snippet.body),
+      continuation(snippet, element.value, start, end),
+    );
     setActive(null);
     replaceText(element, start, end, text);
     const session = startSession(stops, start);
@@ -91,18 +104,28 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
     }
   };
 
-  const openMenu = (start: number, end: number) => {
+  const openMenu = (start: number, end: number, slash: boolean) => {
     const element = textarea.current;
     if (element === null) {
       return;
     }
-    const caret = caretOffset(element, end);
+    const placement = menuPlacement({
+      caret: caretOffset(element, end),
+      viewport: { width: element.clientWidth, height: element.clientHeight },
+      menu: { width: MENU_WIDTH, height: MENU_HEIGHT },
+      gap: MENU_GAP,
+    });
+    const frameHeight = frame.current?.clientHeight ?? element.clientHeight;
+    const below = frameHeight - element.offsetTop - element.clientHeight;
     setMenu({
       start,
       end,
+      slash,
       position: {
-        top: Math.max(0, Math.min(caret.top + 4, element.clientHeight - 40)),
-        left: Math.max(0, Math.min(caret.left, element.clientWidth - MENU_WIDTH)),
+        ...placement,
+        left: placement.left + element.offsetLeft,
+        ...(placement.top === undefined ? {} : { top: placement.top + element.offsetTop }),
+        ...(placement.bottom === undefined ? {} : { bottom: placement.bottom + below }),
       },
     });
   };
@@ -132,7 +155,7 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
     const { selectionStart, selectionEnd } = element;
     if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'p') {
       event.preventDefault();
-      openMenu(selectionStart, selectionEnd);
+      openMenu(selectionStart, selectionEnd, false);
       return;
     }
     if (event.key === 'Escape' && active !== null) {
@@ -159,7 +182,7 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
     if (event.shiftKey || selectionStart !== selectionEnd) {
       return;
     }
-    const found = abbreviationBefore(element.value, selectionStart);
+    const found = expandableAbbreviation(element.value, selectionStart);
     const snippet = found === null ? undefined : snippetByAbbreviation(found.abbreviation);
     if (found === null || snippet === undefined) {
       return;
@@ -184,7 +207,7 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
       text.length === before.length + 1 &&
       slashOpensMenu(text, element.selectionStart)
     ) {
-      openMenu(element.selectionStart - 1, element.selectionStart);
+      openMenu(element.selectionStart - 1, element.selectionStart, true);
     }
   };
 
@@ -193,9 +216,24 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
     textarea.current?.focus();
   };
 
+  const cancelMenu = () => {
+    const element = textarea.current;
+    const opened = menu;
+    setMenu(null);
+    if (element === null || opened === null) {
+      return;
+    }
+    if (opened.slash && element.value.slice(opened.start, opened.end) === '/') {
+      replaceText(element, opened.start, opened.end, '');
+      element.setSelectionRange(opened.start, opened.start);
+    } else {
+      element.focus();
+    }
+  };
+
   const hint = active === null ? undefined : active.hints[currentStop(active.session).index];
   return (
-    <div className="note-editor-frame">
+    <div className="note-editor-frame" ref={frame}>
       {bar !== null && !readOnly && menu === null && (
         <FormatBar
           position={bar}
@@ -236,6 +274,7 @@ export function NoteEditor({ value, readOnly, label, onChange }: NoteEditorProps
             insert(snippet, start, end);
           }}
           onClose={closeMenu}
+          onCancel={cancelMenu}
         />
       )}
       {hint !== undefined && <p className="snippet-hint">{hint}</p>}

@@ -27,7 +27,7 @@ const snippet = (abbreviation: string): Snippet => {
 };
 
 describe('snippet definitions (x7)', () => {
-  it('has exactly the six agreed snippets with distinct abbreviations', () => {
+  it('has exactly the eighteen agreed snippets with distinct abbreviations (D-116)', () => {
     expect(SNIPPETS.map((s) => s.abbreviation)).toEqual([
       ';note',
       ';meta',
@@ -35,7 +35,21 @@ describe('snippet definitions (x7)', () => {
       ';todo',
       ';code',
       ';callout',
+      ';table',
+      ';img',
+      ';url',
+      ';alias',
+      ';anchor',
+      ';mark',
+      ';comment',
+      ';hidden',
+      ';quote',
+      ';hr',
+      ';ol',
+      ';h',
     ]);
+    expect(new Set(SNIPPETS.map((s) => s.abbreviation)).size).toBe(18);
+    expect(new Set(SNIPPETS.map((s) => s.id)).size).toBe(18);
   });
 
   it('hints at quoting in the aliases and tags stops of the frontmatter snippets', () => {
@@ -205,7 +219,7 @@ describe('menu filtering', () => {
     expect(filterSnippets(SNIPPETS, 'CODE').map((s) => s.id)).toEqual(['code']);
     expect(filterSnippets(SNIPPETS, ';tod').map((s) => s.id)).toEqual(['todo']);
     expect(filterSnippets(SNIPPETS, 'frontmatter').map((s) => s.id)).toEqual(['note', 'meta']);
-    expect(filterSnippets(SNIPPETS, '')).toHaveLength(6);
+    expect(filterSnippets(SNIPPETS, '')).toHaveLength(18);
     expect(filterSnippets(SNIPPETS, 'zzz')).toEqual([]);
   });
 });

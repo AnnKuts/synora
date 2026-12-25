@@ -660,7 +660,7 @@ describe('SnippetMenu (x7 S-2)', () => {
       '<div class="snippet-menu" style="top:20px;left:40px" role="dialog" aria-label="Insert a snippet">',
     );
     expect(html).toContain('placeholder="Search snippets" aria-label="Search snippets"');
-    expect(html.match(/role="option"/g)).toHaveLength(6);
+    expect(html.match(/role="option"/g)).toHaveLength(18);
     expect(html).toContain(
       'id="snippet-0" role="option" aria-selected="true" aria-disabled="false" class="snippet-item active"',
     );
@@ -680,6 +680,45 @@ describe('SnippetMenu (x7 S-2)', () => {
     expect(html).toContain(
       '<span class="snippet-description">The note already has frontmatter.</span>',
     );
+  });
+});
+
+describe('SnippetMenu placement and active entry (DST-S1)', () => {
+  it('renders the flipped, width-capped position from menuPlacement as inline style', () => {
+    const html = renderToStaticMarkup(
+      <SnippetMenu
+        snippets={SNIPPETS}
+        refusalOf={() => null}
+        position={{ bottom: 44, left: 0, maxWidth: 250, maxHeight: 180 }}
+        onPick={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(html).toContain(
+      '<div class="snippet-menu" style="bottom:44px;left:0;max-width:250px;max-height:180px" role="dialog"',
+    );
+  });
+
+  it('starts on the first enabled entry and points aria-activedescendant at it', () => {
+    const html = renderToStaticMarkup(
+      <SnippetMenu
+        snippets={SNIPPETS}
+        refusalOf={(snippet) => (snippet.id === 'note' ? 'Only for an empty note.' : null)}
+        position={{ top: 0, left: 0 }}
+        onPick={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(html).toContain('aria-activedescendant="snippet-1"');
+    expect(html).toContain(
+      'id="snippet-0" role="option" aria-selected="false" aria-disabled="true" class="snippet-item"',
+    );
+    expect(html).toContain(
+      'id="snippet-1" role="option" aria-selected="true" aria-disabled="false" class="snippet-item active"',
+    );
+    expect(html).not.toContain('snippet-notice');
   });
 });
 
