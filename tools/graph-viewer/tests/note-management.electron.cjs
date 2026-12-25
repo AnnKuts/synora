@@ -440,6 +440,85 @@ async function snippetMenuScenario(window) {
   `,
   );
   assert.equal(undone, lines + '/');
+  const keys = await inRenderer(
+    window,
+    `
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 32));
+    const area = one('textarea');
+    const open = async () => {
+      area.focus();
+      area.setSelectionRange(area.value.length, area.value.length);
+      document.execCommand('insertText', false, '/');
+      await until(() => one('.snippet-menu input'), 'snippet menu');
+      await pause();
+    };
+    const press = (key, shiftKey = false) =>
+      one('.snippet-menu input').dispatchEvent(
+        new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }),
+      );
+    const hover = (abbreviation) => {
+      const item = [...document.querySelectorAll('.snippet-item')].find(
+        (entry) => entry.querySelector('.snippet-abbreviation').textContent === abbreviation,
+      );
+      item.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      return item;
+    };
+    const notice = () => ({
+      text: one('.snippet-notice').textContent,
+      role: one('.snippet-notice').getAttribute('role'),
+    });
+    await until(() => area.value === ${JSON.stringify(opened.original)}, 'original text restored');
+    const original = area.value;
+    type(original + '\\n');
+    await until(() => area.value === original + '\\n', 'line for the snippet menu');
+    const base = area.value;
+    await open();
+    press('Escape');
+    await until(() => !one('.snippet-menu'), 'menu closed after Escape');
+    await pause();
+    const escaped = area.value;
+
+    await open();
+    const withSlash = area.value;
+    const note = hover(';note');
+    await until(
+      () => one('.snippet-item.active .snippet-abbreviation')?.textContent === ';note',
+      ';note active',
+    );
+    const reason = note.querySelector('.snippet-description').textContent;
+    const disabled = note.getAttribute('aria-disabled');
+    press('Enter');
+    await until(() => one('.snippet-notice'), 'notice after Enter');
+    const enter = notice();
+    const afterEnter = { open: one('.snippet-menu') !== null, value: area.value };
+    hover(';link');
+    await until(() => !one('.snippet-notice'), 'notice cleared');
+    hover(';note');
+    await until(
+      () => one('.snippet-item.active .snippet-abbreviation')?.textContent === ';note',
+      ';note active again',
+    );
+    press('Tab');
+    await until(() => one('.snippet-notice'), 'notice after Tab');
+    const tab = notice();
+    const afterTab = { open: one('.snippet-menu') !== null, value: area.value };
+    press('Tab', true);
+    await until(() => !one('.snippet-menu'), 'menu closed after Shift+Tab');
+    await pause();
+    const shiftTab = area.value;
+    type(original);
+    return { base, escaped, withSlash, reason, disabled, enter, afterEnter, tab, afterTab, shiftTab };
+  `,
+  );
+  assert.equal(keys.escaped, keys.base);
+  assert.equal(keys.withSlash, keys.base + '/');
+  assert.equal(keys.disabled, 'true');
+  assert.equal(keys.reason, 'Only for an empty note.');
+  assert.deepEqual(keys.enter, { text: keys.reason, role: 'status' });
+  assert.deepEqual(keys.tab, { text: keys.reason, role: 'status' });
+  assert.deepEqual(keys.afterEnter, { open: true, value: keys.withSlash });
+  assert.deepEqual(keys.afterTab, { open: true, value: keys.withSlash });
+  assert.equal(keys.shiftTab, keys.withSlash);
 }
 
 let activeWindow = null;

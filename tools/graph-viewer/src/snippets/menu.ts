@@ -58,7 +58,10 @@ export function moveActive(disabled: readonly boolean[], current: number, key: M
       return nearestEnabled(disabled, count - 1, -1) ?? current;
     case 'PageDown': {
       const target = Math.min(current + MENU_PAGE, count - 1);
-      return nearestEnabled(disabled, target, -1) ?? nearestEnabled(disabled, target, 1) ?? current;
+      const backward = nearestEnabled(disabled, target, -1);
+      return backward !== null && backward > current
+        ? backward
+        : (nearestEnabled(disabled, target + 1, 1) ?? backward ?? current);
     }
     case 'PageUp': {
       const target = Math.max(current - MENU_PAGE, 0);

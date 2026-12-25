@@ -1,9 +1,11 @@
-import type { Snippet } from './definitions.js';
+import { SNIPPETS, type Snippet } from './definitions.js';
 
 const FRONTMATTER_OPENING = /^---[ \t]*(\r\n|\n|\r)/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const ABBREVIATION = /(?:^|[ \t])(;[a-z]+)$/;
-const CLOSING_DELIMITER = /^---[ \t]*\r?$/;
+const CLOSING_DELIMITER = /^---[ \t]*$/;
+const LINE = /([^\r\n]*)(\r\n|\n|\r|$)/y;
+const QUOTE_MARKER = /^ {0,3}>[ \t]?/;
 const COMMENT_OPENER = /^ {0,3}%%/;
 const CONTAINER = /^( *)(?:(>)( ?)|([-+*]|\d{1,9}[.)])( {1,4}))/;
 
@@ -43,24 +45,85 @@ function frontmatterEnd(text: string): number | null {
   if (opening === null) {
     return null;
   }
-  let cursor = opening[0].length;
-  while (cursor <= text.length) {
-    const newline = text.indexOf('\n', cursor);
-    const end = newline === -1 ? text.length : newline;
-    if (CLOSING_DELIMITER.test(text.slice(cursor, end))) {
-      return end;
+  LINE.lastIndex = opening[0].length;
+  while (LINE.lastIndex < text.length) {
+    const start = LINE.lastIndex;
+    const content = (LINE.exec(text) as RegExpExecArray)[1] as string;
+    if (CLOSING_DELIMITER.test(content)) {
+      return start + content.length;
     }
-    if (newline === -1) {
-      return null;
-    }
-    cursor = newline + 1;
   }
   return null;
 }
 
-function opensCommentBlock(line: string): boolean {
-  const match = COMMENT_OPENER.exec(line);
-  return match !== null && !line.includes('%%', match[0].length);
+type ChainLink = 'quote' | number;
+
+interface CommentOpener {
+  marker: number;
+  chain: ChainLink[];
+}
+
+function commentOpener(line: string): CommentOpener | null {
+  const chain: ChainLink[] = [];
+  let rest = line;
+  for (let match = CONTAINER.exec(rest); match !== null; match = CONTAINER.exec(rest)) {
+    chain.push(match[2] === undefined ? match[0].length : 'quote');
+    rest = rest.slice(match[0].length);
+  }
+  const opener = COMMENT_OPENER.exec(rest);
+  if (opener === null || rest.includes('%%', opener[0].length)) {
+    return null;
+  }
+  return { marker: line.length - rest.length + opener[0].length - 2, chain };
+}
+
+function continued(line: string, chain: readonly ChainLink[]): string | null {
+  let rest = line;
+  for (const link of chain) {
+    if (link === 'quote') {
+      const marker = QUOTE_MARKER.exec(rest);
+      if (marker === null) {
+        return null;
+      }
+      rest = rest.slice(marker[0].length);
+    } else if (rest.trim() === '') {
+      rest = '';
+    } else if ((/^ */.exec(rest)?.[0].length ?? 0) >= link) {
+      rest = rest.slice(link);
+    } else {
+      return null;
+    }
+  }
+  return rest;
+}
+
+function commentCloser(text: string, newline: number, chain: readonly ChainLink[]): number | null {
+  for (let end = newline; end !== -1;) {
+    const start = end + 1;
+    end = text.indexOf('\n', start);
+    const line = text.slice(start, end === -1 ? text.length : end);
+    const rest = continued(line, chain);
+    if (rest === null) {
+      return null;
+    }
+    const marker = rest.indexOf('%%');
+    if (marker !== -1) {
+      return start + line.length - rest.length + marker;
+    }
+  }
+  return null;
+}
+
+function blockCloser(
+  text: string,
+  line: string,
+  newline: number,
+  lastMarker: number,
+): number | null {
+  const opener = commentOpener(line);
+  return opener === null || newline === -1 || lastMarker < newline
+    ? null
+    : commentCloser(text, newline, opener.chain);
 }
 
 export function snippetZone(text: string, position: number): SnippetZone | null {
@@ -71,17 +134,13 @@ export function snippetZone(text: string, position: number): SnippetZone | null 
   }
   const lastMarker = text.lastIndexOf('%%');
   let open: { char: string; length: number } | null = null;
-  let comment = false;
+  let visible = start;
   let cursor = bodyEnd === null ? 0 : Math.min(bodyEnd + 1, start);
   while (cursor < start) {
     const newline = text.indexOf('\n', cursor);
     const end = newline === -1 || newline > start ? start : newline;
     const line = text.slice(cursor, end);
     cursor = end + 1;
-    if (comment) {
-      comment = !line.includes('%%');
-      continue;
-    }
     const fence = FENCE.exec(line)?.[1];
     if (open !== null) {
       if (fence !== undefined && fence.charAt(0) === open.char && fence.length >= open.length) {
@@ -91,30 +150,40 @@ export function snippetZone(text: string, position: number): SnippetZone | null 
     }
     if (fence !== undefined) {
       open = { char: fence.charAt(0), length: fence.length };
-    } else if (opensCommentBlock(line) && lastMarker >= end) {
-      comment = true;
+      continue;
     }
+    const closer = blockCloser(text, line, end, lastMarker);
+    if (closer === null) {
+      continue;
+    }
+    if (closer >= start) {
+      if (closer >= position) {
+        return 'comment';
+      }
+      visible = closer + 2;
+      break;
+    }
+    const closerEnd = text.indexOf('\n', closer);
+    cursor = closerEnd === -1 ? start : closerEnd + 1;
   }
   if (open !== null) {
     return 'code';
   }
-  let visible = start;
-  if (comment) {
-    const closer = text.indexOf('%%', start);
-    if (closer >= position) {
-      return 'comment';
-    }
-    visible = closer + 2;
-  }
-  const before = text.slice(visible, position);
+  const before = text.slice(Math.min(visible, position), position);
   if (FENCE.test(before) || (before.match(/`/g)?.length ?? 0) % 2 === 1) {
     return 'code';
   }
   const newline = text.indexOf('\n', position);
   const after = text.slice(position, newline === -1 ? text.length : newline);
-  const opener = comment ? null : COMMENT_OPENER.exec(before);
-  if (opener !== null && opensCommentBlock(before + after) && lastMarker >= position) {
-    return 'comment';
+  if (visible === start) {
+    const opener = commentOpener(before + after);
+    if (
+      opener !== null &&
+      position >= start + opener.marker + 2 &&
+      blockCloser(text, before + after, newline, lastMarker) !== null
+    ) {
+      return 'comment';
+    }
   }
   const markers = before.split('%%').length - 1;
   return markers % 2 === 1 && after.includes('%%') ? 'comment' : null;
@@ -162,8 +231,22 @@ export function abbreviationBefore(text: string, caret: number): FoundAbbreviati
     : { abbreviation, start: caret - abbreviation.length, end: caret };
 }
 
-export function expandableAbbreviation(text: string, caret: number): FoundAbbreviation | null {
-  return /[a-z]/.test(text.charAt(caret)) ? null : abbreviationBefore(text, caret);
+export function expandableAbbreviation(
+  text: string,
+  caret: number,
+  snippets: readonly Snippet[] = SNIPPETS,
+): FoundAbbreviation | null {
+  const found = abbreviationBefore(text, caret);
+  if (found === null) {
+    return null;
+  }
+  const typed = found.abbreviation + (/^[a-z]*/.exec(text.slice(caret))?.[0] ?? '');
+  return snippets.some(
+    ({ abbreviation }) =>
+      abbreviation.length > found.abbreviation.length && typed.startsWith(abbreviation),
+  )
+    ? null
+    : found;
 }
 
 export function slashOpensMenu(text: string, caret: number): boolean {

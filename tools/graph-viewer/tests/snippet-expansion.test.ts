@@ -756,3 +756,95 @@ describe('DST-S1 undoable insertion and its fallback', () => {
     expect(element.value).toBe('a Xb');
   });
 });
+
+describe('DST-S1 CP-S fix round', () => {
+  it('expands a defined abbreviation followed by letters unless the caret is inside a longer one', () => {
+    expect(expandableAbbreviation(';todos', 5)?.abbreviation).toBe(';todo');
+    expect(expandableAbbreviation(';codex', 5)?.abbreviation).toBe(';code');
+    expect(expandableAbbreviation(';hello', 2)?.abbreviation).toBe(';h');
+    expect(expandableAbbreviation(';hr', 2)).toBeNull();
+    expect(expandableAbbreviation(';hidden', 2)).toBeNull();
+    expect(expandableAbbreviation(';hi', 2)?.abbreviation).toBe(';h');
+    for (const abbreviation of [';note', ';meta', ';link', ';todo', ';code', ';callout']) {
+      const end = abbreviation.length;
+      expect(expandableAbbreviation(abbreviation, end)?.abbreviation).toBe(abbreviation);
+      expect(expandableAbbreviation(`${abbreviation}xyz`, end)?.abbreviation).toBe(abbreviation);
+      expect(expandableAbbreviation(`${abbreviation} more`, end)?.abbreviation).toBe(abbreviation);
+    }
+    expect(expandableAbbreviation(';hr', 2, [snippet(';h')])?.abbreviation).toBe(';h');
+  });
+
+  it('finds comment blocks inside block quotes and list items', () => {
+    expect(snippetZone('> %%\n> x\n> %%', 7)).toBe('comment');
+    expect(snippetZone('> %%\n> x\n> %%\nafter', 18)).toBeNull();
+    expect(snippetZone('- %%\n  x\n  %%', 8)).toBe('comment');
+    expect(snippetZone('> %%\n> x\n\n> %%', 7)).toBeNull();
+    expect(snippetZone('> %%\n> x\n> %%', 4)).toBe('comment');
+  });
+
+  it('opens no block for an inline comment line and closes a block on the first following %%', () => {
+    expect(snippetZone('%%x%%\na\n%%\nb', 7)).toBeNull();
+    expect(snippetZone('p %%x%%\n%%\na\n%%\nb', 12)).toBe('comment');
+    expect(snippetZone('p %%x%%\n%%\na\n%%\nb', 17)).toBeNull();
+    expect(snippetZone('%%\na\n%%x%%\nb', 4)).toBe('comment');
+    expect(snippetZone('%%\na\n%%x%%\nb', 11)).toBeNull();
+    expect(snippetZone('```\n%%\n```\n%%\nb\n%%', 15)).toBe('comment');
+    expect(snippetZone('```\n%%\n```\nx', 11)).toBeNull();
+  });
+
+  it('agrees with the parser on comment positions', () => {
+    const samples = [
+      '> %%\n> x\n> %%',
+      '- %%\n  x\n  %%',
+      '- %%\n\n  %%\nafter',
+      '> %%\n> x\n\n> %%',
+      '%%\na\n%%x%%\nb',
+      '```\n%%\n```\n%%\nb\n%%',
+      '%%\n```\n%%\nx',
+      '%%x%%\na\n%%\nb',
+      '- a\n  - %%\n    x\n    %%\n- b',
+      '1. %%\n   x\n   %%',
+      '> - %%\n>   x\n>   %%',
+      '  %%\n  x\n  %%',
+      'a\n%%\nhidden\n%%\nafter',
+    ];
+    for (const text of samples) {
+      const spans: { start: number; end: number }[] = [];
+      const stack: unknown[] = [...parseMarkdown(text).children];
+      while (stack.length > 0) {
+        const node = stack.pop() as {
+          type: string;
+          span: { start: number; end: number };
+          children?: unknown[];
+        };
+        if (node.type === 'commentBlock' || node.type === 'comment') spans.push(node.span);
+        stack.push(...(node.children ?? []));
+      }
+      for (let position = 0; position <= text.length; position++) {
+        if (text.slice(position - 1, position + 1) === '%%') continue;
+        const inside = spans.some(({ start, end }) => position >= start + 2 && position <= end - 2);
+        expect([text, position, snippetZone(text, position) === 'comment']).toEqual([
+          text,
+          position,
+          inside,
+        ]);
+      }
+    }
+  });
+
+  it('accepts lone carriage returns in frontmatter', () => {
+    expect(snippetZone('---\rtitle: a\r---\rBody', 6)).toBe('frontmatter');
+    expect(snippetZone('---\rtitle: a\r---\rBody', 18)).toBeNull();
+    expect(snippetZone('---\r\ntitle: a\r\n---\r\nBody', 8)).toBe('frontmatter');
+    expect(snippetZone('---\r\ntitle: a\r\n---\r\nBody', 22)).toBeNull();
+  });
+
+  it('pages down past the target when only the current entry lies before it', () => {
+    const disabled = [false, true, true, true, true, true, false, true];
+    expect(moveActive(disabled, 0, 'PageDown')).toBe(6);
+    expect(moveActive([false, true, true, true, true, true, true], 0, 'PageDown')).toBe(0);
+    expect(
+      moveActive([true, false, true, true, true, true, true, true, false], 1, 'PageDown'),
+    ).toBe(8);
+  });
+});
