@@ -183,8 +183,9 @@ recent vaults and notes are never used. The script sets the window content to
 1280×800 at device scale 2, seeds the saved 2D and 3D layouts of that profile
 with topic groups, captures only the app window with
 `webContents.capturePage()`, and writes 1600×1000 PNG files with the existing
-names into `docs/assets/`. Repeated runs on the same machine produce identical
-files.
+names into `docs/assets/`. Repeated runs should produce identical files on the
+same machine; this was verified on one Mac, and 3D output may differ across
+GPUs.
 
 Options (after `--`): `--out <dir>` writes to another folder, for example to
 compare with the committed images, and `--only desktop-editor,desktop-welcome`

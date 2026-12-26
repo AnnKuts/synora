@@ -77,7 +77,7 @@ function runScene(electron, scene, settings) {
     if (result.status !== 0)
       throw new Error(`scene ${scene.name} exited with ${result.status ?? result.signal}`);
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   }
 }
 

@@ -56,6 +56,8 @@ describe('rendererFile', () => {
     `${APP_ORIGIN}/%2e%2e%2f%2e%2e%2f%2e%2e%2fetc%2fpasswd`,
     `${APP_ORIGIN}/`,
     'synora://other/desktop.html',
+    'synora://evil@app/desktop.html',
+    'synora://u:p@app/desktop.html',
     'file:///app/dist/viewer/desktop/desktop.html',
     `${APP_ORIGIN}/%E0%A4%A`,
     'not a url',
@@ -71,6 +73,7 @@ describe('graph IPC', () => {
     expect(isTrustedSender('http://localhost:5173/desktop.html', undefined)).toBe(false);
     expect(isTrustedSender('http://localhost:5174/', DEV)).toBe(false);
     expect(isTrustedSender('http://localhost:5173.evil.test/', DEV)).toBe(false);
+    expect(isTrustedSender('http://evil@localhost:5173/', DEV)).toBe(false);
     expect(isTrustedSender('https://example.com/', undefined)).toBe(false);
     expect(isTrustedSender('synora://other/desktop.html', undefined)).toBe(false);
     expect(isTrustedSender('synora-app://app/desktop.html', undefined)).toBe(false);
