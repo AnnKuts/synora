@@ -684,8 +684,11 @@ describe('release workflow', () => {
 
 const SHA = '7087d0e44c964ce308a34ae1dc226e3643a1336d';
 const RUN_ID = '123456789';
-const REHEARSAL_NAME = `rehearsal 7087d0e run ${RUN_ID}`;
-const REHEARSAL_TAG = `rehearsal-7087d0e-${RUN_ID}`;
+const RUN_ATTEMPT = '2';
+const REHEARSAL_NAME = `rehearsal 7087d0e run ${RUN_ID}.${RUN_ATTEMPT}`;
+const REHEARSAL_TAG = `rehearsal-7087d0e-${RUN_ID}-${RUN_ATTEMPT}`;
+const PREVIOUS_ATTEMPT_NAME = `rehearsal 7087d0e run ${RUN_ID}.1`;
+const PREVIOUS_ATTEMPT_TAG = `rehearsal-7087d0e-${RUN_ID}-1`;
 const VERSION = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version;
 
 interface Release {
@@ -803,6 +806,7 @@ describe('rehearsal steps against a fake gh', { timeout: 60_000 }, () => {
         GH_REPO: 'owner/repo',
         GITHUB_SHA: SHA,
         GITHUB_RUN_ID: RUN_ID,
+        GITHUB_RUN_ATTEMPT: RUN_ATTEMPT,
         GITHUB_OUTPUT: join(temp, 'runner', 'output'),
         RUNNER_TEMP: join(temp, 'runner'),
         VERSION,
@@ -820,6 +824,17 @@ describe('rehearsal steps against a fake gh', { timeout: 60_000 }, () => {
   const READ_BACK = 'Rehearsal - read back the draft, check its ownership and compare size and digest of every asset';
   const CLEANUP =
     'Rehearsal - delete the recorded draft after the ownership guards and check that nothing else changed';
+
+  function fakeSleep(): void {
+    writeFileSync(join(temp, 'bin', 'sleep'), `#!/bin/sh\necho "$@" >> "${join(temp, 'gh', 'sleeps.txt')}"\n`, {
+      mode: 0o755,
+    });
+  }
+
+  function sleeps(): string[] {
+    const file = join(temp, 'gh', 'sleeps.txt');
+    return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : [];
+  }
 
   function recordId(id: string): void {
     writeFileSync(join(temp, 'runner', 'rehearsal-release-id'), `${id}\n`);
@@ -871,10 +886,66 @@ describe('rehearsal steps against a fake gh', { timeout: 60_000 }, () => {
     expect(releases()).toEqual(published);
   });
 
+  it('names the draft by run id and attempt so a re-run attempt creates its own draft next to the previous one', () => {
+    mkdirSync(join(temp, 'work', 'docs', 'releases'), { recursive: true });
+    writeFileSync(join(temp, 'work', 'docs', 'releases', `v${VERSION}.md`), 'notes\n');
+    const previous = owned({ id: 554, name: PREVIOUS_ATTEMPT_NAME, tag_name: PREVIOUS_ATTEMPT_TAG });
+    state([...published, previous]);
+    expect(runStep(RECORD).status).toBe(0);
+    expect(runStep(DRAFT).status).toBe(0);
+    expect(releases().at(-1)).toMatchObject({ id: 555, name: REHEARSAL_NAME, tag_name: REHEARSAL_TAG });
+    const result = runStep(CLEANUP);
+    expect(result.output).toContain('Deleted the rehearsal draft 555');
+    expect(result.status).toBe(0);
+    expect(deletes()).toEqual(['repos/owner/repo/releases/555']);
+    expect(releases()).toEqual([...published, previous]);
+
+    state([...published, previous]);
+    recordId('554');
+    const foreign = runStep(CLEANUP);
+    expect(foreign.status).toBe(1);
+    expect(foreign.output).toContain('failed the ownership guards');
+    expect(deletes()).toEqual(['repos/owner/repo/releases/555']);
+  });
+
+  it('re-reads a deleted draft a bounded number of times and accepts it once it is gone', () => {
+    fakeSleep();
+    state([...published]);
+    expect(runStep(RECORD).status).toBe(0);
+    state([...published, owned()]);
+    recordId('555');
+    const result = runStep(CLEANUP, { FAKE_GH_DELETE_STALE_READS: '2' });
+    expect(result.output).toContain('still readable after DELETE (check 2 of 5)');
+    expect(result.output).toContain('Deleted the rehearsal draft 555');
+    expect(result.status).toBe(0);
+    expect(sleeps()).toEqual(['2', '2']);
+    expect(releases()).toEqual(published);
+  });
+
+  it('fails after five reads when the draft still exists after DELETE', () => {
+    fakeSleep();
+    state([...published]);
+    expect(runStep(RECORD).status).toBe(0);
+    state([...published, owned()]);
+    recordId('555');
+    const result = runStep(CLEANUP, { FAKE_GH_DELETE_KEEPS: 'true' });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('still readable after DELETE (check 5 of 5)');
+    expect(result.output).toContain('The rehearsal draft 555 still exists after DELETE');
+    expect(result.output).not.toContain('Deleted the rehearsal draft');
+    expect(sleeps()).toEqual(['2', '2', '2', '2']);
+    expect(deletes()).toEqual(['repos/owner/repo/releases/555']);
+    const reads = calls().filter(
+      (args) => args.at(-1) === 'repos/owner/repo/releases/555' && !args.includes('DELETE'),
+    );
+    expect(reads.length).toBe(6);
+  });
+
   it.each([
     ['a published release', { draft: false }],
     ['a release without the rehearsal name prefix', { name: 'v0.2.0-beta' }],
     ['another tag name', { tag_name: 'v0.2.0-beta' }],
+    ['the draft of the previous attempt of the same run', { name: PREVIOUS_ATTEMPT_NAME, tag_name: PREVIOUS_ATTEMPT_TAG }],
     ['another commit', { target_commitish: 'main' }],
   ])('deletes nothing and fails when the recorded id is %s', (_, overrides) => {
     state([...published]);
@@ -972,5 +1043,10 @@ describe('rehearsal steps against a fake gh', { timeout: 60_000 }, () => {
     expect(foreign.status).toBe(1);
     expect(foreign.output).toContain("is not this rehearsal's draft");
     expect(calls().filter((args) => args.includes('repos/owner/repo/releases/555')).length).toBe(2);
+
+    state([...published, owned({ assets, name: PREVIOUS_ATTEMPT_NAME, tag_name: PREVIOUS_ATTEMPT_TAG })]);
+    const previous = runStep(READ_BACK, { RELEASE_ID: '555' });
+    expect(previous.status).toBe(1);
+    expect(previous.output).toContain("is not this rehearsal's draft");
   });
 });
