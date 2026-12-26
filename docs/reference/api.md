@@ -76,6 +76,10 @@ npx tsc --strict --target ES2022 --module NodeNext --rootDir . demo.mts
 node demo.mjs
 ```
 
+A checkout already has TypeScript. In your own project, run
+`npm install --save-dev typescript` first; without it, `npx tsc` offers to
+install the unrelated, deprecated `tsc` package.
+
 Examples assume the [repository vaults](../guides/getting-started.md#example-vaults)
 are unchanged.
 

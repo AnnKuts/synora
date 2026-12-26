@@ -183,6 +183,8 @@ console.log(engine.getProblemLinks());
 console.log(engine.findShortestPath('Graph.md', 'Index.md'));
 ```
 
-In a checkout, run `node examples/quick-start.mjs` after building. See the
+The npm package doesn't include the example vaults, so outside a checkout
+replace `./examples/notes` with the path to your own vault. In a checkout, run
+`node examples/quick-start.mjs` after building. See the
 [TypeScript API reference](../reference/api.md) for all methods, types, error
 contracts and the stability policy.
