@@ -499,15 +499,17 @@ jobs:
         if: steps.state.outputs.state != 'complete'
         with:
           pattern: release-*
-          path: artifacts
+          path: ${{ runner.temp }}/release-artifacts
       - name: Check the build commit of every artifact and write SHA256SUMS.txt
         if: steps.state.outputs.state != 'complete'
         run: |
           set -euo pipefail
-          ls -lR artifacts
-          test "$(ls artifacts | wc -l)" -eq 4
+          artifacts="$RUNNER_TEMP/release-artifacts"
+          assets="$RUNNER_TEMP/release-assets"
+          ls -lR "$artifacts"
+          test "$(ls "$artifacts" | wc -l)" -eq 4
           for set in release-macos:3 release-linux-amd64:2 release-linux-arm64:2 release-npm:2; do
-            dir="artifacts/${set%%:*}"
+            dir="$artifacts/${set%%:*}"
             test "$(ls -A "$dir" | wc -l)" -eq "${set##*:}"
             commit="$(cat "$dir/BUILD_COMMIT")"
             if [ "$commit" != "$GITHUB_SHA" ]; then
@@ -515,15 +517,15 @@ jobs:
               exit 1
             fi
           done
-          mkdir assets
-          cp "artifacts/release-macos/synora-${VERSION}-arm64.dmg" "artifacts/release-macos/synora-${VERSION}-arm64.zip" assets/
-          cp "artifacts/release-linux-amd64/synora-desktop_${VERSION}_amd64.deb" assets/
-          cp "artifacts/release-linux-arm64/synora-desktop_${VERSION}_arm64.deb" assets/
-          cp "artifacts/release-npm/synora-${VERSION}.tgz" assets/
-          (cd assets && LC_ALL=C sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS.txt")
-          mv "$RUNNER_TEMP/SHA256SUMS.txt" assets/SHA256SUMS.txt
-          cat assets/SHA256SUMS.txt
-          ls assets > "$RUNNER_TEMP/actual-names.txt"
+          mkdir "$assets"
+          cp "$artifacts/release-macos/synora-${VERSION}-arm64.dmg" "$artifacts/release-macos/synora-${VERSION}-arm64.zip" "$assets/"
+          cp "$artifacts/release-linux-amd64/synora-desktop_${VERSION}_amd64.deb" "$assets/"
+          cp "$artifacts/release-linux-arm64/synora-desktop_${VERSION}_arm64.deb" "$assets/"
+          cp "$artifacts/release-npm/synora-${VERSION}.tgz" "$assets/"
+          (cd "$assets" && LC_ALL=C sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS.txt")
+          mv "$RUNNER_TEMP/SHA256SUMS.txt" "$assets/SHA256SUMS.txt"
+          cat "$assets/SHA256SUMS.txt"
+          ls "$assets" > "$RUNNER_TEMP/actual-names.txt"
           node --input-type=module -e "import { expectedAssetNames } from './tools/release/verify-release.mjs'; console.log(expectedAssetNames(process.env.VERSION).join('\n'));" > "$RUNNER_TEMP/expected-names.txt"
           diff <(LC_ALL=C sort "$RUNNER_TEMP/expected-names.txt") <(LC_ALL=C sort "$RUNNER_TEMP/actual-names.txt")
       - name: Create the draft release, or reuse the existing draft and drop its assets
@@ -580,7 +582,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
-          for file in assets/*; do
+          for file in "$RUNNER_TEMP"/release-assets/*; do
             name="$(basename "$file")"
             [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]]
             gh api --method POST -H "Content-Type: application/octet-stream" --input "$file" \
@@ -596,7 +598,7 @@ jobs:
           set -euo pipefail
           for attempt in 1 2 3 4 5 6; do
             gh api "repos/${GH_REPO}/releases/${RELEASE_ID}" > "$RUNNER_TEMP/draft.json"
-            if node tools/release/verify-release.mjs "$TAG" --release-json "$RUNNER_TEMP/draft.json" --local-dir assets --draft; then
+            if node tools/release/verify-release.mjs "$TAG" --release-json "$RUNNER_TEMP/draft.json" --local-dir "$RUNNER_TEMP/release-assets" --draft; then
               exit 0
             fi
             sleep 10
@@ -627,7 +629,7 @@ jobs:
             fi
             jq --arg tag "v${VERSION}" --argjson prerelease "$PRERELEASE" '.tag_name = $tag | .prerelease = $prerelease' \
               "$RUNNER_TEMP/draft.json" > "$RUNNER_TEMP/draft-as-version.json"
-            if node tools/release/verify-release.mjs "v${VERSION}" --release-json "$RUNNER_TEMP/draft-as-version.json" --local-dir assets --draft; then
+            if node tools/release/verify-release.mjs "v${VERSION}" --release-json "$RUNNER_TEMP/draft-as-version.json" --local-dir "$RUNNER_TEMP/release-assets" --draft; then
               exit 0
             fi
             sleep 10

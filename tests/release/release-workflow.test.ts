@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -272,6 +273,44 @@ function stripProduction(entry: Job): Job {
   return copy;
 }
 
+const WORK_DIR_RELOCATIONS: [string, string, number][] = [
+  [
+    'set -euo pipefail\nls -lR artifacts\ntest "$(ls artifacts | wc -l)" -eq 4\n',
+    'set -euo pipefail\nartifacts="$RUNNER_TEMP/release-artifacts"\nassets="$RUNNER_TEMP/release-assets"\nls -lR "$artifacts"\ntest "$(ls "$artifacts" | wc -l)" -eq 4\n',
+    1,
+  ],
+  ['dir="artifacts/${set%%:*}"', 'dir="$artifacts/${set%%:*}"', 1],
+  ['mkdir assets\n', 'mkdir "$assets"\n', 1],
+  ['"artifacts/release-', '"$artifacts/release-', 5],
+  ['" assets/\n', '" "$assets/"\n', 4],
+  ['(cd assets && ', '(cd "$assets" && ', 1],
+  ['"$RUNNER_TEMP/SHA256SUMS.txt" assets/SHA256SUMS.txt\n', '"$RUNNER_TEMP/SHA256SUMS.txt" "$assets/SHA256SUMS.txt"\n', 1],
+  ['cat assets/SHA256SUMS.txt\n', 'cat "$assets/SHA256SUMS.txt"\n', 1],
+  ['ls assets > ', 'ls "$assets" > ', 1],
+  ['for file in assets/*; do', 'for file in "$RUNNER_TEMP"/release-assets/*; do', 1],
+  ['--local-dir assets --draft', '--local-dir "$RUNNER_TEMP/release-assets" --draft', 1],
+];
+
+function relocateWorkDirs(entry: Job): Job {
+  const scripts = entry.steps.map((candidate) => candidate.run ?? '').join('\n');
+  for (const [from, , count] of WORK_DIR_RELOCATIONS) {
+    expect(scripts.split(from).length - 1, from).toBe(count);
+  }
+  const steps = entry.steps.map((candidate) => {
+    const copy: Step = { ...candidate };
+    if (copy.uses?.startsWith('actions/download-artifact@') && copy.with?.path === 'artifacts') {
+      copy.with = { ...copy.with, path: '${{ runner.temp }}/release-artifacts' };
+    }
+    if (copy.run !== undefined) {
+      let run = copy.run;
+      for (const [from, to] of WORK_DIR_RELOCATIONS) run = run.split(from).join(to);
+      copy.run = run;
+    }
+    return copy;
+  });
+  return { ...entry, steps };
+}
+
 describe('release workflow', () => {
   it('runs only on version tags, calls the pipeline once for every artifact and the publish job, then the gated npm job', () => {
     expect(Object.keys(release.on)).toEqual(['push']);
@@ -404,9 +443,12 @@ describe('release workflow', () => {
   });
 
   it('keeps the tag-triggered production graph identical to the reviewed workflow apart from the rehearsal steps and guards', () => {
-    for (const id of ['validate', 'build-macos', 'build-linux', 'package-npm', 'publish']) {
+    for (const id of ['validate', 'build-macos', 'build-linux', 'package-npm']) {
       expect(stripProduction(job(pipeline, id)), id).toEqual(job(baseline, id));
     }
+    const reviewedPublish = job(baseline, 'publish');
+    expect(relocateWorkDirs(reviewedPublish)).not.toEqual(reviewedPublish);
+    expect(stripProduction(job(pipeline, 'publish'))).toEqual(relocateWorkDirs(reviewedPublish));
     const npm = job(release, 'npm-publish');
     const before = job(baseline, 'npm-publish');
     expect({
@@ -594,8 +636,43 @@ describe('release workflow', () => {
       .join('\n');
     expect(publishScript).toContain('release-macos:3 release-linux-amd64:2 release-linux-arm64:2 release-npm:2');
     expect(publishScript).toContain('-F draft=true');
-    expect(publishScript).toContain('--local-dir assets --draft');
+    expect(publishScript).toContain('--local-dir "$RUNNER_TEMP/release-assets" --draft');
     expect(publishScript).toContain('-F draft=false');
+  });
+
+  it('keeps every release working directory under $RUNNER_TEMP, never a relative directory in the checkout', () => {
+    const jobs = [...Object.entries(pipeline.jobs), ...Object.entries(release.jobs)];
+    let mkdirs = 0;
+    let transfers = 0;
+    for (const [id, entry] of jobs) {
+      for (const candidate of entry.steps ?? []) {
+        if (/^actions\/(?:download|upload)-artifact@/.test(candidate.uses ?? '')) {
+          transfers += 1;
+          expect(String(candidate.with?.path), `${id}: ${label(candidate)}`).toMatch(/^\$\{\{ runner\.temp \}\}\/[\w.-]+\/?$/);
+        }
+        for (const match of (candidate.run ?? '').matchAll(/\bmkdir\b([^\n;&|]*)/g)) {
+          const targets = (match[1] ?? '').trim().split(/\s+/).filter((word) => word !== '' && !word.startsWith('-'));
+          expect(targets.length, `${id}: ${match[0]}`).toBeGreaterThan(0);
+          for (const target of targets) {
+            mkdirs += 1;
+            expect(target, `${id}: ${label(candidate)}`).toMatch(/^"(?:\$RUNNER_TEMP\/|\$assets"$)/);
+          }
+        }
+      }
+    }
+    expect(mkdirs).toBeGreaterThanOrEqual(5);
+    expect(transfers).toBe(5);
+    const publish = job(pipeline, 'publish');
+    const sums = step(publish, 'Check the build commit of every artifact and write SHA256SUMS.txt').run ?? '';
+    expect(sums).toContain('artifacts="$RUNNER_TEMP/release-artifacts"\n');
+    expect(sums).toContain('assets="$RUNNER_TEMP/release-assets"\n');
+    const relative = /(?:^|[\s"'(=])(?:\.\/)?(?:assets|artifacts)(?:\/|(?=[\s"');|>]|$))/;
+    for (const candidate of publish.steps) {
+      for (const line of (candidate.run ?? '').split('\n')) {
+        if (line.trim().startsWith('echo ')) continue;
+        expect(relative.test(line), `${label(candidate)}: ${line}`).toBe(false);
+      }
+    }
   });
 
   it('passes GH_TOKEN only to the publish steps that run gh, never at job level', () => {
@@ -1011,7 +1088,9 @@ describe('rehearsal steps against a fake gh', { timeout: 60_000 }, () => {
       join(root, 'tools/release/verify-release.mjs'),
       join(temp, 'work', 'tools/release/verify-release.mjs'),
     );
-    const assetsDir = join(temp, 'work', 'assets');
+    mkdirSync(join(temp, 'work', 'assets', 'brand'), { recursive: true });
+    writeFileSync(join(temp, 'work', 'assets', 'brand', 'icon.svg'), '<svg/>');
+    const assetsDir = join(temp, 'runner', 'release-assets');
     mkdirSync(assetsDir);
     const names = [
       `synora-${VERSION}-arm64.dmg`,
@@ -1048,5 +1127,106 @@ describe('rehearsal steps against a fake gh', { timeout: 60_000 }, () => {
     const previous = runStep(READ_BACK, { RELEASE_ID: '555' });
     expect(previous.status).toBe(1);
     expect(previous.output).toContain("is not this rehearsal's draft");
+  });
+
+  function tree(dir: string, prefix = ''): string[] {
+    return readdirSync(join(dir, prefix), { withFileTypes: true })
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .flatMap((entry) => {
+        const path = join(prefix, entry.name);
+        if (entry.isDirectory()) return [`${path}/`, ...tree(dir, path)];
+        return [`${path} ${createHash('sha256').update(readFileSync(join(dir, path))).digest('hex')}`];
+      });
+  }
+
+  it('builds, uploads and reads back the assets under $RUNNER_TEMP in a checkout that has its own assets/ and artifacts/ folders', () => {
+    const work = join(temp, 'work');
+    mkdirSync(join(work, 'tools', 'release'), { recursive: true });
+    copyFileSync(join(root, 'tools/release/verify-release.mjs'), join(work, 'tools/release/verify-release.mjs'));
+    mkdirSync(join(work, 'assets', 'brand', 'icons'), { recursive: true });
+    writeFileSync(join(work, 'assets', 'brand', 'synora.svg'), '<svg/>');
+    writeFileSync(join(work, 'assets', 'brand', 'icons', '256x256.png'), 'png');
+    mkdirSync(join(work, 'artifacts'));
+    writeFileSync(join(work, 'artifacts', 'README.md'), 'repo folder');
+    const sets: Record<string, string[]> = {
+      'release-macos': [`synora-${VERSION}-arm64.dmg`, `synora-${VERSION}-arm64.zip`],
+      'release-linux-amd64': [`synora-desktop_${VERSION}_amd64.deb`],
+      'release-linux-arm64': [`synora-desktop_${VERSION}_arm64.deb`],
+      'release-npm': [`synora-${VERSION}.tgz`],
+    };
+    const downloaded = join(temp, 'runner', 'release-artifacts');
+    for (const [set, files] of Object.entries(sets)) {
+      mkdirSync(join(downloaded, set), { recursive: true });
+      writeFileSync(join(downloaded, set, 'BUILD_COMMIT'), `${SHA}\n`);
+      for (const name of files) writeFileSync(join(downloaded, set, name), `bytes of ${name}`);
+    }
+    const before = tree(work);
+    expect(before).toContain('assets/brand/synora.svg ' + createHash('sha256').update('<svg/>').digest('hex'));
+
+    const sums = runStep('Check the build commit of every artifact and write SHA256SUMS.txt');
+    expect(sums.output).not.toContain('File exists');
+    expect(sums.status).toBe(0);
+    const built = join(temp, 'runner', 'release-assets');
+    const names = Object.values(sets).flat();
+    expect(readdirSync(built).sort()).toEqual([...names, 'SHA256SUMS.txt'].sort());
+    const hex = (name: string): string => createHash('sha256').update(`bytes of ${name}`).digest('hex');
+    expect(readFileSync(join(built, 'SHA256SUMS.txt'), 'utf8')).toBe(
+      [...names]
+        .sort()
+        .map((name) => `${hex(name)}  ${name}\n`)
+        .join(''),
+    );
+    expect(tree(work)).toEqual(before);
+
+    state([
+      ...published,
+      {
+        id: 777,
+        tag_name: `v${VERSION}`,
+        name: `v${VERSION}`,
+        draft: true,
+        prerelease: VERSION.includes('-'),
+        target_commitish: 'main',
+        published_at: null,
+        body: 'notes',
+        assets: [],
+      },
+    ]);
+    const upload = runStep('Upload every asset to the draft by its release id', { RELEASE_ID: '777' });
+    expect(upload.status).toBe(0);
+    const draft = releases().find((candidate) => candidate.id === 777);
+    expect(draft?.assets.map((asset) => asset.name).sort()).toEqual([...names, 'SHA256SUMS.txt'].sort());
+    expect(tree(work)).toEqual(before);
+
+    const readBack = runStep(
+      'Read back size and digest of every asset and compare them with the local files and SHA256SUMS.txt',
+      { RELEASE_ID: '777', TAG: `v${VERSION}` },
+    );
+    expect(readBack.output).toContain(`OK: release v${VERSION} verified`);
+    expect(readBack.status).toBe(0);
+    expect(tree(work)).toEqual(before);
+  });
+
+  it('fails the SHA256SUMS step when an artifact was built from another commit, without touching the checkout', () => {
+    const work = join(temp, 'work');
+    mkdirSync(join(work, 'assets', 'brand'), { recursive: true });
+    writeFileSync(join(work, 'assets', 'brand', 'synora.svg'), '<svg/>');
+    const downloaded = join(temp, 'runner', 'release-artifacts');
+    for (const [set, count] of [
+      ['release-macos', 2],
+      ['release-linux-amd64', 1],
+      ['release-linux-arm64', 1],
+      ['release-npm', 1],
+    ] as const) {
+      mkdirSync(join(downloaded, set), { recursive: true });
+      writeFileSync(join(downloaded, set, 'BUILD_COMMIT'), set === 'release-npm' ? 'other\n' : `${SHA}\n`);
+      for (let index = 0; index < count; index += 1) writeFileSync(join(downloaded, set, `file${index}`), 'x');
+    }
+    const before = tree(work);
+    const result = runStep('Check the build commit of every artifact and write SHA256SUMS.txt');
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(`release-artifacts/release-npm was built from other, not ${SHA}`);
+    expect(existsSync(join(temp, 'runner', 'release-assets'))).toBe(false);
+    expect(tree(work)).toEqual(before);
   });
 });
