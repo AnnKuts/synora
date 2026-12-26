@@ -1,6 +1,6 @@
 # Syntax and resolution reference
 
-This document specifies how the Synora engine parses Markdown, reads YAML
+This document specifies how the synora engine parses Markdown, reads YAML
 frontmatter, extracts and resolves `[[wiki-links]]`, and applies Unicode
 normalization.
 
@@ -20,10 +20,10 @@ normalization.
 
 ## Standards and compatibility scope
 
-Synora builds on four external specifications without claiming full
+synora builds on four external specifications without claiming full
 compatibility with any of them:
 
-| Area                     | External reference                                                                                                    | What Synora implements                                                                                    |
+| Area                     | External reference                                                                                                    | What synora implements                                                                                    |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | Markdown                 | [CommonMark 0.31.2](https://spec.commonmark.org/0.31.2/)                                                              | Subset listed below: blocks, emphasis, links, images, code, raw HTML (`src/markdown/`).                   |
 | GitHub Flavored Markdown | [GFM 0.29-gfm](https://github.github.com/gfm/)                                                                        | Tables, `~~strikethrough~~` and task list items, with the differences listed below.                       |
@@ -31,7 +31,7 @@ compatibility with any of them:
 | Properties & wiki-links  | [Obsidian Properties](https://obsidian.md/help/properties), [Obsidian Internal links](https://help.obsidian.md/links) | Frontmatter placement, callouts (`> [!type]`), `%%comments%%`, `==highlight==`, and `[[...]]` link forms. |
 | Unicode normalization    | [Unicode Standard Annex #15](https://www.unicode.org/reports/tr15/) (Unicode 18.0.0)                                  | Custom NFC and NFD from vendored UCD 18.0.0 tables (`src/unicode/`).                                      |
 
-Synora resolution and matching rules:
+synora resolution and matching rules:
 
 - Resolution priority is filename stem, then frontmatter `title`, then
   frontmatter `aliases` (or path-only when the target contains `/`).
@@ -128,7 +128,7 @@ comment block. Any other line is a body row, even
 without a `|`. A lone `|` is not a row. Every source cell is kept: missing cells
 stay missing and excess cells are kept and searched.
 
-Synora differs from GFM in how pipes split cells:
+synora differs from GFM in how pipes split cells:
 
 - An unescaped `|` inside a code span or a wiki-link does not split the cell:
   ``| `x|y` | [[A|b]] |`` has two cells, and `[[A|b]]` has target `A` and
@@ -166,8 +166,8 @@ cell.
 - Text after the closing `%%` on the same line is visible. It starts a new
   paragraph and is never a block start: after `%%`, `x` on the next line and
   `%% # h` on the line after, the text `# h` is shown as a paragraph.
-- **An unclosed `%%` stays ordinary text** (deliberate Synora rule). Obsidian
-  hides the rest of the note; Synora keeps it visible so that an accidental
+- **An unclosed `%%` stays ordinary text** (deliberate synora rule). Obsidian
+  hides the rest of the note; synora keeps it visible so that an accidental
   `%%` never removes the rest of a note or its links.
 - Inside a comment nothing is recognized, including escapes: `%%a\%%` is a
   comment with content `a\`. `\%%` never opens a comment but may close one.
@@ -186,11 +186,11 @@ the first paragraph (continuation and lazy lines) is unchanged.
 
 ### Differences from CommonMark, GFM and Obsidian
 
-| Behaviour                                            | Synora                                               | Reference behaviour                                       |
+| Behaviour                                            | synora                                               | Reference behaviour                                       |
 | ---------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------- |
 | `~text~`                                             | Literal text; only `~~text~~` is strikethrough       | GFM: single `~` is also strikethrough                     |
 | Unescaped `\|` in a code span or wiki-link in a cell | Does not split the cell                              | GFM: splits the cell                                      |
-| [[A&#92;&#124;B]] in a table cell                    | Target `A`, label `B`                                | GFM: no wiki-links; Obsidian: same as Synora              |
+| [[A&#92;&#124;B]] in a table cell                    | Target `A`, label `B`                                | GFM: no wiki-links; Obsidian: same as synora              |
 | Unclosed `%%`                                        | Ordinary text                                        | Obsidian: hides the rest of the note                      |
 | Inline construct opened on a callout title line      | Ends at the end of the line                          | CommonMark: the title line is part of the first paragraph |
 | `![[Note]]`                                          | A literal `!` plus a wiki-link (edge kept)           | Obsidian: embed                                           |
@@ -198,7 +198,7 @@ the first paragraph (continuation and lazy lines) is unchanged.
 | Reference links, autolinks, character entities       | Not recognized; stay text (entities are not decoded) | CommonMark and GFM: recognized                            |
 | Footnotes, block references, LaTeX, Mermaid          | Not recognized; stay text                            | Obsidian: recognized                                      |
 
-Where `commonmark.js` 0.31.2 diverges from the CommonMark 0.31.2 spec, Synora
+Where `commonmark.js` 0.31.2 diverges from the CommonMark 0.31.2 spec, synora
 follows the spec: lines like `<pre/>`, `<script/>`, `<style/>`, and
 `<textarea/>` do not start an HTML block, tabs are accepted around inline link
 destinations, and a trailing lone `\r` is treated as a line ending.
@@ -263,7 +263,7 @@ Supported fields:
 
 Frontmatter rules:
 
-1. All three fields are optional; Synora ignores unrecognized fields. An empty
+1. All three fields are optional; synora ignores unrecognized fields. An empty
    or comment-only frontmatter block is valid and uses defaults without
    diagnostics.
 2. Markdown `# Heading` lines never replace `title`. An explicit empty string
@@ -481,7 +481,7 @@ graph LR
 
 ## Unicode normalization
 
-Before matching, Synora normalizes filenames, relative paths, `title`,
+Before matching, synora normalizes filenames, relative paths, `title`,
 `aliases`, and wiki-link targets to NFC (Unicode 18.0.0, UAX #15):
 
 - Canonically equivalent sequences match regardless of whether they were written

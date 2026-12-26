@@ -9,6 +9,12 @@ The first section holds the measurements of the native Markdown parser
 expansion (`59e3258`, December 2026). All later sections are historical
 measurements of earlier commits and are kept for comparison.
 
+Note (2026-12-25): the npm package, the Linux `.deb`, the CLI desktop launch
+and the desktop download added after `59e3258` have no measurements in this
+document yet. Their automated checks are listed in
+[CI verification](strategy.md#ci-verification) and the
+[traceability matrix](../product/traceability.md#distribution-requirements-fr-21--fr-31-nfr-14--nfr-24).
+
 ## Native Markdown parser verification (`59e3258`, 2026-12-22 to 2026-12-23)
 
 The Markdown track expanded the core parser (tables, emphasis, images, task

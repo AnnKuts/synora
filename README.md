@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/brand/logo-horizontal.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="./assets/brand/logo-black.svg" />
-    <img src="./assets/brand/logo-black.svg" alt="synora" width="260" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AnnKuts/synora/main/assets/brand/logo-horizontal.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/AnnKuts/synora/main/assets/brand/logo-black.svg" />
+    <img src="https://raw.githubusercontent.com/AnnKuts/synora/main/assets/brand/logo-black.svg" alt="synora" width="260" />
   </picture>
 </p>
 
@@ -11,33 +11,77 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta"><img src="https://img.shields.io/badge/release-v0.1.1--beta-blue.svg" alt="Release v0.1.1-beta" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
+  <a href="https://github.com/AnnKuts/synora/releases"><img src="https://img.shields.io/github/v/release/AnnKuts/synora?include_prereleases&sort=semver&label=release&color=blue" alt="Latest GitHub release, including prereleases" /></a>
+  <a href="https://github.com/AnnKuts/synora/actions/workflows/ci.yml?query=branch%3Adev"><img src="https://github.com/AnnKuts/synora/actions/workflows/ci.yml/badge.svg?branch=dev&event=push" alt="CI status on the dev branch" /></a>
+  <a href="https://github.com/AnnKuts/synora/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22.12.0-blue.svg" alt="Node.js 22.12.0 or newer" /></a>
 </p>
 
-Open a folder of Markdown files in Synora. Follow `[[wiki-links]]` as you read,
-or see how a note connects to the rest of your vault. You can work offline
-and keep using your files in other editors.
+<p align="center">
+  <a href="https://github.com/AnnKuts/synora/blob/main/README.md#installation">Installation</a>
+  ·
+  <a href="https://github.com/AnnKuts/synora/blob/main/README.md#desktop-app">Desktop</a>
+  ·
+  <a href="https://github.com/AnnKuts/synora/blob/main/README.md#cli">CLI</a>
+  ·
+  <a href="https://github.com/AnnKuts/synora/blob/main/README.md#typescript-api">TypeScript API</a>
+  ·
+  <a href="https://github.com/AnnKuts/synora/blob/main/README.md#documentation">Documentation</a>
+</p>
 
-![Graph Theory open beside the file explorer and its incoming and outgoing links](docs/assets/desktop-split-view.png)
+synora reads a folder of Markdown notes and shows how they connect through
+`[[wiki-links]]`. It is local-first: your notes stay ordinary Markdown files on
+your disk, synora works offline, and you can keep editing the same files in
+other editors. Use it as a desktop app, from the command line, or as a
+TypeScript library.
+
+![Split view: the Graph Theory note rendered from Markdown with a callout, a table and wiki-links, beside the 2D graph of its incoming and outgoing links](https://raw.githubusercontent.com/AnnKuts/synora/main/docs/assets/desktop-split-view.png)
+
+## What synora includes
+
+- **synora desktop**: read, edit and explore a vault in 2D or 3D. Download it
+  from [GitHub Releases](https://github.com/AnnKuts/synora/releases).
+- **synora CLI**: find broken links, isolated notes, paths and cycles from the
+  terminal, and open a vault in synora desktop.
+- **synora API**: build your own tools in TypeScript on `SynoraEngine`.
+- **synora core**: the Markdown parser, link resolver and graph behind all
+  three.
+
+The CLI, the API and the core are one npm package, `synora`. Installing it
+never installs the desktop app.
+
+**Release status.** The latest published release is
+[v0.1.1-beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta)
+(desktop app for macOS). The next release, v0.2.0-beta, is planned and not
+published yet. Its desktop prerelease for macOS and Linux (`.deb`) comes first
+on GitHub Releases; the `synora` npm package follows as `synora@beta`, built
+from the same verified release.
 
 ## Key features
 
-- Read or edit a note next to the graph. Insert links, code blocks and callouts with snippets.
-- Preview tables, task lists, callouts, `==highlights==` and images. Single line breaks stay visible and `%%comments%%` stay hidden. See the [supported syntax](docs/reference/syntax.md#supported-markdown-subset).
+- Read or edit a note next to the graph. Insert links, tables, images, code
+  blocks, callouts and more with 18 snippets.
+- Preview tables, task lists, callouts, `==highlights==` and images. Single
+  line breaks stay visible and `%%comments%%` stay hidden. See the
+  [supported syntax](https://github.com/AnnKuts/synora/blob/main/docs/reference/syntax.md#supported-markdown-subset).
 - Filter notes by tag, follow backlinks and inspect the links behind an edge.
 - Rename a note and update links that point to it across the vault.
-- Use the [CLI](docs/reference/cli.md) to find broken links, isolated notes and paths between notes, or build your own tools with the [TypeScript API](docs/reference/api.md).
+- Use the [CLI](https://github.com/AnnKuts/synora/blob/main/docs/reference/cli.md)
+  to find broken links, isolated notes and paths between notes, or build your
+  own tools with the
+  [TypeScript API](https://github.com/AnnKuts/synora/blob/main/docs/reference/api.md).
 
 ## Explore the graph
 
 Switch from 2D to 3D to orbit the graph. Select a note to highlight incoming
-and outgoing links, then double-click a neighbor to read it in Split view.
+and outgoing links, then double-click a neighbor to read it in Split view. The
+3D view needs WebGL 2; without it synora stays in 2D.
 
-![A 3D view of Graph Theory and its links to computer science topics](docs/assets/desktop-graph-3d.png)
+![A 3D view of Graph Theory and its links to computer science topics](https://raw.githubusercontent.com/AnnKuts/synora/main/docs/assets/desktop-graph-3d.png)
 
-The screenshots show `dev` with an adapted example vault and manually arranged
-nodes. Synora draws connections from links in your notes.
+The screenshots show `dev` with the atlas example vault; the notes were arranged
+into topic groups and the layout was saved. synora draws connections from links
+in your notes.
 
 ## Technology stack
 
@@ -65,56 +109,87 @@ nodes. Synora draws connections from links in your notes.
 
 ## Installation
 
-### macOS desktop app (Apple Silicon)
+See [Getting started](https://github.com/AnnKuts/synora/blob/main/docs/guides/getting-started.md)
+for supported and tested platforms.
 
-Download the DMG for [v0.1.0](https://github.com/AnnKuts/synora/releases/tag/v0.1.0)
-or [v0.1.1-beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta).
-Drag **synora** to **Applications** and open it. You don't need Node.js.
+### Desktop app
 
-The beta adds [conflict handling and recovery for interrupted writes](docs/releases/v0.1.1-beta.md).
-Duplicating notes and copying them between folders require a build from `dev`.
-The CLI and library also run from source.
+**macOS (Apple Silicon).** Download the DMG from
+[GitHub Releases](https://github.com/AnnKuts/synora/releases), drag **synora**
+to **Applications** and open it. You don't need Node.js. The app is ad-hoc
+signed and not notarized by Apple, so Gatekeeper may block the first launch;
+see [desktop distribution](https://github.com/AnnKuts/synora/blob/main/docs/desktop-packaging.md).
 
-The beta bundle is ad-hoc signed and not notarized by Apple, so Gatekeeper may block the first launch. See [macOS desktop distribution](docs/desktop-packaging.md) for signing details and installation steps.
+**Linux (Debian and Ubuntu, amd64 and arm64), from v0.2.0-beta.** Download
+the `.deb` from the release and install it:
 
-### Build from source (CLI, library, and desktop)
+```sh
+sudo apt install ./synora-desktop_0.2.0-beta_amd64.deb
+synora-desktop
+```
 
-Building from source requires Node.js 22.12 or newer. The compiled library and CLI in `dist/` run on Node.js 20+.
+The Linux build is tested on Ubuntu 22.04, Ubuntu 24.04 and Debian 12; other
+distributions are untested. There is no AppImage, Windows or Intel Mac build.
+
+### CLI and TypeScript API from npm (from v0.2.0-beta)
+
+With Node.js 22.12 or newer:
+
+```sh
+npm install -g synora@beta      # the synora command
+npx synora@beta --help          # or run it without installing
+npm install synora@beta         # the TypeScript API in your project
+```
+
+Open a vault in synora desktop from the terminal:
+
+```sh
+synora visualize "$HOME/Documents/My Notes"   # Graph View
+synora open "$HOME/Documents/My Notes"        # your last layout
+```
+
+If the desktop app is missing or too old, the CLI exits with code `69`. In an
+interactive terminal it offers to download the matching installer, verifies it
+and saves it in `~/Downloads`; it never installs anything itself. See
+[launching the desktop app](https://github.com/AnnKuts/synora/blob/main/docs/reference/cli.md#launching-the-desktop-app).
+Desktop apps from v0.1.x cannot be started by this CLI.
+
+### Build from source
+
+Use Node.js 22.12 or newer:
 
 ```sh
 git clone --branch dev https://github.com/AnnKuts/synora.git
 cd synora
 npm ci
 npm run build
+node dist/cli.js build ./examples/notes
 ```
 
-For the CLI, run `npm link` once from the repository root after building.
-This links the local build so you can run `synora` from any directory.
-Synora isn't published on npm. Replace the example path with your vault's path.
-
-```sh
-synora build "$HOME/Documents/My Notes"
-```
-
-Inside the vault, run `synora build .` instead. See the [CLI setup](docs/reference/cli.md#setup)
-for usage without a global link.
+Run `npm link` once in the checkout to get a `synora` command that points to
+your build, and `npm link synora` in another project to use the library from
+it. See [Contributing](https://github.com/AnnKuts/synora/blob/main/CONTRIBUTING.md).
 
 ## Example vaults
 
-Choose **Open existing vault** and select either folder from a checkout of
-`dev`. The installers omit these examples. Open a copy if you plan to edit.
+Choose **Open existing vault** and select one of these folders from a checkout
+of `dev`. The installers and the npm package omit these examples. Open a copy if
+you plan to edit.
 
-- [notes](examples/notes) has 7 notes. Open `Index.md` to see why two files match `Sorting` and why `Missing Note` has no match.
-- [cs-vault](examples/cs-vault) has 50 notes. Start at `Computer Science Map.md` and follow links from graph traversal to queues and shortest paths.
+- [notes](https://github.com/AnnKuts/synora/tree/main/examples/notes) has 7 notes. Open `Index.md` to see why two files match `Sorting` and why `Missing Note` has no match.
+- [cs-vault](https://github.com/AnnKuts/synora/tree/main/examples/cs-vault) has 50 notes. Start at `Computer Science Map.md` and follow links from graph traversal to queues and shortest paths.
+- [atlas](https://github.com/AnnKuts/synora/tree/main/examples/atlas) has 43 notes in six topic folders and is the vault in the screenshots. Start at `Start Here.md` or `Graphs/Graph Theory.md`.
 
 From the repository root, inspect the connected groups or open the vault.
 
 ```sh
 synora components ./examples/cs-vault
-synora open ./examples/cs-vault
+synora visualize ./examples/cs-vault
 ```
 
-## CLI example
+## CLI
+
+<!-- doc-example cli -->
 
 ```text
 $ synora build ./examples/notes
@@ -135,11 +210,12 @@ $ synora cycles ./examples/notes
 Cycle: CS/Algorithms.md -> Index.md -> CS/Algorithms.md
 ```
 
-See the [CLI reference](docs/reference/cli.md) for commands and exit codes.
+See the [CLI reference](https://github.com/AnnKuts/synora/blob/main/docs/reference/cli.md)
+for commands, environment variables and exit codes.
 
-## TypeScript API example
+## TypeScript API
 
-Run `node examples/quick-start.mjs` from the built checkout to try the library.
+<!-- doc-example -->
 
 ```ts
 import { SynoraEngine } from 'synora';
@@ -159,25 +235,27 @@ await engine.update({
 });
 ```
 
-See the [TypeScript API reference](docs/reference/api.md) for full signatures, types, and error classes. To use the linked library in another project, run `npm link synora` there.
+The API is 0.x: a minor version may change it. See the
+[TypeScript API reference](https://github.com/AnnKuts/synora/blob/main/docs/reference/api.md)
+for installation, the stability policy, signatures, types and error classes.
 
 ## Documentation
 
-See [docs/README.md](docs/README.md) for the full documentation index.
+See the [documentation index](https://github.com/AnnKuts/synora/blob/main/docs/README.md).
 
-| Area         | Documents                                                                                                                                                                   |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Guides       | [Getting started](docs/guides/getting-started.md), [Desktop app guide](docs/guides/desktop.md), [macOS packaging](docs/desktop-packaging.md)                                |
-| Reference    | [TypeScript API](docs/reference/api.md), [CLI](docs/reference/cli.md), [Syntax & link resolution](docs/reference/syntax.md)                                                 |
-| Architecture | [Architecture & design](docs/design/architecture.md), [Architectural decisions](docs/design/decisions.md), [Graph viewer internals](tools/graph-viewer/README.md)           |
-| Product      | [Overview](docs/product/overview.md), [Requirements](docs/product/requirements.md), [Traceability matrix](docs/product/traceability.md), [Roadmap](docs/product/roadmap.md) |
-| Testing      | [Testing strategy](docs/testing/strategy.md), [Testing results](docs/testing/results.md)                                                                                    |
+| Area         | Documents                                                                                                                                                                                                                                                                                                                                                   |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Guides       | [Getting started](https://github.com/AnnKuts/synora/blob/main/docs/guides/getting-started.md), [Desktop app guide](https://github.com/AnnKuts/synora/blob/main/docs/guides/desktop.md), [Desktop distribution](https://github.com/AnnKuts/synora/blob/main/docs/desktop-packaging.md)                                                                       |
+| Reference    | [TypeScript API](https://github.com/AnnKuts/synora/blob/main/docs/reference/api.md), [CLI](https://github.com/AnnKuts/synora/blob/main/docs/reference/cli.md), [Syntax & link resolution](https://github.com/AnnKuts/synora/blob/main/docs/reference/syntax.md)                                                                                             |
+| Architecture | [Architecture & design](https://github.com/AnnKuts/synora/blob/main/docs/design/architecture.md), [Architectural decisions](https://github.com/AnnKuts/synora/blob/main/docs/design/decisions.md), [Graph viewer internals](https://github.com/AnnKuts/synora/blob/main/tools/graph-viewer/README.md)                                                       |
+| Product      | [Overview](https://github.com/AnnKuts/synora/blob/main/docs/product/overview.md), [Requirements](https://github.com/AnnKuts/synora/blob/main/docs/product/requirements.md), [Traceability matrix](https://github.com/AnnKuts/synora/blob/main/docs/product/traceability.md), [Roadmap](https://github.com/AnnKuts/synora/blob/main/docs/product/roadmap.md) |
+| Testing      | [Testing strategy](https://github.com/AnnKuts/synora/blob/main/docs/testing/strategy.md), [Testing results](https://github.com/AnnKuts/synora/blob/main/docs/testing/results.md)                                                                                                                                                                            |
 
 ## Contributing
 
-[Contributing to Synora](CONTRIBUTING.md) covers local setup, source directories,
-tests and pull requests against `dev`.
+[Contributing to synora](https://github.com/AnnKuts/synora/blob/main/CONTRIBUTING.md)
+covers local setup, source directories, tests and pull requests against `dev`.
 
 ## License
 
-Released under the [MIT License](LICENSE). Third-party attributions are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Released under the [MIT License](https://github.com/AnnKuts/synora/blob/main/LICENSE). Third-party attributions are listed in [THIRD_PARTY_NOTICES.md](https://github.com/AnnKuts/synora/blob/main/THIRD_PARTY_NOTICES.md).

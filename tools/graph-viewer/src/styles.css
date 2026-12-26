@@ -1005,6 +1005,23 @@ button.tag:hover {
   font-size: var(--text-sm);
 }
 
+.graph-notice {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: min(420px, calc(100% - var(--space-4)));
+  margin: 0;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
 .graph-view-toggle .segment {
   min-width: calc(var(--control) - 2px);
   font-size: var(--text-xs);
@@ -1369,7 +1386,10 @@ button.wiki-link:hover {
 .snippet-menu {
   position: absolute;
   z-index: 10;
+  display: flex;
+  flex-direction: column;
   width: 320px;
+  max-width: 100%;
   padding: var(--space-1);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1377,10 +1397,13 @@ button.wiki-link:hover {
 }
 
 .snippet-menu .search-field {
+  flex: none;
   margin-bottom: var(--space-1);
 }
 
 .snippet-list {
+  flex: 0 1 auto;
+  min-height: 0;
   max-height: 260px;
   margin: 0;
   padding: 0;
@@ -1426,11 +1449,9 @@ button.wiki-link:hover {
 }
 
 .snippet-description {
-  overflow: hidden;
   color: var(--muted);
   font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .snippet-item.active .snippet-description {
@@ -1445,6 +1466,14 @@ button.wiki-link:hover {
 .snippet-empty {
   padding: var(--space-2);
   font-size: var(--text-sm);
+}
+
+.snippet-notice {
+  flex: none;
+  margin: var(--space-1) 0 0;
+  padding: 0 var(--space-2);
+  color: var(--warning);
+  font-size: var(--text-xs);
 }
 
 .snippet-hint {

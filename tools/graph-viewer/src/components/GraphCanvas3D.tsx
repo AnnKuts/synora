@@ -42,6 +42,7 @@ import {
   sceneLooks,
   splitAlpha,
   unpin,
+  watchContextLoss,
   withAlpha,
 } from '../graph-3d.js';
 import {
@@ -73,6 +74,7 @@ export interface GraphCanvas3DProps {
   onPin: (id: string) => void;
   onLayoutChange: () => void;
   resetRequest: number;
+  onContextLost: () => void;
 }
 
 type Methods = ForceGraphMethods<Node3D, Link3D>;
@@ -206,6 +208,7 @@ export function GraphCanvas3D({
   onPin,
   onLayoutChange,
   resetRequest,
+  onContextLost,
 }: GraphCanvas3DProps) {
   const container = useRef<HTMLDivElement>(null);
   const graph = useRef<Methods | undefined>(undefined);
@@ -224,6 +227,8 @@ export function GraphCanvas3D({
   const dragging = useRef(false);
   const layoutChanged = useRef(onLayoutChange);
   layoutChanged.current = onLayoutChange;
+  const contextLost = useRef(onContextLost);
+  contextLost.current = onContextLost;
   const data = useMemo(() => {
     if (resetRequest !== handledReset.current) {
       handledReset.current = resetRequest;
@@ -369,7 +374,9 @@ export function GraphCanvas3D({
     labels.current = { group, sprites: new Map() };
     const renderer = fg.renderer();
     const materials = dashed.current;
+    const unwatch = watchContextLoss(renderer.domElement, () => contextLost.current());
     return () => {
+      unwatch();
       controls.removeEventListener('start', moved);
       controls.removeEventListener('end', ended);
       window.clearTimeout(nearTimer.current);

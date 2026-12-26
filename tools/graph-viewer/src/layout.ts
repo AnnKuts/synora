@@ -130,3 +130,39 @@ export function storeLayout(layout: Layout): void {
     return;
   }
 }
+
+export interface LaunchLayout {
+  layout: Layout;
+  storedMode: GraphMode | null;
+}
+
+export function launchLayout(layout: Layout, view: 'graph' | null): LaunchLayout {
+  return view === 'graph' && layout.graphMode !== 'graph'
+    ? { layout: { ...layout, graphMode: 'graph' }, storedMode: layout.graphMode }
+    : { layout, storedMode: null };
+}
+
+export function storedLayout(layout: Layout, storedMode: GraphMode | null): LaunchLayout {
+  return storedMode === null || layout.graphMode !== 'graph'
+    ? { layout, storedMode: null }
+    : { layout: { ...layout, graphMode: storedMode }, storedMode };
+}
+
+export function noteOpeningLayout(layout: Layout, storedMode: GraphMode | null): Layout {
+  if (clickOpensNote(layout.graphMode)) {
+    return layout;
+  }
+  return {
+    ...layout,
+    graphMode: storedMode !== null && clickOpensNote(storedMode) ? storedMode : 'split',
+  };
+}
+
+export function requestedLayout(
+  layout: Layout,
+  storedMode: GraphMode | null,
+  view: 'graph' | null,
+): LaunchLayout {
+  const next = launchLayout(layout, view);
+  return next.storedMode === null ? { layout, storedMode } : next;
+}

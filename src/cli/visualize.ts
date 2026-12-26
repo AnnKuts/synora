@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export type ViewerLauncher = (directory: string | null) => Promise<number>;
+export type ViewerLauncher = (directory: string | null, view?: 'graph') => Promise<number>;
 
 export type DirectoryProblem = 'not-found' | 'not-a-directory';
 
@@ -32,7 +32,7 @@ export function createElectronLauncher(options: ElectronLauncherOptions): Viewer
   const spawn = options.spawn ?? nodeSpawn;
   const exists = options.exists ?? existsSync;
   const signals = options.signals ?? process;
-  return (directory) =>
+  return (directory, view) =>
     new Promise((resolvePromise, reject) => {
       if (!exists(options.mainScript)) {
         reject(
@@ -51,8 +51,11 @@ export function createElectronLauncher(options: ElectronLauncherOptions): Viewer
       }
       const env = { ...(options.env ?? process.env) };
       delete env['ELECTRON_RUN_AS_NODE'];
-      const args =
-        directory === null ? [options.mainScript] : [options.mainScript, '--dir', directory];
+      const args = [
+        options.mainScript,
+        ...(directory === null ? [] : ['--dir', directory]),
+        ...(view === undefined ? [] : ['--view', view]),
+      ];
       const child = spawn(electronPath, args, {
         stdio: 'inherit',
         env,
@@ -98,10 +101,15 @@ export function resolveElectron(load: NodeJS.Require = createRequire(import.meta
   return path;
 }
 
+export function viewerMainScript(): string {
+  return resolve(
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'viewer', 'electron', 'main.cjs'),
+  );
+}
+
 export function defaultViewerLauncher(): ViewerLauncher {
-  const here = dirname(fileURLToPath(import.meta.url));
   return createElectronLauncher({
     electronPath: () => resolveElectron(),
-    mainScript: resolve(join(here, '..', 'viewer', 'electron', 'main.cjs')),
+    mainScript: viewerMainScript(),
   });
 }

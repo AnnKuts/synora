@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["main.ts", "preload.ts", "protocol.ts", "ipc.ts", "vite.config.ts"]
+  "include": ["main.ts", "preload.ts", "protocol.ts", "hardening.ts", "ipc.ts", "vite.config.ts"]
 }

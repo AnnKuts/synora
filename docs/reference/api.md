@@ -1,10 +1,54 @@
 # TypeScript API reference
 
+The TypeScript API exposes the core engine (`SynoraEngine`) to your own tools.
+It ships in the `synora` npm package together with the CLI; the desktop app is
+not part of it.
+
+## Installation
+
+The npm package is planned for v0.2.0-beta and is not published yet; it
+follows the v0.2.0-beta desktop prerelease on GitHub Releases as
+`synora@beta`. Once it is published, install it in your project:
+
+```sh
+npm install synora@beta
+```
+
+- Node.js 22.12 or newer (`engines.node` is `>=22.12.0`). CI checks the package
+  on Node.js 22.12.0, 22 and 24.
+- The package is ESM with type declarations.
+  `import { SynoraEngine } from 'synora'` works from ESM and from TypeScript
+  with `NodeNext` or `Bundler` module resolution; `require('synora')` returns the same exports through
+  Node's `require(esm)`. `synora/package.json` is exported too.
+- Its only runtime dependency is `yaml`. Installing it never installs Electron,
+  React or the graph libraries, and it runs no install scripts.
+- The engine is Node-only: it reads the vault with `node:fs`. It loads the
+  Unicode 18.0.0 tables from `data/ucd/18.0.0/` (`UnicodeData.txt`,
+  `DerivedNormalizationProps.txt`), searching upwards from the directory of the
+  compiled module. If you bundle synora into another file, copy `data/ucd/`
+  into a directory at or above the bundled module, or the first normalization
+  fails with `Unicode 18.0.0 data (data/ucd/18.0.0) not found above <dir>`.
+
+Until the package is published, build a checkout as shown below, or run
+`npm link` in the built checkout and `npm link synora` in your project.
+
+## Stability
+
+synora is 0.x. A minor version (for example 0.2 to 0.3) may change the public
+API. The public API is what `src/index.ts` exports and the types reachable from
+it. `SynoraEngineOptions.parse` and the internal types reachable through it
+(`ScannedFile`, `KnowledgeNote` and the parser output types) are experimental
+and may change in any 0.x release. The Markdown syntax tree is internal and not
+exported.
+
 ## Quick start
 
-From the root of a Synora checkout, run `npm ci` and `npm run build` with
+From the root of a synora checkout, run `npm ci` and `npm run build` with
 Node.js 22.12 or later. Save this example as `quick-start.mjs` in the repository
-root and run `node quick-start.mjs`.
+root and run `node quick-start.mjs`. With the npm package installed, the same
+code runs in any project (use your own vault path).
+
+<!-- doc-example id=quick-start output -->
 
 ```js
 import { SynoraEngine } from 'synora';
@@ -21,10 +65,7 @@ console.log(engine.findShortestPath('Graph.md', 'Index.md'));
 Within the checkout, Node resolves `'synora'` through the package's `exports`
 entry to `dist/index.js`, and TypeScript reads `dist/index.d.ts`. You can also
 run [the existing example](../../examples/quick-start.mjs) with
-`node examples/quick-start.mjs`, which imports the build by relative path. For
-another local project, run `npm link` in the built checkout and `npm link synora`
-in the consuming project. Synora is not published on npm, and the compiled
-library requires Node.js 20 or later.
+`node examples/quick-start.mjs`, which imports the build by relative path.
 
 The `update` and `renameNote` examples are standalone `.mjs` files. Every other
 snippet is independent of earlier sections and assumes only the `engine` built
@@ -36,6 +77,10 @@ quick start, then compile and run:
 npx tsc --strict --target ES2022 --module NodeNext --rootDir . demo.mts
 node demo.mjs
 ```
+
+A checkout already has TypeScript. In your own project, run
+`npm install --save-dev typescript` first; without it, `npx tsc` offers to
+install the unrelated, deprecated `tsc` package.
 
 Examples assume the [repository vaults](../guides/getting-started.md#example-vaults)
 are unchanged.
@@ -63,6 +108,8 @@ adds the members in the second column. Import types with `import type`. The
 For example, a function that lists notes with no backlinks can accept
 any implementation of `SynoraApi`. Calling `getPageRank()` inside it would
 require a wider type such as `SynoraEngine`.
+
+<!-- doc-example after=quick-start output -->
 
 ```ts
 import type { NoteId, SynoraApi } from 'synora';
@@ -123,15 +170,17 @@ enabling updates and renames.
 Construction performs no file I/O. Options apply to every vault you build
 on this instance.
 
-| `SynoraEngineOptions` field                    | Default         | Behavior                                                                                             |
-| ---------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------- |
-| `excludedDirectories?: readonly string[]`      | `[]`            | Skip exact, case-sensitive directory names at any depth. Hidden directories are included by default. |
-| `parse?: (file: ScannedFile) => KnowledgeNote` | Built-in parser | Synchronous override, primarily for tests. It also runs during rename planning and verification.     |
+| `SynoraEngineOptions` field                    | Default         | Behavior                                                                                                                                     |
+| ---------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `excludedDirectories?: readonly string[]`      | `[]`            | Skip exact, case-sensitive directory names at any depth. Hidden directories are included by default.                                         |
+| `parse?: (file: ScannedFile) => KnowledgeNote` | Built-in parser | Experimental (see [Stability](#stability)). Synchronous override, primarily for tests. It also runs during rename planning and verification. |
 
 An exclusion must be a single nonempty name other than `.` or `..` and contain
 no slash, backslash, or NUL; invalid names throw `TypeError` during
 construction. The `engine.excludedDirectories` getter exposes the engine's
 internal set as `ReadonlySet<string>`, so treat it as read-only.
+
+<!-- doc-example after=quick-start output -->
 
 ```ts
 const filtered = new SynoraEngine({ excludedDirectories: ['.git', '.trash'] });
@@ -141,6 +190,8 @@ console.log(filtered.excludedDirectories.has('.trash')); // true
 `ScannedFile`, `KnowledgeNote` and the getter alias `ExcludedDirectories`
 are internal declaration names. Derive the callback type from the public
 option if you need it.
+
+<!-- doc-example -->
 
 ```ts
 import type { SynoraEngineOptions } from 'synora';
@@ -214,6 +265,8 @@ This standalone example modifies a temporary copy. It adds a second link
 to an existing target. The link count increases while the edge count stays
 the same.
 
+<!-- doc-example output -->
+
 ```js
 import { appendFile, cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -264,6 +317,8 @@ not atomic.
 For self-links, `source` is the new ID. The following standalone example
 moves a copy of `CS/Algorithms.md`. It leaves the temporary vault available
 for inspection if the operation fails.
+
+<!-- doc-example output -->
 
 ```js
 import { cp, mkdtemp, rm } from 'node:fs/promises';
@@ -321,6 +376,8 @@ List every indexed note, including isolated notes, sorted by ID.
 the extension. The title defaults to the filename without `.md` when
 there's no valid frontmatter title.
 
+<!-- doc-example after=quick-start output -->
+
 ```ts
 for (const { id, title } of engine.getNotes()) {
   console.log(id, title);
@@ -342,6 +399,8 @@ Return every occurrence, ordered by source ID and then document position.
 
 Return only ambiguous and unresolved occurrences, in the same order as
 `getLinks()`. The declared return type still includes the resolved variant.
+
+<!-- doc-example after=quick-start output -->
 
 ```ts
 for (const link of engine.getProblemLinks()) {
@@ -422,6 +481,8 @@ graph LR
   Sorting["Sorting.md"]
 ```
 
+<!-- doc-example after=quick-start output values -->
+
 ```ts
 engine.findShortestPath('Graph.md', 'Index.md');
 // ['Graph.md', 'CS/Algorithms.md', 'Index.md']
@@ -466,6 +527,8 @@ Return one directed cycle or `null` if none exists. The first ID repeats at the
 end, so a self-loop is `[id, id]`. The returned cycle does not have to be the
 shortest or start at the smallest ID.
 
+<!-- doc-example after=quick-start -->
+
 ```ts
 const cycle = engine.findCycle();
 if (cycle) console.log(cycle.join(' -> '));
@@ -484,6 +547,8 @@ distinct cycles. Later updates don't change this iterator's snapshot.
 
 The number of cycles can grow exponentially. Stop early to cap the number
 of results you consume. A single `next()` can still take substantial time.
+
+<!-- doc-example after=quick-start -->
 
 ```ts
 let shown = 0;
@@ -521,6 +586,8 @@ An empty graph returns `{ ranks: [], iterations: 0, converged: true }`.
 `ranks` follows ID order. Sort by descending score to show the highest
 ranked notes first.
 
+<!-- doc-example after=quick-start output -->
+
 ```ts
 const { ranks, iterations, converged } = engine.getPageRank();
 const top = ranks.sort((a, b) => b.rank - a.rank).slice(0, 3);
@@ -554,6 +621,8 @@ index. An intervening `update()` or `renameNote()` can mix already computed
 pairs with new results. Finish iterating before mutating the engine or
 start a fresh iterator afterward.
 
+<!-- doc-example after=quick-start output -->
+
 ```ts
 const cs = new SynoraEngine();
 await cs.build('./examples/cs-vault');
@@ -573,6 +642,8 @@ for (const { notes, sharedTags } of cs.iterateTagRelations({ minSharedTags: 2 })
 Return other qualifying notes in ID order, each with all shared tags.
 An untagged note returns `[]`, and an unknown ID throws `UnknownNoteError`.
 
+<!-- doc-example after=quick-start output -->
+
 ```ts
 const cs = new SynoraEngine();
 await cs.build('./examples/cs-vault');
@@ -591,6 +662,8 @@ Return the sorted intersection for two distinct notes. Equal known IDs
 return `[]` even when the note has tags. An unknown ID throws
 `UnknownNoteError` before this equality check. To read a note's own tags,
 use [getNotes](#getnotes).
+
+<!-- doc-example after=quick-start output -->
 
 ```ts
 const cs = new SynoraEngine();
@@ -656,6 +729,8 @@ for occurrences, or distinct `source` values for notes with text edits.
 `PAGE_RANK_DEFAULTS` is the exported defaults object for [getPageRank](#getpagerank).
 TypeScript infers readonly literal properties. The object isn't frozen at
 runtime. Spread it into a new object to override a value locally.
+
+<!-- doc-example after=quick-start output -->
 
 ```ts
 import { PAGE_RANK_DEFAULTS } from 'synora';

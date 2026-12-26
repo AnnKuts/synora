@@ -9,17 +9,21 @@ zip="release/synora-${version}-arm64.zip"
 test -d "$app"
 lipo "$app/Contents/MacOS/synora" -verify_arch arm64
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
+test "$(plutil -extract SynoraLaunchProtocol raw "$app/Contents/Info.plist")" = "1"
+test "$(plutil -type SynoraLaunchProtocol "$app/Contents/Info.plist")" = "integer"
 codesign --verify --deep --strict --verbose=2 "$app"
+node tools/release/verify-fuses.mjs "$app"
+/usr/libexec/PlistBuddy -c 'Print :ElectronAsarIntegrity:Resources/app.asar:hash' "$app/Contents/Info.plist" | grep -Eq '^[0-9a-f]{64}$'
 test ! -e "$app/Contents/Resources/app-update.yml"
 hdiutil verify "$dmg"
 unzip -t "$zip" >/dev/null
 
 workdir="$(mktemp -d)"
-trap 'kill "$pid" 2>/dev/null || true; rm -rf "$workdir"' EXIT
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm -rf "$workdir"' EXIT
 ditto "$app" "$workdir/synora.app"
 cp -R examples/notes "$workdir/vault"
 log="$workdir/launch.log"
-(cd / && exec env -i HOME="$HOME" PATH=/usr/bin:/bin "$workdir/synora.app/Contents/MacOS/synora" --dir "$workdir/vault" >"$log" 2>&1) &
+(cd / && exec env -i HOME="$HOME" PATH=/usr/bin:/bin "$workdir/synora.app/Contents/MacOS/synora" --user-data-dir="$workdir/profile" --dir "$workdir/vault" >"$log" 2>&1) &
 pid=$!
 expected="synora: 7 notes, "
 elapsed=0

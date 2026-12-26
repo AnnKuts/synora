@@ -4,7 +4,22 @@ import { SynoraEngine } from '../engine/synora-engine.js';
 import { UnknownNoteError } from '../graph/errors.js';
 import { ScanError } from '../scanner/markdown-scanner.js';
 import type { LinkInfo } from '../types/index.js';
-import { checkDirectory, defaultViewerLauncher, type ViewerLauncher } from './visualize.js';
+import { UnicodeDataNotFoundError } from '../unicode/ucd-reader.js';
+import { launchFailure, readCliVersion, unavailableDiagnostic } from './desktop/diagnostics.js';
+import { type DesktopUnavailable, detectDesktop, platformAdapter } from './desktop/discover.js';
+import type { DownloadDependencies, DownloadOffer } from './desktop/download.js';
+import {
+  type DesktopDependencies,
+  type DesktopRequest,
+  launchDetached,
+  systemDesktop,
+} from './desktop/launch.js';
+import {
+  checkDirectory,
+  defaultViewerLauncher,
+  type ViewerLauncher,
+  viewerMainScript,
+} from './visualize.js';
 
 export interface CliOutput {
   out(line: string): void;
@@ -14,9 +29,20 @@ export interface CliOutput {
 export const EXIT_OK = 0;
 export const EXIT_FAILURE = 1;
 export const EXIT_USAGE = 2;
+export const EXIT_UNAVAILABLE = 69;
+
+export interface TerminalStreams {
+  stdin: { isTTY?: boolean };
+  stdout: { isTTY?: boolean };
+  stderr: { isTTY?: boolean };
+}
 
 export interface CliDependencies {
   launchViewer?: ViewerLauncher;
+  desktop?: Partial<DesktopDependencies>;
+  cliVersion?: () => string;
+  terminal?: TerminalStreams;
+  download?: Partial<DownloadDependencies>;
 }
 
 export const HELP = `synora - knowledge graph engine for Markdown notes
@@ -34,15 +60,26 @@ Commands:
   isolated <directory>               list notes without links
   components <directory>             list weakly connected components
   cycles <directory>                 show one directed cycle, if any
-  visualize <directory>              open the graph in the desktop viewer (Electron)
-  open [directory]                   open the desktop viewer: the welcome screen, or <directory>
-                                     as the vault (also: open --dir <directory>)
+  visualize <directory>              open <directory> in synora desktop, in Graph View
+  open [directory]                   open <directory> as the vault in synora desktop
+                                     (also: open --dir <directory>); without a directory,
+                                     show the welcome screen, or bring a running synora
+                                     desktop to the front
 
 Notes are identified by their path relative to <directory>, e.g. CS/Algorithms.md.
 Every command builds the graph from <directory> again; nothing is stored between runs.
 
+synora desktop is taken from SYNORA_DESKTOP_PATH (an app or executable), a built
+repository checkout, or the first compatible app of /Applications/synora.app and
+~/Applications/synora.app on macOS, or /opt/synora/synora-desktop on Linux.
+open and visualize return once synora desktop has started or the request has been
+passed to the running synora desktop. Exit 0 does not mean the folder was opened:
+the app may ask about unsaved changes and reports problems in its own window.
+
 Options:
-  -h, --help                         show this help`;
+  -h, --help                         show this help
+
+Exit codes: 0 success, 1 error, 2 usage error, 69 synora desktop not available.`;
 
 type Command = (engine: SynoraEngine, output: CliOutput, args: string[]) => void;
 
@@ -141,10 +178,41 @@ function usageError(output: CliOutput, message: string): number {
   return EXIT_USAGE;
 }
 
+const OPTIONS = {
+  help: { type: 'boolean', short: 'h' },
+  dir: { type: 'string' },
+} as const;
+
+export function withAbsoluteDirectory(argv: readonly string[], absolute: string): string[] {
+  const { tokens } = parseArgs({
+    args: [...argv],
+    options: OPTIONS,
+    allowPositionals: true,
+    tokens: true,
+  });
+  const result = [...argv];
+  const option = tokens.filter((token) => token.kind === 'option' && token.name === 'dir').at(-1);
+  if (option?.kind === 'option') {
+    if (option.inlineValue === true) {
+      result[option.index] = `${option.rawName}=${absolute}`;
+    } else {
+      result[option.index + 1] = absolute;
+    }
+    return result;
+  }
+  const directory = tokens.filter((token) => token.kind === 'positional')[1];
+  if (directory !== undefined) {
+    result[directory.index] = absolute;
+  }
+  return result;
+}
+
 async function visualize(
   directory: string,
+  view: DesktopRequest['view'],
   output: CliOutput,
-  launchViewer: ViewerLauncher | undefined,
+  dependencies: CliDependencies,
+  argv: readonly string[],
 ): Promise<number> {
   const absolute = resolve(directory);
   const problem = checkDirectory(absolute);
@@ -152,19 +220,92 @@ async function visualize(
     output.error(`Error: cannot read directory ${absolute} (${problem})`);
     return EXIT_FAILURE;
   }
-  return launch(absolute, output, launchViewer);
+  return launch(
+    { directory: absolute, view },
+    output,
+    dependencies,
+    withAbsoluteDirectory(argv, absolute),
+  );
 }
 
-async function launch(
-  directory: string | null,
+async function runViewer(
+  launchViewer: ViewerLauncher,
+  request: DesktopRequest,
   output: CliOutput,
-  launchViewer: ViewerLauncher | undefined,
 ): Promise<number> {
   try {
-    return await (launchViewer ?? defaultViewerLauncher())(directory);
+    return await (request.view === null
+      ? launchViewer(request.directory)
+      : launchViewer(request.directory, request.view));
   } catch (error) {
     output.error(`Error: ${(error as Error).message}`);
     return EXIT_FAILURE;
+  }
+}
+
+export function offersDownload(
+  detection: DesktopUnavailable,
+  env: NodeJS.ProcessEnv,
+  terminal: TerminalStreams,
+): detection is DownloadOffer['detection'] {
+  const fixable =
+    detection.status === 'missing' ||
+    (detection.status === 'incompatible' &&
+      detection.candidates.every(({ location }) => location.kind === 'installed'));
+  return (
+    fixable &&
+    env['CI'] === undefined &&
+    env['SYNORA_NO_DOWNLOAD'] === undefined &&
+    terminal.stdin.isTTY === true &&
+    terminal.stdout.isTTY === true &&
+    terminal.stderr.isTTY === true
+  );
+}
+
+async function launch(
+  request: DesktopRequest,
+  output: CliOutput,
+  dependencies: CliDependencies,
+  rerunArgs: readonly string[],
+): Promise<number> {
+  if (dependencies.launchViewer !== undefined) {
+    return runViewer(dependencies.launchViewer, request, output);
+  }
+  const desktop = { ...systemDesktop(viewerMainScript()), ...dependencies.desktop };
+  const detection = detectDesktop(desktop);
+  switch (detection.status) {
+    case 'found': {
+      if (detection.location.kind === 'dev') {
+        return runViewer(defaultViewerLauncher(), request, output);
+      }
+      const result = await launchDetached(detection.location, request, desktop);
+      if (result.started) {
+        return EXIT_OK;
+      }
+      const { path, executable } = detection.location;
+      const hint = platformAdapter(desktop).adapter?.launchHint(path, executable) ?? [];
+      launchFailure(detection.location, result.reason, hint).forEach((line) => output.error(line));
+      return EXIT_FAILURE;
+    }
+    case 'invalid-override':
+      output.error(`Error: SYNORA_DESKTOP_PATH ${detection.reason}`);
+      return EXIT_FAILURE;
+    default: {
+      const version = (dependencies.cliVersion ?? readCliVersion)();
+      let blocker: string[] | null = null;
+      if (offersDownload(detection, desktop.env, dependencies.terminal ?? process)) {
+        blocker = platformAdapter(desktop).adapter?.downloadBlocker(desktop) ?? null;
+        if (blocker === null) {
+          const { offerDownload } = await import('./desktop/download.js');
+          return offerDownload(
+            { detection, version, rerunArgs, output },
+            { env: desktop.env, ...dependencies.download },
+          );
+        }
+      }
+      unavailableDiagnostic(detection, version, blocker).forEach((line) => output.error(line));
+      return EXIT_UNAVAILABLE;
+    }
   }
 }
 
@@ -173,15 +314,27 @@ export async function runCli(
   output: CliOutput,
   dependencies: CliDependencies = {},
 ): Promise<number> {
+  try {
+    return await dispatch(argv, output, dependencies);
+  } catch (error) {
+    if (error instanceof UnicodeDataNotFoundError) {
+      output.error(`Error: ${error.message}`);
+      return EXIT_FAILURE;
+    }
+    throw error;
+  }
+}
+
+async function dispatch(
+  argv: string[],
+  output: CliOutput,
+  dependencies: CliDependencies,
+): Promise<number> {
   let positionals: string[];
   let help: boolean;
   let dir: string | undefined;
   try {
-    const parsed = parseArgs({
-      args: argv,
-      options: { help: { type: 'boolean', short: 'h' }, dir: { type: 'string' } },
-      allowPositionals: true,
-    });
+    const parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
     positionals = parsed.positionals;
     help = parsed.values.help === true;
     dir = parsed.values.dir;
@@ -203,8 +356,8 @@ export async function runCli(
     }
     const [target] = targets;
     return target === undefined
-      ? launch(null, output, dependencies.launchViewer)
-      : visualize(target, output, dependencies.launchViewer);
+      ? launch({ directory: null, view: null }, output, dependencies, argv)
+      : visualize(target, null, output, dependencies, argv);
   }
   if (dir !== undefined) {
     return usageError(output, '"--dir" is only used with "open"');
@@ -219,7 +372,7 @@ export async function runCli(
         `"visualize" expects 0 argument(s) after the directory, got ${rest.length}`,
       );
     }
-    return visualize(directory, output, dependencies.launchViewer);
+    return visualize(directory, 'graph', output, dependencies, argv);
   }
   const command = name !== undefined && Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (command === undefined) {

@@ -4,6 +4,7 @@ directories:
   output: release
 extraMetadata:
   main: dist/viewer/electron/main.cjs
+  desktopName: synora-desktop.desktop
 files:
   - dist/viewer/electron/**
   - dist/viewer/desktop/**
@@ -13,7 +14,19 @@ files:
   - LICENSE
   - THIRD_PARTY_NOTICES.md
   - '!node_modules/**'
+  - '!dist/viewer/electron/launch-protocol.json'
+extraResources:
+  - from: dist/viewer/electron/launch-protocol.json
+    to: launch-protocol.json
 asar: true
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
 publish: null
 npmRebuild: false
 mac:
@@ -27,6 +40,43 @@ mac:
   identity: '-'
   hardenedRuntime: false
   notarize: false
+  extendInfo:
+    SynoraLaunchProtocol: 1
 dmg:
   sign: false
+linux:
+  target:
+    - target: deb
+      arch:
+        - x64
+        - arm64
+  executableName: synora-desktop
+  icon: assets/brand/linux
+  syncDesktopName: true
+  category: Office
+  synopsis: Knowledge graph of Markdown notes
+  description: synora shows the knowledge graph of a folder of Markdown notes and edits its notes.
+  maintainer: Anna Kuts
+  desktop:
+    entry:
+      Name: synora
+      Icon: synora-desktop
+      StartupWMClass: synora-desktop
+deb:
+  packageName: synora-desktop
+  afterInstall: tools/release/deb/after-install.tpl
+  afterRemove: tools/release/deb/after-remove.tpl
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - libasound2t64 | libasound2
+    - libgbm1
+  artifactName: synora-desktop_${version}_${arch}.${ext}
 artifactName: ${productName}-${version}-${arch}.${ext}

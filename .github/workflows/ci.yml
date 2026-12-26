@@ -49,3 +49,248 @@ jobs:
       - run: npx tsc -p tsconfig.build.json
       - name: Run the CLI on the example vault
         run: node dist/cli.js build examples/notes
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22.12.0, 22, 24]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Plant stale build output
+        run: |
+          mkdir -p dist/viewer
+          echo stale > dist/viewer/x.js
+          echo stale > dist/stale.js
+      - name: Pack the npm tarball
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --pack-destination "$RUNNER_TEMP/pack"
+      - name: Check that prepack removed stale output and kept the viewer
+        run: |
+          test ! -e dist/stale.js
+          test -e dist/viewer/x.js
+      - name: Verify the tarball contents, budgets, manifest and publint
+        run: node tools/release/verify-package.mjs "$RUNNER_TEMP"/pack/synora-*.tgz
+      - name: Install the tarball into a clean consumer and compare the CLI
+        run: node tools/release/consumer-smoke.mjs "$RUNNER_TEMP"/pack/synora-*.tgz
+      - name: Run the marked documentation examples against the tarball
+        if: matrix.node == 24
+        run: node tools/release/verify-doc-examples.mjs "$RUNNER_TEMP"/pack/synora-*.tgz
+      - name: Name the verified tarball artifact by version and commit
+        if: matrix.node == 24
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eux
+          test "$(ls "$RUNNER_TEMP"/pack/synora-*.tgz | wc -l)" -eq 1
+          version="$(node -p "require('./package.json').version")"
+          echo "NPM_ARTIFACT=synora-npm-${version}-${COMMIT:0:7}" >> "$GITHUB_ENV"
+      - name: Upload the verified npm tarball (kept 7 days)
+        if: matrix.node == 24
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.NPM_ARTIFACT }}
+          path: ${{ runner.temp }}/pack/synora-*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  linux-desktop:
+    name: linux-desktop (${{ matrix.deb_arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x64
+            deb_arch: amd64
+            machine: x86_64
+            elf_machine: Advanced Micro Devices X86-64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            deb_arch: arm64
+            machine: aarch64
+            elf_machine: AArch64
+    env:
+      DEB_IMAGES: ubuntu:22.04 ubuntu:24.04 debian:12
+      DEB_ARCH: ${{ matrix.deb_arch }}
+      MACHINE: ${{ matrix.machine }}
+      ELF_MACHINE: ${{ matrix.elf_machine }}
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check that the runner is native ${{ matrix.deb_arch }}
+        run: |
+          set -eux
+          test "$(uname -m)" = "$MACHINE"
+          test "$(dpkg --print-architecture)" = "$DEB_ARCH"
+          test "$(node -p process.arch)" = "${{ matrix.arch }}"
+          test "$(docker info --format '{{.Architecture}}')" = "$MACHINE"
+      - name: Install the test tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth binutils x11-utils
+      - run: npm ci
+      - name: Package the Linux deb for ${{ matrix.arch }} only
+        run: npm run package:desktop:linux:${{ matrix.arch }}
+      - name: Locate the artifacts
+        run: |
+          set -eux
+          version="$(node -p "require('./package.json').version")"
+          echo "DEB=$PWD/release/synora-desktop_${version}_${DEB_ARCH}.deb" >> "$GITHUB_ENV"
+          echo "PROTOCOL={\"protocol\":1,\"version\":\"${version}\"}" >> "$GITHUB_ENV"
+          echo "DEB_ARTIFACT=synora-desktop-${version}-${DEB_ARCH}-${COMMIT:0:7}" >> "$GITHUB_ENV"
+          ls -l release
+          test "$(ls release/*.deb | wc -l)" -eq 1
+          test -f "release/synora-desktop_${version}_${DEB_ARCH}.deb"
+          if ls release/*.AppImage 2>/dev/null; then exit 1; fi
+      - name: Inspect the deb (name, paths, desktop entry, icons, maintainer scripts, AppArmor profile, protocol file, Electron fuses)
+        run: |
+          set -eux
+          dpkg-deb --info "$DEB"
+          test "$(dpkg-deb -f "$DEB" Package)" = synora-desktop
+          test "$(dpkg-deb -f "$DEB" Architecture)" = "$DEB_ARCH"
+          test "$(dpkg-deb -f "$DEB" Maintainer)" = "Anna Kuts"
+          dpkg-deb -f "$DEB" Depends | tr ',' '\n' | grep -qx ' *libasound2t64 | libasound2'
+          dpkg-deb -f "$DEB" Depends | tr ',' '\n' | grep -qx ' *libgbm1'
+          dpkg-deb --contents "$DEB" > "$RUNNER_TEMP/deb-contents.txt"
+          grep -v '/locales/' "$RUNNER_TEMP/deb-contents.txt"
+          for path in ./opt/synora/synora-desktop ./opt/synora/chrome-sandbox ./opt/synora/resources/app.asar ./opt/synora/resources/apparmor-profile ./opt/synora/resources/launch-protocol.json ./usr/share/applications/synora-desktop.desktop; do
+            grep -q " ${path}\$" "$RUNNER_TEMP/deb-contents.txt"
+          done
+          if grep -E '/s?bin/synora$' "$RUNNER_TEMP/deb-contents.txt"; then exit 1; fi
+          root="$RUNNER_TEMP/deb-root"
+          dpkg-deb -x "$DEB" "$root"
+          dpkg-deb -e "$DEB" "$root/DEBIAN"
+          desktop="$root/usr/share/applications/synora-desktop.desktop"
+          cat "$desktop"
+          grep -qx 'Name=synora' "$desktop"
+          test "$(grep -c '^Name' "$desktop")" -eq 1
+          grep -qx 'Icon=synora-desktop' "$desktop"
+          grep -qx 'StartupWMClass=synora-desktop' "$desktop"
+          grep -qx 'Exec=/opt/synora/synora-desktop %U' "$desktop"
+          icon="$(sed -n 's/^Icon=//p' "$desktop")"
+          grep '/usr/share/icons/' "$RUNNER_TEMP/deb-contents.txt" | grep -v '/$' | sed 's/^.* \.\//\//' | sort > "$RUNNER_TEMP/deb-icons.txt"
+          cat "$RUNNER_TEMP/deb-icons.txt"
+          for size in 16 24 32 48 64 128 256 512; do
+            echo "/usr/share/icons/hicolor/${size}x${size}/apps/${icon}.png"
+          done | sort > "$RUNNER_TEMP/expected-icons.txt"
+          diff "$RUNNER_TEMP/expected-icons.txt" "$RUNNER_TEMP/deb-icons.txt"
+          for size in 16 24 32 48 64 128 256 512; do
+            png="$root/usr/share/icons/hicolor/${size}x${size}/apps/${icon}.png"
+            file -b "$png"
+            file -b "$png" | grep -q "^PNG image data, ${size} x ${size}, 8-bit/color RGBA"
+            test "$(od -An -tu1 -j16 -N8 "$png" | tr -s ' ' | sed 's/^ //;s/ $//')" = "0 0 $((size / 256)) $((size % 256)) 0 0 $((size / 256)) $((size % 256))"
+          done
+          for script in after-install:postinst after-remove:postrm; do
+            sed -e 's/${executable}/synora-desktop/g' -e 's/${sanitizedProductName}/synora/g' "tools/release/deb/${script%%:*}.tpl" | cmp - "$root/DEBIAN/${script##*:}"
+            grep -qx '    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true' "$root/DEBIAN/${script##*:}"
+            grep -qx '    update-desktop-database /usr/share/applications || true' "$root/DEBIAN/${script##*:}"
+          done
+          test "$(cat "$root/opt/synora/resources/launch-protocol.json")" = "$PROTOCOL"
+          machine="$(readelf -h "$root/opt/synora/synora-desktop" | sed -n 's/^ *Machine: *//p')"
+          test "$machine" = "$ELF_MACHINE"
+          node tools/release/verify-fuses.mjs "$root/opt/synora/synora-desktop"
+          cat "$root/opt/synora/resources/apparmor-profile"
+          grep -q 'profile "synora-desktop" "/opt/synora/synora-desktop"' "$root/opt/synora/resources/apparmor-profile"
+          grep -q 'userns,' "$root/opt/synora/resources/apparmor-profile"
+          grep -q "update-alternatives --install '/usr/bin/synora-desktop' 'synora-desktop' '/opt/synora/synora-desktop'" "$root/DEBIAN/postinst"
+          if grep -rn -e '--no-sandbox' "$desktop" "$root/DEBIAN"; then exit 1; fi
+      - name: Record the glibc floor, the size and digest cost of the deb, and the namespace settings of the runner
+        run: |
+          set -x
+          ldd --version | head -1
+          objdump -T "$RUNNER_TEMP/deb-root/opt/synora/synora-desktop" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -3
+          for lib in "$RUNNER_TEMP"/deb-root/opt/synora/*.so* "$RUNNER_TEMP/deb-root/opt/synora/chrome-sandbox" "$RUNNER_TEMP/deb-root/opt/synora/chrome_crashpad_handler"; do echo "$lib $(objdump -T "$lib" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"; done
+          ls -l "$DEB" "$RUNNER_TEMP/deb-root/opt/synora/synora-desktop"
+          time sha256sum "$DEB"
+          cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns /proc/sys/kernel/unprivileged_userns_clone /proc/sys/user/max_user_namespaces 2>&1 || true
+      - name: Install the deb on the runner (AppArmor restriction on) and run the packaged smoke
+        run: |
+          set -eux
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo apt-get install -y -qq "$DEB"
+          ls -l /usr/bin/synora-desktop /opt/synora/chrome-sandbox /etc/apparmor.d/synora-desktop
+          test "$(readlink -f /usr/bin/synora-desktop)" = /opt/synora/synora-desktop
+          sudo aa-status | grep synora-desktop
+          test ! -e /usr/bin/synora
+          if command -v synora; then exit 1; fi
+          ls -l /usr/share/icons/hicolor/*/apps/synora-desktop.png
+          if command -v gtk-update-icon-cache; then grep -q synora-desktop /usr/share/icons/hicolor/icon-theme.cache; else echo "gtk-update-icon-cache is not installed on the runner"; fi
+          wm_class="$(sed -n 's/^StartupWMClass=//p' /usr/share/applications/synora-desktop.desktop)"
+          test "$wm_class" = synora-desktop
+          xvfb-run -a ./tools/release/verify-linux-app.sh /usr/bin/synora-desktop /opt/synora/resources "$wm_class"
+      - name: The npm CLI is not shadowed by the deb
+        run: |
+          set -eux
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --pack-destination "$RUNNER_TEMP/pack"
+          npm install -g "$RUNNER_TEMP"/pack/synora-*.tgz
+          command -v synora
+          test "$(readlink -f "$(command -v synora)")" != /opt/synora/synora-desktop
+          case "$(command -v synora)" in /usr/bin/*) exit 1 ;; esac
+          synora --help
+          synora build "$PWD/examples/notes"
+      - name: Renderer sandbox of the installed deb (process.sandboxed in the packaged preload via DevTools, isolated profile)
+        run: xvfb-run -a node tools/release/verify-renderer-sandbox.mjs /usr/bin/synora-desktop /opt/synora/resources
+        timeout-minutes: 3
+      - name: synora open and visualize against the installed deb (discovery, launch, hand-off, override precedence)
+        run: xvfb-run -a ./tools/release/verify-linux-cli.sh
+        timeout-minutes: 5
+      - name: Install the deb in Ubuntu 22.04, Ubuntu 24.04 and Debian 12 containers (AppArmor restriction on)
+        run: |
+          set -eux
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
+          for image in $DEB_IMAGES; do
+            echo "::group::$image"
+            docker run --rm --platform "linux/$DEB_ARCH" --security-opt seccomp=unconfined -v "$PWD:/w:ro" -v "$(dirname "$DEB"):/release:ro" "$image" bash -euxc '
+              test "$(dpkg --print-architecture)" = "$1"
+              ldd --version | head -1
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gtk-update-icon-cache >/dev/null
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "/release/$(basename "$0")" xvfb xauth >/dev/null
+              ls -l /usr/bin/synora-desktop /opt/synora/chrome-sandbox
+              test "$(readlink -f /usr/bin/synora-desktop)" = /opt/synora/synora-desktop
+              test ! -e /usr/bin/synora
+              if command -v synora; then exit 1; fi
+              test -f /usr/share/applications/synora-desktop.desktop
+              for size in 16 24 32 48 64 128 256 512; do test -f "/usr/share/icons/hicolor/${size}x${size}/apps/synora-desktop.png"; done
+              grep -q synora-desktop /usr/share/icons/hicolor/icon-theme.cache
+              useradd -m tester
+              su tester -c "cd /w && xvfb-run -a ./tools/release/verify-linux-app.sh /usr/bin/synora-desktop /opt/synora/resources"
+              apt-get remove -y -qq synora-desktop >/dev/null
+              test ! -e /usr/bin/synora-desktop
+              test ! -e /usr/share/applications/synora-desktop.desktop
+              if ls /usr/share/icons/hicolor/*/apps/synora-desktop.png; then exit 1; fi
+              if grep -q synora-desktop /usr/share/icons/hicolor/icon-theme.cache; then exit 1; fi
+            ' "$(basename "$DEB")" "$DEB_ARCH"
+            echo "::endgroup::"
+          done
+      - name: Run Electron note management E2E under Xvfb (user namespaces allowed for the unpackaged Electron)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          xvfb-run -a npm run test:e2e:electron
+        timeout-minutes: 5
+      - name: Upload the verified ${{ matrix.deb_arch }} deb (kept 7 days)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.DEB_ARTIFACT }}
+          path: ${{ env.DEB }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

@@ -10,7 +10,9 @@ import type {
   Leftover,
   LeftoverRecoverResult,
 } from './note-source.js';
+import type { OpenRequest } from './open-request.js';
 import type { GraphSnapshot } from './snapshot.js';
+import type { WebGL2Status } from './webgl-status.js';
 
 export type VaultOpenResult =
   | { ok: true; snapshot: GraphSnapshot; note?: NoteContent }
@@ -30,11 +32,17 @@ export interface VaultControls {
   closeVault(): Promise<void>;
   confirmUnsaved(): Promise<UnsavedChoice>;
   onMenuAction(listener: (action: VaultAction) => void): () => void;
+  openVaultAt?(directory: string): Promise<VaultOpenResult>;
+  isOpenVault?(directory: string): Promise<boolean>;
+  onOpenRequest?(listener: (request: OpenRequest) => void): () => void;
 }
 
 export interface SynoraDesktopApi extends VaultControls {
+  openVaultAt(directory: string): Promise<VaultOpenResult>;
+  onOpenRequest(listener: (request: OpenRequest) => void): () => void;
   startNote(): Promise<VaultOpenResult>;
   getGraph(): Promise<GraphSnapshot | null>;
+  webgl2Status(): Promise<WebGL2Status>;
   readNote(id: string): Promise<NoteReadResult>;
   saveNote(id: string, text: string, baseline: string): Promise<NoteSaveResult>;
   listFolders(): Promise<string[]>;

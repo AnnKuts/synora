@@ -1,39 +1,109 @@
 # Getting started
 
-A vault is a folder of Markdown files. Install the desktop app to read and edit
-notes, or build from source to use the CLI and TypeScript library.
+A vault is a folder of Markdown files. synora has four parts:
 
-## Supported platforms and requirements
+- the **synora desktop app** to read, edit and explore notes (macOS; Linux `.deb`
+  from v0.2.0-beta);
+- the **`synora` CLI** to analyse a vault from the terminal and start the
+  desktop app;
+- the **TypeScript API** (`SynoraEngine`) to build your own tools;
+- the **core engine** behind all three: the Markdown parser, link resolver and
+  graph.
 
-| Component                                       | Platform / Runtime                  | Notes                                                                   |
-| ----------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------------- |
-| Packaged desktop app                            | macOS (Apple Silicon `arm64`)       | Standalone `.app` / `.dmg` / `.zip`; no Node.js or repository required. |
-| Development build & `synora open` / `visualize` | macOS or Linux, Node.js `>=22.12.0` | Use a graphical session for Electron.                                   |
-| Compiled library & CLI (`dist/`)                | macOS or Linux, Node.js `>=20`      | Declared in `engines.node`.                                             |
+The CLI, the API and the engine come in one npm package. The desktop app is a
+separate download from [GitHub Releases](https://github.com/AnnKuts/synora/releases).
 
-## Option 1: Install the macOS desktop app
+## Supported platforms
 
-1. For conflict handling and file recovery, download the DMG from the
-   [v0.1.1-beta release](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta).
+| Part                             | Platform                                                    | Status                                                                                           |
+| -------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Desktop app, macOS               | Apple Silicon (`arm64`)                                     | v0.1.0 and v0.1.1-beta published; v0.2.0-beta planned                                            |
+| Desktop app, Linux               | `.deb` for amd64 and arm64, Debian and Ubuntu               | Planned for v0.2.0-beta; not published yet                                                       |
+| npm package (CLI, API, engine)   | Node.js 22.12 or newer on macOS or Linux                    | Planned for v0.2.0-beta; not published yet. Until then, [build from source](#build-from-source). |
+| Build from source, `npm run dev` | macOS or Linux, Node.js 22.12 or newer, a graphical session | Available on `dev`                                                                               |
+
+Tested for v0.2.0-beta:
+
+- macOS on Apple Silicon, in CI and by hand.
+- The Linux `.deb` on Ubuntu 22.04, Ubuntu 24.04 and Debian 12, for amd64 and
+  arm64, in CI (install, start with the sandbox on, removal), and on Ubuntu
+  26.04 arm64 with GNOME by hand.
+
+Other Linux distributions and desktops may work but are not tested. There is no
+AppImage, Windows build or Intel Mac build.
+
+## Install the desktop app
+
+### macOS (Apple Silicon)
+
+1. Download the DMG from
+   [GitHub Releases](https://github.com/AnnKuts/synora/releases). The latest
+   published build is
+   [v0.1.1-beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta);
+   v0.2.0-beta is not published yet.
 2. Open the DMG in Finder and drag **synora** into **Applications**.
 3. Open **synora** from Applications.
 
-Because the beta build is ad-hoc signed and not notarized by Apple, Gatekeeper
-may block the first launch. After attempting to open the app, go to **System
-Settings -> Privacy & Security -> Open Anyway** if you trust the download. See
-[macOS desktop distribution](../desktop-packaging.md) for signing details and
-verification steps.
+The app is ad-hoc signed and not notarized by Apple, so Gatekeeper may block
+the first launch. After attempting to open the app, go to **System Settings →
+Privacy & Security → Open Anyway** if you trust the download. See
+[desktop distribution](../desktop-packaging.md) for signing details.
+
+The `synora` CLI from v0.2.0-beta cannot start v0.1.x apps. Replace an old
+app with v0.2.0-beta once it is published (quit the old app first).
+
+### Linux (Debian and Ubuntu, from v0.2.0-beta)
+
+Download `synora-desktop_<version>_amd64.deb` or
+`synora-desktop_<version>_arm64.deb` from the release, then install and start
+it:
+
+```sh
+sudo apt install ./synora-desktop_0.2.0-beta_amd64.deb
+synora-desktop
+```
+
+The package installs the app in `/opt/synora`, the command `synora-desktop`,
+the menu entry **synora** and, on Ubuntu 24.04 and later, an AppArmor profile
+that lets the Chromium sandbox run. The command is `synora-desktop`, so it never
+hides the `synora` CLI. Remove it with `sudo apt remove synora-desktop`.
+
+### From the CLI
+
+Once the CLI is installed, `synora open` and `synora visualize` start the app.
+If it is missing, the CLI can download and verify the installer for you and
+tells you how to finish the installation; see
+[Downloading the desktop app](../reference/cli.md#downloading-the-desktop-app).
 
 Choose **Open existing vault** to work with your notes or **Create new vault**
-to start in an empty folder. The [example vaults](#example-vaults) work with
-the installed app once you have a local copy.
+to start in an empty folder.
 
-![Synora welcome screen with buttons to open or create a vault](../assets/desktop-welcome.png)
+![synora welcome screen with buttons to open or create a vault](../assets/desktop-welcome.png)
 
-## Option 2: Build from source and run the CLI
+## Install the CLI and API from npm (from v0.2.0-beta)
 
-Clone the repository and build both the library (`dist/`) and the desktop viewer
-(`dist/viewer/`):
+The npm package is planned for v0.2.0-beta and not published yet. It will
+be published as `synora@beta` after the v0.2.0-beta desktop prerelease is on
+GitHub Releases. Once it is:
+
+```sh
+npm install -g synora@beta      # the synora command
+npx synora@beta --help          # or run it without a global install
+npm install synora@beta         # the TypeScript API in your project
+```
+
+The package depends only on `yaml` and never installs the desktop app. Then
+check a vault and open it:
+
+```sh
+synora problems "$HOME/Documents/My Notes"
+synora visualize "$HOME/Documents/My Notes"
+```
+
+## Build from source
+
+Clone the repository and build the library, the CLI (`dist/`) and the desktop
+viewer (`dist/viewer/`) with Node.js 22.12 or newer:
 
 ```sh
 git clone --branch dev https://github.com/AnnKuts/synora.git
@@ -42,13 +112,14 @@ npm ci
 npm run build
 ```
 
-Run `npm link` once from the repository root to make the local `synora`
-command available from any directory. Check the link with `synora --help`.
-The [CLI reference](../reference/cli.md#setup) also explains how to run
-without a global link.
+Run the CLI with `node dist/cli.js`, or run `npm link` once in the repository
+root to get a `synora` command that points to your checkout. Check it with
+`synora --help`. In a built checkout, `synora open` starts the desktop app from
+the checkout and waits until you close it; Electron may download its runtime on
+first launch. See the [CLI reference](../reference/cli.md#setup).
 
-To check your own vault, replace the path below with its location.
-A dot means the current directory.
+To check your own vault, replace the path below with its location. A dot means
+the current directory.
 
 ```sh
 synora build "$HOME/Documents/My Notes"
@@ -56,15 +127,13 @@ cd "$HOME/Documents/My Notes"
 synora problems .
 ```
 
-Run `synora open` for the welcome screen or `synora open .` to open the
-current folder. Electron may download its runtime on first launch.
-
 ### Example vaults
 
-The examples live in the [repository](../../examples). The macOS installer
-doesn't include them. If you only use the desktop app, download and extract
-the source ZIP for `dev`. You can skip the build. Choose **Open existing vault**
-and select a folder below. Work on a copy to keep the original notes intact.
+The examples live in the [repository](../../examples). The installers and the
+npm package don't include them. If you only use the desktop app, download and
+extract the source ZIP for `dev`; you can skip the build. Choose **Open
+existing vault** and select a folder below. Work on a copy to keep the original
+notes intact.
 
 #### Find two kinds of broken links
 
@@ -72,15 +141,15 @@ Open [notes](../../examples/notes) (7 notes) and select `Index.md`.
 The quicksort link has two possible targets, `Sorting.md` and `CS/Sorting.md`.
 The link to `Missing Note` has none. The file `Missing note.md` differs in case.
 
-Run the following examples from the repository root after linking the CLI.
+Run the following examples from the repository root.
 
 ```sh
-synora open ./examples/notes
 synora problems ./examples/notes
 synora path ./examples/notes Graph.md Index.md
+synora open ./examples/notes
 ```
 
-Close the app to return to the terminal. The path passes through `CS/Algorithms.md`.
+The path passes through `CS/Algorithms.md`.
 
 #### Explore a larger graph
 
@@ -90,27 +159,19 @@ its alias, then follow `Queue`. Switch to **Graph** and use **Fit** to see
 where those notes sit in the vault. Compare the connected groups with the CLI output.
 
 ```sh
-synora open ./examples/cs-vault
 synora build ./examples/cs-vault
 synora components ./examples/cs-vault
+synora visualize ./examples/cs-vault
 ```
 
 See the [CLI reference](../reference/cli.md) and [desktop guide](desktop.md)
 for more commands and controls.
 
-## Option 3: Use the TypeScript library
+## Use the TypeScript API
 
-The package is not published to the npm registry yet. You can import it from a
-local build. After running `npm link` in the checkout, run `npm link synora`
-in another project to use the library there.
+After `npm install synora@beta` (from v0.2.0-beta), or in a built checkout:
 
-Run the included example script after building:
-
-```sh
-node examples/quick-start.mjs
-```
-
-Minimal usage:
+<!-- doc-example -->
 
 ```ts
 import { SynoraEngine } from 'synora';
@@ -124,5 +185,8 @@ console.log(engine.getProblemLinks());
 console.log(engine.findShortestPath('Graph.md', 'Index.md'));
 ```
 
-See the [TypeScript API reference](../reference/api.md) for all methods, types,
-and error contracts.
+The npm package doesn't include the example vaults, so outside a checkout
+replace `./examples/notes` with the path to your own vault. In a checkout, run
+`node examples/quick-start.mjs` after building. See the
+[TypeScript API reference](../reference/api.md) for all methods, types, error
+contracts and the stability policy.

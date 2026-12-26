@@ -1,6 +1,6 @@
 # Product overview
 
-Synora turns a folder of Markdown notes into a directed graph. Each note is
+synora turns a folder of Markdown notes into a directed graph. Each note is
 a vertex. A resolved `[[wiki-link]]` points from the note that contains it
 to the note it names. You can open the same files in another editor.
 
@@ -8,9 +8,12 @@ to the note it names. You can open the same files in another editor.
 
 Use the [desktop app](../guides/desktop.md) to follow links, edit notes offline
 and see which notes refer to a topic before you rename it. The
-[CLI](../reference/cli.md) lists missing or ambiguous targets and finds paths
-and cycles. The [TypeScript library](../reference/api.md) lets other tools
-query the graph and update it when files change.
+[CLI](../reference/cli.md) lists missing or ambiguous targets, finds paths
+and cycles, and starts the desktop app. The [TypeScript API](../reference/api.md)
+lets other tools query the graph and update it when files change. All three
+use the same core engine. The CLI and the API come in the `synora` npm package
+(planned for v0.2.0-beta); the desktop app is a separate download from GitHub
+Releases.
 
 ## Target users and use cases
 
@@ -44,7 +47,9 @@ handling and recovery. Note duplication and copy/paste require `dev`.
   shared-tag relations.
 - Incremental graph updates (`update()`) and link-rewriting note renames
   (`renameNote()`) with atomic per-file replacement and rollback.
-- Offline macOS desktop application and CLI.
+- Offline desktop application for macOS (Apple Silicon) and, from
+  v0.2.0-beta, Linux (`.deb` for amd64 and arm64), and a CLI that can start
+  it and download a verified installer.
 
 ### Out of scope (current version)
 
@@ -52,9 +57,9 @@ handling and recovery. Note duplication and copy/paste require `dev`.
   coverage (reference links, autolinks, character entities, footnotes, embeds).
 - Persistent disk caching between CLI invocations.
 - Cloud sync, collaborative editing, or mobile applications.
-- Windows, Linux, or Intel Mac desktop installers (the library and CLI run on
-  Node.js 20+ on macOS and Linux; packaged desktop builds target Apple Silicon
-  macOS only).
+- Windows and Intel Mac desktop builds, a Linux AppImage, and Linux packages
+  other than the `.deb` (the library and CLI run on Node.js 22.12 or newer on
+  macOS and Linux).
 - Apple Developer ID notarization and automatic updates for the desktop app.
 
 ## Known product limitations
@@ -68,7 +73,9 @@ handling and recovery. Note duplication and copy/paste require `dev`.
   to prevent overwriting competing files; on volumes without hard links (such as
   FAT32, exFAT, or some network/FUSE mounts), duplication fails safely without
   overwriting.
-- The npm package is not published to the public registry yet; library consumers
-  build from source or link locally.
+- The npm package is planned for v0.2.0-beta and not published yet; until
+  then, library consumers build from source or link locally.
 - The macOS beta bundle is ad-hoc signed, so Gatekeeper prompts on first launch
-  after browser download. See [macOS desktop distribution](../desktop-packaging.md).
+  after browser download. See [desktop distribution](../desktop-packaging.md).
+- The Linux `.deb` is tested on Ubuntu 22.04, Ubuntu 24.04 and Debian 12; other
+  distributions are untested.

@@ -7,7 +7,7 @@ published desktop builds and `dev`, see [Installation](../../README.md#installat
 
 | ID    | Subsystem | Name                             | Description                                                                                                                                                              |
 | ----- | --------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| US-01 | Core      | Directory scanning               | As a user, I want to point Synora at a directory and collect all `.md` files in it so the engine processes only Markdown notes.                                          |
+| US-01 | Core      | Directory scanning               | As a user, I want to point synora at a directory and collect all `.md` files in it so the engine processes only Markdown notes.                                          |
 | US-02 | Core      | Metadata and link extraction     | As a user, I want `title`, `aliases`, `tags` from YAML frontmatter and `[[wiki-links]]` from note text extracted automatically so I do not maintain links manually.      |
 | US-03 | Core      | Knowledge graph construction     | As a user, I want a directed graph where notes are vertices and resolved links are edges so I can inspect the structure of my vault.                                     |
 | US-04 | Core      | Link resolution                  | As a user, I want wiki-links resolved by path, filename, `title`, and `aliases` so graph edges match my notes.                                                           |
@@ -25,6 +25,11 @@ published desktop builds and `dev`, see [Installation](../../README.md#installat
 | US-16 | Desktop   | Visual graph exploration         | As a desktop user, I want to switch workspace modes, explore the graph in 2D or 3D, filter by tags, inspect node/edge details, and keep my node layout per vault.        |
 | US-17 | Desktop   | External sync and recovery       | As a desktop user, I want external file changes reflected automatically, edit conflicts handled without silent overwrites, and interrupted saves or renames recoverable. |
 | US-18 | CLI       | Command-line analysis and launch | As a CLI user, I want to inspect vault structure and link problems from the terminal and launch the desktop app on a chosen directory.                                   |
+| US-19 | Library   | npm library                      | As a developer, I want to `npm install synora` and import its typed API from ESM, CommonJS or TypeScript without installing anything desktop-related.                    |
+| US-20 | CLI       | CLI from npm                     | As a CLI user, I want `npm install -g synora` or `npx synora …` to give me every analysis command without the desktop app.                                               |
+| US-21 | CLI       | Desktop launch from the CLI      | As a CLI user, I want `synora open` and `synora visualize` to start my installed desktop app on the right folder and view, or reuse the window that is already running.  |
+| US-22 | CLI       | Desktop download                 | As a CLI user without the desktop app, I want a clear explanation and, if I agree, a verified download of the matching installer.                                        |
+| US-23 | Desktop   | Linux desktop app                | As a Linux user on Debian or Ubuntu, I want to install the desktop app as a `.deb` and use `synora open` and `synora visualize` the same way as on macOS.                |
 
 ## Functional requirements
 
@@ -50,12 +55,23 @@ published desktop builds and `dev`, see [Installation](../../README.md#installat
 | FR-18 | Desktop   | Workspace modes, 2D/3D graph views, tag filtering, and persisted layouts    | US-16              | AC-18.1 – AC-18.5   |
 | FR-19 | Desktop   | External change synchronization, conflict resolution, and leftover recovery | US-17              | AC-19.1 – AC-19.5   |
 | FR-20 | CLI       | CLI graph commands, desktop launcher, and exit codes                        | US-18              | AC-20.1 – AC-20.4   |
+| FR-21 | Package   | Package contents and boundaries                                             | US-19              | AC-21.1 – AC-21.6   |
+| FR-22 | Package   | Module formats and types                                                    | US-19              | AC-22.1 – AC-22.5   |
+| FR-23 | CLI       | CLI installed from npm                                                      | US-20              | AC-23.1 – AC-23.4   |
+| FR-24 | CLI       | Desktop discovery                                                           | US-21              | AC-24.1 – AC-24.5   |
+| FR-25 | CLI / App | Desktop launch and hand-off                                                 | US-21              | AC-25.1 – AC-25.7   |
+| FR-26 | CLI       | Desktop unavailable                                                         | US-21, US-22       | AC-26.1 – AC-26.3   |
+| FR-27 | CLI       | Desktop download                                                            | US-22              | AC-27.1 – AC-27.6   |
+| FR-28 | Desktop   | Linux `.deb` builds                                                         | US-23              | AC-28.1 – AC-28.3   |
+| FR-29 | CLI       | Linux discovery and launch                                                  | US-23              | AC-29.1 – AC-29.3   |
+| FR-30 | CLI       | Linux download and install steps                                            | US-23              | AC-30.1 – AC-30.2   |
+| FR-31 | CLI       | Rerun command after a download                                              | US-22, US-23       | AC-31.1             |
 
 ## Core acceptance criteria (`US-01` – `US-12`)
 
 ### US-01. Directory scanning
 
-- **AC-01.1**: Given a directory, Synora finds all `.md` files recursively,
+- **AC-01.1**: Given a directory, synora finds all `.md` files recursively,
   including nested directories. By default (library and CLI), hidden directories
   are included; callers can opt in to skipping specific folder names via
   `excludedDirectories`.
@@ -434,9 +450,14 @@ in the section «Native Markdown parser verification» of
   vault images), opens resolved wiki-links on click, marks unresolved links, and
   presents candidate buttons for ambiguous links.
 - **AC-17.2**: Edit mode provides formatting shortcuts (`Cmd/Ctrl+B/I/E`,
-  `Cmd/Ctrl+Shift+X/H/7/8/9/.`) and six built-in snippets (`;note`, `;meta`,
-  `;link`, `;todo`, `;code`, `;callout`) via `Tab`, `/`, or `Cmd/Ctrl+Shift+P`
-  with placeholder navigation.
+  `Cmd/Ctrl+Shift+X/H/7/8/9/.`) and eighteen built-in snippets via `Tab`, `/`,
+  or `Cmd/Ctrl+Shift+P` with placeholder navigation: the original six (`;note`,
+  `;meta`, `;link`, `;todo`, `;code`, `;callout`) and `;table`, `;img`, `;url`,
+  `;alias`, `;anchor`, `;mark`, `;comment`, `;hidden`, `;quote`, `;hr`, `;ol`,
+  `;h`. `;code`, `;table`, `;quote` and `;ol` also work inside a quote or list
+  item. No snippet is inserted inside code, closed frontmatter or closed
+  comments. The snippet menu stays inside the editor, also after a resize.
+  (Amended 2026-12-25 on `dev`: the list grew from six to eighteen snippets.)
 - **AC-17.3**: Saving via the editor footer **Save** button or `Cmd+S` /
   `Ctrl+S` writes changes, updates the graph incrementally, and switches back to
   View mode.
@@ -454,8 +475,11 @@ in the section «Native Markdown parser verification» of
   toggle the details panel; layout preferences persist across restarts.
 - **AC-18.2**: The graph displays notes and directed edges in 2D by default and
   supports switching to an interactive 3D view with shared selection, tag
-  filtering, and shared-tag layer state (falling back cleanly to 2D if WebGL is
-  unavailable).
+  filtering, and shared-tag layer state. 3D is offered only where WebGL 2
+  works; otherwise the 3D control is disabled with a reason. If the 3D view
+  fails to start or loses its graphics context, the app falls back to 2D and
+  keeps graph state, navigation and unsaved edits. (Amended 2026-12-25: the
+  check now requires WebGL 2, not WebGL.)
 - **AC-18.3**: Clicking a tag in the Tags tab or note header dims non-matching
   notes and edges in the graph without altering layout or vault statistics.
 - **AC-18.4**: Selecting a node or edge shows its metadata, degrees, neighbors,
@@ -490,29 +514,215 @@ in the section «Native Markdown parser verification» of
   `path`, `isolated`, `components`, `cycles`, `visualize`, `open`, and
   `--help`/`-h`.
 - **AC-20.2**: `visualize <directory>` and `open [directory]` validate directory
-  paths before launching Electron and forward termination signals cleanly.
+  paths before launching the desktop app and forward termination signals
+  cleanly when they start it from a development checkout. `visualize` opens
+  the vault in Graph View (FR-25).
 - **AC-20.3**: Exit codes are `0` on success, `1` on directory/note/launch
-  failures, and `2` on invalid CLI arguments.
+  failures, `2` on invalid CLI arguments, `69` when the desktop app is not
+  available (FR-26), and `130` when the user interrupts a download with
+  `Ctrl+C`. When a development checkout launches the app, the CLI passes the
+  app's own exit code through (`128 + signal` when a signal stops it).
+  (Amended 2026-12-25: the distribution decisions added
+  exit `69`, the sysexits code for an unavailable service, instead of a new
+  small code, because the development launcher passes the app's own exit code
+  through.)
 - **AC-20.4**: Each CLI graph command builds from disk without persistent state
   and outputs deterministic plain text.
 
+## Distribution acceptance criteria (`FR-21` – `FR-31`)
+
+These requirements were added on 2026-12-25 for the first npm release and the
+v0.2.0-beta desktop release. They are implemented on `dev`; neither release is
+published yet.
+
+### FR-21. Package contents and boundaries (`US-19`)
+
+- **AC-21.1**: The packed tarball contains only `package.json`, `README.md`,
+  `LICENSE`, `dist/**/*.js`, `dist/**/*.d.ts` and the three files under
+  `data/ucd/` listed in `files`; no desktop build (`dist/viewer/`), source maps,
+  sources, tests, tools, docs or examples.
+- **AC-21.2**: `dependencies` is exactly `yaml`. Installing the tarball in an
+  empty project installs two packages, and Electron, React, Three.js and
+  Cytoscape are absent.
+- **AC-21.3**: The tarball is at most 650,000 bytes and at most 4,200,000 bytes
+  unpacked.
+- **AC-21.4**: `npm pack` rebuilds the library from `src/` first; stale files in
+  `dist/` and an existing `dist/viewer/` are not packed, and `dist/viewer/`
+  stays on disk.
+- **AC-21.5**: `package.json` has `repository`, `homepage`, `bugs`, `keywords`,
+  `license` and `publishConfig.tag`. The README uses only absolute links.
+- **AC-21.6**: The published `package.json` has no `preinstall`, `install` or
+  `postinstall` script.
+
+### FR-22. Module formats and types (`US-19`)
+
+- **AC-22.1**: `import { SynoraEngine } from 'synora'` builds a vault on every
+  supported Node.js version (NFR-15).
+- **AC-22.2**: `require('synora')` returns the same exports (one ESM build
+  loaded through `require(esm)`, no dual package).
+- **AC-22.3**: `synora/package.json` resolves through `require` and a JSON
+  import.
+- **AC-22.4**: A consumer project type-checks with `strict` and
+  `skipLibCheck: false` under `NodeNext` and under `ESNext`/`Bundler`.
+- **AC-22.5**: The public export list and its type contract are unchanged.
+
+### FR-23. CLI installed from npm (`US-20`)
+
+- **AC-23.1**: After a global install and through `npx`, the nine analysis
+  commands print the same output as a repository build on the same vault.
+- **AC-23.2**: Analysis commands make no network request, start no desktop
+  process and do not load the download code.
+- **AC-23.3**: Vault paths with spaces, non-ASCII characters and NFC or NFD
+  names work in both installs.
+- **AC-23.4**: Missing Unicode data gives a one-line `Error: …` on stderr and
+  exit `1`, without a stack trace.
+
+### FR-24. Desktop discovery (`US-21`)
+
+- **AC-24.1**: The CLI uses the first match of `SYNORA_DESKTOP_PATH`, a built
+  development checkout, and an installed app; otherwise the app is missing.
+- **AC-24.2**: On macOS the installed app is searched in
+  `/Applications/synora.app`, then `~/Applications/synora.app`; the first
+  compatible installation wins, and when none is compatible the diagnostic
+  lists every installation found. `SYNORA_DESKTOP_PATH` keeps strict precedence
+  and its diagnostics name the variable.
+- **AC-24.3**: An app is compatible when its launch protocol number is at least
+  the one the CLI requires (1). A missing number (every 0.1.x app) means
+  protocol 0 and is incompatible; the diagnostic names the version found and
+  the update path. The CLI never modifies, moves or removes an installation.
+  An unreadable protocol means incompatible with the reason stated.
+- **AC-24.4**: A platform without a desktop build is reported as unsupported
+  unless `SYNORA_DESKTOP_PATH` is set. x64 Node.js under Rosetta counts as
+  macOS arm64.
+- **AC-24.5**: Discovery never starts an app and never uses the network.
+
+### FR-25. Desktop launch and hand-off (`US-21`)
+
+- **AC-25.1**: `open` shows the welcome screen, `open <dir>` opens the vault in
+  the saved layout, and `visualize <dir>` opens it in Graph View for this launch
+  without changing the saved layout.
+- **AC-25.2**: The directory is resolved to an absolute path and validated
+  before discovery, and reaches the app byte for byte (no Unicode
+  normalization).
+- **AC-25.3**: The development launch keeps its behaviour: child process,
+  signal forwarding, the app's exit code, `128 + signal` on a signal.
+- **AC-25.4**: An installed app is started detached without
+  `ELECTRON_RUN_AS_NODE`. The CLI waits up to 1.5 s: if the app is still
+  running or exited with `0` (hand-off), it exits `0`; a spawn failure or an
+  early non-zero exit or signal gives `Cannot start synora desktop: …`, the
+  reason, a platform hint and exit `1`. The CLI never waits for the window to
+  close.
+- **AC-25.5**: A second launch passes its request to the running app and exits
+  `0`. The running app focuses its window, runs the unsaved-changes prompt and
+  opens the directory; on cancel the current vault stays. A request that arrives
+  during a vault switch is applied after it (latest wins). A request for the
+  vault that is already open (same folder on disk, including other Unicode
+  spellings, case variants and symlinks) only switches the view.
+- **AC-25.6**: An app started without `--view` behaves as before, so older
+  command lines keep working. A request from another launch protocol shows a
+  notice instead of opening anything.
+- **AC-25.7**: Unpackaged builds use the `synora-dev` profile, so development
+  runs and an installed app never share the single-instance lock.
+
+### FR-26. Desktop unavailable (`US-21`, `US-22`)
+
+- **AC-26.1**: Missing, incompatible or unsupported gives one diagnostic block
+  on stderr with the reason, the CLI version, the platform and the release URLs
+  for `v<cliVersion>` and all releases, and exit `69`, without a network request
+  or prompt.
+- **AC-26.2**: With stdin, stdout or stderr not a terminal, or `CI` set, the CLI
+  never prompts, blocks or downloads.
+- **AC-26.3**: The CLI version is read from the package's own `package.json` at
+  runtime.
+
+### FR-27. Desktop download (`US-22`)
+
+- **AC-27.1**: On an interactive terminal, on a supported platform, with the
+  app missing or every installed app too old, the CLI reads the release tagged
+  `v<cliVersion>`, shows version, platform, file and size, and asks
+  `Download synora desktop? (Y/n)`. Empty input means yes.
+- **AC-27.2**: Declining downloads nothing, prints the release URL and exits
+  `69`.
+- **AC-27.3**: Accepting downloads the asset to a private temporary directory
+  with progress on stderr and verifies the byte count and the SHA-256 digest of
+  the release, and `SHA256SUMS.txt` when listed. A mismatch deletes the data
+  and exits `1`; a missing digest stops before the download.
+- **AC-27.4**: The verified file is placed in `~/Downloads/` without
+  overwriting, opened with the platform opener where there is one, and the CLI
+  prints the remaining steps and a command to run again, then exits `0`. It
+  never says the app is installed.
+- **AC-27.5**: `Ctrl+C` during the prompt or download aborts, removes the
+  temporary directory and exits `130`.
+- **AC-27.6**: `SYNORA_NO_DOWNLOAD` (any value) disables the offer. A `--yes`
+  flag and a separate install command are not provided.
+
+### FR-28. Linux `.deb` builds (`US-23`)
+
+- **AC-28.1**: `.deb` packages for amd64 and arm64 (`synora-desktop_<ver>_<arch>.deb`)
+  are built from the same commit as the macOS build. The executable and package
+  are named `synora-desktop` (`/usr/bin/synora-desktop`), so the `synora` CLI is
+  never shadowed; the menu entry is named `synora`, with one desktop identity
+  `synora-desktop` for the desktop file, icon and window class.
+- **AC-28.2**: Every build contains `resources/launch-protocol.json` with the
+  launch protocol and version, readable without starting the app.
+- **AC-28.3**: The launch contract on Linux is the same as on macOS
+  (`--dir`, `--view graph`, single instance, hand-off).
+
+### FR-29. Linux discovery and launch (`US-23`)
+
+- **AC-29.1**: On `linux-x64` and `linux-arm64` the installed app is
+  `/opt/synora/synora-desktop`, after `SYNORA_DESKTOP_PATH` and a development
+  checkout.
+- **AC-29.2**: The protocol is read from
+  `/opt/synora/resources/launch-protocol.json` (at most 4 KiB) without executing
+  anything; a missing or malformed file means incompatible with the reason.
+- **AC-29.3**: Launch follows AC-25.4, with a Linux hint to run the executable
+  in a terminal.
+
+### FR-30. Linux download and install steps (`US-23`)
+
+- **AC-30.1**: A `.deb` is offered only when `/etc/os-release` (or
+  `/usr/lib/os-release`) names `debian` or `ubuntu` in `ID` or `ID_LIKE` and
+  `dpkg` and `apt` are executables on the `PATH`; otherwise the CLI explains
+  why, offers nothing and exits `69` without a network request.
+- **AC-30.2**: The CLI downloads only the `.deb` of its own architecture, opens
+  nothing and prints `sudo apt install <absolute path>`; it never runs `sudo`,
+  `apt` or `dpkg`.
+
+### FR-31. Rerun command after a download (`US-22`, `US-23`)
+
+- **AC-31.1**: The command to run again keeps the original invocation and
+  replaces only the directory argument by the resolved absolute vault path,
+  quoted for POSIX shells.
+
 ## Non-functional requirements
 
-| ID     | Subsystem      | Requirement                                                                                                                                                                                                                                                                                                                              | Status      |
-| ------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| NFR-01 | Core           | Engine is a standalone, UI-independent TypeScript library with a typed public API.                                                                                                                                                                                                                                                       | Implemented |
-| NFR-02 | Core           | Core Markdown parser is implemented in TypeScript without third-party Markdown parser dependencies.                                                                                                                                                                                                                                      | Implemented |
-| NFR-03 | Core           | Core parser does not render Markdown to HTML; reference links, autolinks, character entities, and footnotes remain out of core parser scope.                                                                                                                                                                                             | Implemented |
-| NFR-04 | Core           | Unicode NFC/NFD normalization is implemented in TypeScript without external normalization libraries or `String.prototype.normalize()`.                                                                                                                                                                                                   | Implemented |
-| NFR-05 | Core           | Unicode tables are loaded from official Unicode Character Database (UCD) 18.0.0 files; NFKC/NFKD are out of scope.                                                                                                                                                                                                                       | Implemented |
-| NFR-06 | Core           | Graph analysis queries run on demand without mutating the graph and are not eagerly recomputed after every `update()`.                                                                                                                                                                                                                   | Implemented |
-| NFR-07 | Core           | Query results always reflect the state after the last completed `build()`, `update()`, or `renameNote()`.                                                                                                                                                                                                                                | Implemented |
-| NFR-08 | Core           | Unchanged files are not re-parsed during `update()`; dependent links re-resolve from in-memory data using reverse indexes.                                                                                                                                                                                                               | Implemented |
-| NFR-09 | Core           | Incremental update cost scales with changed notes and dependent links rather than total vault size when changes are local.                                                                                                                                                                                                               | Implemented |
-| NFR-10 | Core / Desktop | Compiled library and CLI target Node.js `>=20`; repository development and Electron desktop builds require Node.js `>=22.12.0`.                                                                                                                                                                                                          | Implemented |
-| NFR-11 | Desktop        | Renderer runs with `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true`; assets and local vault images load only via `synora://app` under a strict CSP (no outbound network requests or `dangerouslySetInnerHTML`); IPC validates sender origin and arguments; filesystem access rejects symlinks and path traversal. | Implemented |
-| NFR-12 | Core / Desktop | Note saves and link-rewriting renames replace individual files atomically while preserving permissions, macOS metadata, BOM, and uniform CRLF, verify content baselines before overwriting, and never overwrite competing files when creating or duplicating notes.                                                                      | Implemented |
-| NFR-13 | Desktop        | File-watcher failures recover automatically without losing graph state, and leftover files from interrupted saves or renames are never deleted automatically.                                                                                                                                                                            | Implemented |
+| ID     | Subsystem      | Requirement                                                                                                                                                                                                                                                                                                                                                                                                       | Status                   |
+| ------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| NFR-01 | Core           | Engine is a standalone, UI-independent TypeScript library with a typed public API.                                                                                                                                                                                                                                                                                                                                | Implemented              |
+| NFR-02 | Core           | Core Markdown parser is implemented in TypeScript without third-party Markdown parser dependencies.                                                                                                                                                                                                                                                                                                               | Implemented              |
+| NFR-03 | Core           | Core parser does not render Markdown to HTML; reference links, autolinks, character entities, and footnotes remain out of core parser scope.                                                                                                                                                                                                                                                                      | Implemented              |
+| NFR-04 | Core           | Unicode NFC/NFD normalization is implemented in TypeScript without external normalization libraries or `String.prototype.normalize()`.                                                                                                                                                                                                                                                                            | Implemented              |
+| NFR-05 | Core           | Unicode tables are loaded from official Unicode Character Database (UCD) 18.0.0 files; NFKC/NFKD are out of scope.                                                                                                                                                                                                                                                                                                | Implemented              |
+| NFR-06 | Core           | Graph analysis queries run on demand without mutating the graph and are not eagerly recomputed after every `update()`.                                                                                                                                                                                                                                                                                            | Implemented              |
+| NFR-07 | Core           | Query results always reflect the state after the last completed `build()`, `update()`, or `renameNote()`.                                                                                                                                                                                                                                                                                                         | Implemented              |
+| NFR-08 | Core           | Unchanged files are not re-parsed during `update()`; dependent links re-resolve from in-memory data using reverse indexes.                                                                                                                                                                                                                                                                                        | Implemented              |
+| NFR-09 | Core           | Incremental update cost scales with changed notes and dependent links rather than total vault size when changes are local.                                                                                                                                                                                                                                                                                        | Implemented              |
+| NFR-10 | Core / Desktop | The compiled library, the CLI, repository development and building the Electron desktop app require Node.js `>=22.12.0` (`engines.node`); the installed desktop app bundles its own runtime and needs no Node.js. (Amended 2026-12-25: the library and CLI target was Node.js `>=20` before the npm package.)                                                                                                     | Implemented              |
+| NFR-11 | Desktop        | Renderer runs with `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true`; assets and local vault images load only via `synora://app` under a strict CSP (no outbound network requests or `dangerouslySetInnerHTML`); IPC validates sender origin and arguments; filesystem access rejects symlinks and path traversal.                                                                          | Implemented              |
+| NFR-12 | Core / Desktop | Note saves and link-rewriting renames replace individual files atomically while preserving permissions, macOS metadata, BOM, and uniform CRLF, verify content baselines before overwriting, and never overwrite competing files when creating or duplicating notes.                                                                                                                                               | Implemented              |
+| NFR-13 | Desktop        | File-watcher failures recover automatically without losing graph state, and leftover files from interrupted saves or renames are never deleted automatically.                                                                                                                                                                                                                                                     | Implemented              |
+| NFR-14 | Package        | The npm footprint stays within AC-21.1 – AC-21.3 on every pull request; desktop features add nothing to `dependencies` or `files`.                                                                                                                                                                                                                                                                                | Implemented              |
+| NFR-15 | Package        | Supported Node.js: `engines.node` is `>=22.12.0`; CI checks the package on Node.js 22.12.0, 22 and 24.                                                                                                                                                                                                                                                                                                            | Implemented              |
+| NFR-16 | Package        | No install-time effects: no lifecycle install scripts, and `npm install` makes no network access beyond the registry.                                                                                                                                                                                                                                                                                             | Implemented              |
+| NFR-17 | Core / CLI     | `src/` outside `src/cli/` has no Electron reference, no network API (`fetch`, `node:http`, `node:https`, `node:net`) and no `node:child_process` except the file replacement module. The CLI loads the download code only through a dynamic `import()`.                                                                                                                                                           | Implemented              |
+| NFR-18 | CLI            | Download safety: HTTPS only; hosts limited to `api.github.com`, `github.com`, `release-assets.githubusercontent.com` and `objects.githubusercontent.com`; `GITHUB_TOKEN` sent only to `api.github.com`, never on redirects; at most 5 redirects; size capped at the release size; fail closed on any integrity error; no privilege escalation and no execution of the downloaded file beyond the platform opener. | Implemented              |
+| NFR-19 | CLI            | `npm test` makes no network request and does not need a real desktop app; platform, terminal, environment, file system, process and HTTP boundaries are injectable.                                                                                                                                                                                                                                               | Implemented              |
+| NFR-20 | Development    | `npm start`, `npm run dev`, `npm run test:e2e:electron`, `npm run package:desktop` and `tools/release/verify-macos-app.sh` keep working.                                                                                                                                                                                                                                                                          | Implemented              |
+| NFR-21 | Desktop        | Linux `.deb` support: Ubuntu 22.04, Ubuntu 24.04 and Debian 12 on amd64 and arm64. The app binary needs glibc 2.25 or newer.                                                                                                                                                                                                                                                                                      | Implemented (unreleased) |
+| NFR-22 | Package        | The Linux build adds nothing to the npm package (`yaml` stays the only dependency).                                                                                                                                                                                                                                                                                                                               | Implemented              |
+| NFR-23 | Desktop        | The Chromium sandbox is always on: no `--no-sandbox` in any production build or launch. The `.deb` relies on its AppArmor profile or the setuid sandbox helper; no AppImage is built because its launcher can turn the sandbox off.                                                                                                                                                                               | Implemented              |
+| NFR-24 | Docs           | Documentation and release notes separate tested platforms (macOS arm64; the Linux `.deb` on Ubuntu 22.04, 24.04 and Debian 12 for amd64 and arm64 in CI; Ubuntu 26.04 arm64 by hand) from unverified ones (other distributions and desktops).                                                                                                                                                                     | Implemented              |
 
 ## Implementation status
 

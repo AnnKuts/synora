@@ -115,6 +115,31 @@ describe('recovering a left-over file from the desktop service', () => {
     },
   );
 
+  it('refuses to recover into a folder that became a symbolic link after the listing', async () => {
+    const root = await folder({ 'A.md': 'a' });
+    const outside = await folder({ [SAVE]: 'outside text' });
+    await symlink(outside, join(root, 'linked'));
+    const service = await openVault(root);
+    service.leftovers = async () => [{ path: `linked/${SAVE}`, kind: 'save', note: 'linked/A.md' }];
+
+    expect(await service.recoverLeftover(`linked/${SAVE}`)).toEqual({
+      ok: false,
+      message: 'linked is not a folder inside the vault',
+    });
+    expect((await readdir(outside)).sort()).toEqual([SAVE]);
+    expect(service.snapshot().notes.map((note) => note.id)).toEqual(['A.md']);
+  });
+
+  it('recovers a left-over file inside a real subfolder', async () => {
+    const root = await folder({ 'sub/A.md': 'a', [`sub/${SAVE}`]: 'unsaved text' });
+    const service = await openVault(root);
+
+    const result = await service.recoverLeftover(`sub/${SAVE}`);
+
+    expect(result.ok && result.note.id).toBe('sub/A (recovered).md');
+    expect(await readFile(join(root, 'sub/A (recovered).md'), 'utf8')).toBe('unsaved text');
+  });
+
   it('reveals a left-over file, and only one of this vault', async () => {
     const root = await folder({ 'A.md': 'a', [SAVE]: 'unsaved text' });
     const service = await openVault(root);
