@@ -163,6 +163,52 @@ starts the `.deb` on amd64 and arm64 runners and in Ubuntu 22.04, Ubuntu 24.04
 and Debian 12 containers, and runs the CLI against it. See the
 [testing strategy](docs/testing/strategy.md#ci-verification).
 
+## Regenerating documentation screenshots
+
+The desktop screenshots in [`docs/assets/`](docs/assets/) (`desktop-*.png`) are
+produced by [`tools/screenshots/`](tools/screenshots/) from the
+[atlas](examples/atlas/) example vault. Regenerate them after a visible UI
+change:
+
+```sh
+npm ci
+npm run screenshots
+```
+
+The script runs `build:desktop`, then starts the built app twice in Electron:
+once at the welcome screen and once with a temporary copy of `examples/atlas`
+named `atlas`. Each run uses a new temporary profile (`--user-data-dir`) and a
+temporary documents folder, both deleted afterwards, so your own profile,
+recent vaults and notes are never used. The script sets the window content to
+1280×800 at device scale 2, seeds the saved 2D and 3D layouts of that profile
+with topic groups, captures only the app window with
+`webContents.capturePage()`, and writes 1600×1000 PNG files with the existing
+names into `docs/assets/`. Repeated runs on the same machine produce identical
+files.
+
+Options (after `--`): `--out <dir>` writes to another folder, for example to
+compare with the committed images, and `--only desktop-editor,desktop-welcome`
+regenerates selected images. To skip the build, run
+`node tools/screenshots/run.cjs` after `npm run build:desktop`.
+
+Platform notes:
+
+- Use macOS; the committed images come from macOS. The 3D image needs WebGL 2:
+  when the app reports it unavailable, the script stops with the reason. Menu
+  wording is platform-specific (for example "Reveal in Finder").
+- The display must fit a 1280×800 window; the script stops if the window
+  content ends up smaller. A graphical session is required.
+- The script does not reduce the PNG palette, so regenerated files are about
+  three times larger than the committed ones (about 2.2 MB instead of 0.7 MB
+  for all seven). Optimizing them with a local tool is optional; no image tool
+  is a project dependency.
+
+Before committing, open every changed image and check that it shows only the
+app window with the atlas vault, no personal names, paths or other notes, and
+that it still matches the captions in the README and the guides. If the UI
+changed in a way the script no longer reaches (for example a renamed button),
+update `tools/screenshots/capture.cjs` in the same pull request.
+
 ## Opening a pull request
 
 Use the [PR template](.github/pull_request_template.md). Focus each pull request

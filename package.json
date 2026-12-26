@@ -73,6 +73,7 @@
     "graph:build": "vite build --config tools/graph-viewer/vite.config.ts --",
     "graph:desktop": "npm run dev --",
     "build:desktop": "vite build --config tools/graph-viewer/electron/vite.config.ts --mode main && vite build --config tools/graph-viewer/electron/vite.config.ts --mode preload && vite build --config tools/graph-viewer/vite.desktop.config.ts",
+    "screenshots": "npm run build:desktop && node tools/screenshots/run.cjs",
     "package:desktop": "npm run build:desktop && electron-builder --config electron-builder.yml --mac --arm64 --publish never",
     "package:desktop:linux:x64": "npm run build:desktop && electron-builder --config electron-builder.yml --linux deb --x64 --publish never",
     "package:desktop:linux:arm64": "npm run build:desktop && electron-builder --config electron-builder.yml --linux deb --arm64 --publish never"
