@@ -1,7 +1,7 @@
 # Desktop application guide
 
 The synora desktop app reads and edits local `.md` files offline. It runs on
-macOS (Apple Silicon) and, from v0.2.0-beta.0, on Linux (`.deb` for amd64 and
+macOS (Apple Silicon) and, from v0.2.0-beta, on Linux (`.deb` for amd64 and
 arm64); see [Getting started](getting-started.md#install-the-desktop-app) for
 installation. This guide shows `dev` with the
 [`examples/atlas`](https://github.com/AnnKuts/synora/tree/main/examples/atlas)
@@ -9,7 +9,7 @@ demo vault. The
 [v0.1.1-beta release](../releases/v0.1.1-beta.md) adds conflict handling and
 recovery to v0.1.0. Duplicate, Copy and Paste for notes, the expanded snippets,
 the WebGL 2 check and the Linux build are on `dev` and planned for
-v0.2.0-beta.0; they are not in a published build yet.
+v0.2.0-beta; they are not in a published build yet.
 
 ## Opening and creating vaults
 

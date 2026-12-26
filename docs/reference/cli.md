@@ -6,10 +6,10 @@ the desktop app and make no network request.
 
 ## Setup
 
-### From npm (from v0.2.0-beta.0)
+### From npm (from v0.2.0-beta)
 
-The npm package is planned for v0.2.0-beta.0 and is not published yet; it
-follows the v0.2.0-beta.0 desktop prerelease on GitHub Releases as
+The npm package is planned for v0.2.0-beta and is not published yet; it
+follows the v0.2.0-beta desktop prerelease on GitHub Releases as
 `synora@beta`. Once it is published, install it with Node.js 22.12 or newer:
 
 ```sh
@@ -174,10 +174,10 @@ network request. Example on Linux:
 
 ```text
 Error: synora desktop is not available: no installed app was found (searched: /opt/synora)
-Install synora desktop 0.2.0-beta.0 from the release page below, or set SYNORA_DESKTOP_PATH to a synora desktop app or executable.
-  CLI version:  0.2.0-beta.0
+Install synora desktop 0.2.0-beta from the release page below, or set SYNORA_DESKTOP_PATH to a synora desktop app or executable.
+  CLI version:  0.2.0-beta
   Platform:     linux-x64
-  Release:      https://github.com/AnnKuts/synora/releases/tag/v0.2.0-beta.0
+  Release:      https://github.com/AnnKuts/synora/releases/tag/v0.2.0-beta
   All releases: https://github.com/AnnKuts/synora/releases
 ```
 
@@ -237,14 +237,14 @@ Example on Ubuntu (abbreviated; the size and progress lines are omitted):
 $ synora visualize 'My Notes'
 synora desktop is not available: no installed app was found (searched: /opt/synora)
 A matching synora desktop is available from the official GitHub release:
-  Version:   0.2.0-beta.0
+  Version:   0.2.0-beta
   Platform:  linux x64
-  File:      synora-desktop_0.2.0-beta.0_amd64.deb
-  Release:   https://github.com/AnnKuts/synora/releases/tag/v0.2.0-beta.0
+  File:      synora-desktop_0.2.0-beta_amd64.deb
+  Release:   https://github.com/AnnKuts/synora/releases/tag/v0.2.0-beta
 Download synora desktop? (Y/n) y
-Downloaded and verified: /home/user/Downloads/synora-desktop_0.2.0-beta.0_amd64.deb
+Downloaded and verified: /home/user/Downloads/synora-desktop_0.2.0-beta_amd64.deb
 synora desktop is not installed yet; to finish:
-  1. Install the package: sudo apt install /home/user/Downloads/synora-desktop_0.2.0-beta.0_amd64.deb
+  1. Install the package: sudo apt install /home/user/Downloads/synora-desktop_0.2.0-beta_amd64.deb
   2. Run again: synora visualize '/home/user/My Notes'
 ```
 

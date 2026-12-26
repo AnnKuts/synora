@@ -244,7 +244,7 @@ renders no element.
 
 ## ADR-014: Ship the engine on npm and the desktop app on GitHub Releases
 
-Status: Adopted 2026-12-25 for v0.2.0-beta.0 (not released yet).
+Status: Adopted 2026-12-25 for v0.2.0-beta (not released yet).
 
 The library, the CLI and the desktop app had one repository but no published
 package. Desktop features (Electron, React, graph libraries, and later search

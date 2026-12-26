@@ -533,7 +533,7 @@ describe('macOS adapter', () => {
   it('searches /Applications, then ~/Applications, and runs the bundle executable (AC-24.2)', () => {
     expect(macOSArm64.candidates(HOME)).toEqual([bundle, `${HOME}/Applications/synora.app`]);
     expect(macOSArm64.executable(bundle)).toBe(`${bundle}/Contents/MacOS/synora`);
-    expect(macOSArm64.assetName('0.2.0-beta.0')).toBe('synora-0.2.0-beta.0-arm64.dmg');
+    expect(macOSArm64.assetName('0.2.0-beta')).toBe('synora-0.2.0-beta-arm64.dmg');
     expect(macOSArm64.openInstaller('/d/x.dmg')).toEqual({ command: 'open', args: ['/d/x.dmg'] });
   });
 
@@ -713,13 +713,13 @@ describe('Linux deb adapters on x64 and arm64 (FR-29, D-118, D-119)', () => {
     });
   }
 
-  const CURRENT = '{"protocol":1,"version":"0.2.0-beta.0"}';
+  const CURRENT = '{"protocol":1,"version":"0.2.0-beta"}';
 
   it('describes the deb layout, the release asset and the install steps', () => {
     expect(linuxX64.candidates('/home/me')).toEqual([OPT]);
     expect(linuxX64.candidates('/root')).toEqual([OPT]);
     expect(linuxX64.executable(OPT)).toBe(EXE);
-    expect(linuxX64.assetName('0.2.0-beta.0')).toBe('synora-desktop_0.2.0-beta.0_amd64.deb');
+    expect(linuxX64.assetName('0.2.0-beta')).toBe('synora-desktop_0.2.0-beta_amd64.deb');
     expect(linuxX64.openInstaller('/home/me/Downloads/x.deb')).toBeNull();
     expect(
       linuxX64.installSteps('/home/me/Down loads/x.deb', 'synora open /v', {
@@ -757,7 +757,7 @@ describe('Linux deb adapters on x64 and arm64 (FR-29, D-118, D-119)', () => {
     );
     expect(result).toEqual({
       status: 'found',
-      location: location('installed', OPT, EXE, '0.2.0-beta.0', 1),
+      location: location('installed', OPT, EXE, '0.2.0-beta', 1),
     });
     expect(reads).toEqual([`${FILE} ${LAUNCH_PROTOCOL_FILE_LIMIT}`]);
     expect(LAUNCH_PROTOCOL_FILE_LIMIT).toBe(4096);
@@ -871,7 +871,7 @@ describe('Linux deb adapters on x64 and arm64 (FR-29, D-118, D-119)', () => {
   });
 
   it.each<[string, string | undefined, string | null, number | null, string | null]>([
-    ['protocol 1', CURRENT, '0.2.0-beta.0', 1, null],
+    ['protocol 1', CURRENT, '0.2.0-beta', 1, null],
     ['a newer protocol', '{"protocol":7,"version":"1.0.0"}', '1.0.0', 7, null],
     ['an older protocol', '{"protocol":0,"version":"0.1.9"}', '0.1.9', 0, null],
     ['a missing file', undefined, null, null, `${FILE} cannot be read (ENOENT)`],
@@ -964,7 +964,7 @@ describe('Linux deb adapters on x64 and arm64 (FR-29, D-118, D-119)', () => {
       });
     expect(linuxArm64.candidates('/home/me')).toEqual([OPT]);
     expect(linuxArm64.executable(OPT)).toBe(EXE);
-    expect(linuxArm64.assetName('0.2.0-beta.0')).toBe('synora-desktop_0.2.0-beta.0_arm64.deb');
+    expect(linuxArm64.assetName('0.2.0-beta')).toBe('synora-desktop_0.2.0-beta_arm64.deb');
     expect(linuxArm64.openInstaller('/home/me/Downloads/x.deb')).toBeNull();
     expect(steps(linuxArm64)).toEqual(steps(linuxX64));
     expect(steps(linuxArm64)[1]).toBe(
@@ -975,7 +975,7 @@ describe('Linux deb adapters on x64 and arm64 (FR-29, D-118, D-119)', () => {
     const reads: string[] = [];
     expect(linuxArm64.readProtocol(OPT, noCommands, files({ [FILE]: CURRENT }, reads))).toEqual({
       readable: true,
-      version: '0.2.0-beta.0',
+      version: '0.2.0-beta',
       protocol: 1,
     });
     expect(reads).toEqual([`${FILE} ${LAUNCH_PROTOCOL_FILE_LIMIT}`]);
@@ -1013,7 +1013,7 @@ describe('Linux deb adapters on x64 and arm64 (FR-29, D-118, D-119)', () => {
       );
       expect(result).toEqual({
         status: 'found',
-        location: location('installed', OPT, EXE, '0.2.0-beta.0', 1),
+        location: location('installed', OPT, EXE, '0.2.0-beta', 1),
       });
       expect(reads).toEqual([`${FILE} ${LAUNCH_PROTOCOL_FILE_LIMIT}`]);
       expect(commands).toEqual([]);
@@ -1107,11 +1107,11 @@ describe('bounded protocol file reader', () => {
     await mkdir(join(install, 'resources'), { recursive: true });
     await writeFile(
       join(install, 'resources', 'launch-protocol.json'),
-      `{"protocol":${LAUNCH_PROTOCOL},"version":"0.2.0-beta.0"}`,
+      `{"protocol":${LAUNCH_PROTOCOL},"version":"0.2.0-beta"}`,
     );
     expect(linuxX64.readProtocol(install, noCommands, readBoundedFile)).toEqual({
       readable: true,
-      version: '0.2.0-beta.0',
+      version: '0.2.0-beta',
       protocol: LAUNCH_PROTOCOL,
     });
     const empty = join(root, 'empty-install');

@@ -427,12 +427,16 @@ flowchart LR
   for the desktop file, icon, X11 `WM_CLASS` and Wayland app id. No AppImage is
   built: electron-builder's AppImage launcher adds `--no-sandbox` when user
   namespaces are unavailable, and the sandbox must stay on.
-- **Release.** `.github/workflows/release.yml` runs on a `v*` tag on `main`:
-  it builds the macOS app, both `.deb` packages and the npm tarball from the
-  tagged commit, checks that every artifact records that commit, writes one
-  `SHA256SUMS.txt`, uploads everything to a draft release, verifies sizes and
-  digests through the API, and only then publishes. npm publication is a
-  separate, gated job that checks the public release first.
+- **Release.** `.github/workflows/release.yml` runs on a `v*` tag on `main`
+  and calls the reusable `release-pipeline.yml`: it builds the macOS app,
+  both `.deb` packages and the npm tarball from the tagged commit, checks that
+  every artifact records that commit, writes one `SHA256SUMS.txt`, uploads
+  everything to a draft release, verifies sizes and digests through the API,
+  and only then publishes. npm publication is a separate, gated job in
+  `release.yml` that checks the public release first.
+  `release-rehearsal.yml` runs the same pipeline on pushes to
+  `release-rehearsal/**` branches with a temporary draft release that it
+  deletes; it never publishes and has no npm job.
 
 ## Known algorithmic and system limitations
 

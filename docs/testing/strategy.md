@@ -161,12 +161,16 @@ GitHub Actions (`.github/workflows/ci.yml`) runs these jobs on pull requests to
   in Ubuntu 22.04, Ubuntu 24.04 and Debian 12 containers, runs the Electron E2E
   under Xvfb, and uploads the `.deb` as an artifact kept 7 days.
 
-`.github/workflows/release.yml` runs only on a release tag. It repeats the
-macOS, Linux and package checks on the tagged commit before it publishes; see
-[desktop distribution](../desktop-packaging.md#publishing-a-release). It has
-not run yet; `tests/release/release-workflow.test.ts` and
-`tests/release/verify-release.test.ts` check its structure and its verification
-script.
+`.github/workflows/release.yml` runs only on a release tag. Through the
+reusable `release-pipeline.yml` it repeats the macOS, Linux and package checks
+on the tagged commit before it publishes; npm publication is its own gated job.
+`release-rehearsal.yml` runs the same pipeline on pushes to
+`release-rehearsal/**` branches with a temporary draft release that it
+deletes, never publishing and without an npm job; see
+[desktop distribution](../desktop-packaging.md#publishing-a-release). Neither
+has run yet; `tests/release/release-workflow.test.ts` and
+`tests/release/verify-release.test.ts` check their structure, the rehearsal
+guards and the verification script.
 
 ## Running checks locally
 

@@ -12,7 +12,7 @@ and see which notes refer to a topic before you rename it. The
 and cycles, and starts the desktop app. The [TypeScript API](../reference/api.md)
 lets other tools query the graph and update it when files change. All three
 use the same core engine. The CLI and the API come in the `synora` npm package
-(planned for v0.2.0-beta.0); the desktop app is a separate download from GitHub
+(planned for v0.2.0-beta); the desktop app is a separate download from GitHub
 Releases.
 
 ## Target users and use cases
@@ -48,7 +48,7 @@ handling and recovery. Note duplication and copy/paste require `dev`.
 - Incremental graph updates (`update()`) and link-rewriting note renames
   (`renameNote()`) with atomic per-file replacement and rollback.
 - Offline desktop application for macOS (Apple Silicon) and, from
-  v0.2.0-beta.0, Linux (`.deb` for amd64 and arm64), and a CLI that can start
+  v0.2.0-beta, Linux (`.deb` for amd64 and arm64), and a CLI that can start
   it and download a verified installer.
 
 ### Out of scope (current version)
@@ -73,7 +73,7 @@ handling and recovery. Note duplication and copy/paste require `dev`.
   to prevent overwriting competing files; on volumes without hard links (such as
   FAT32, exFAT, or some network/FUSE mounts), duplication fails safely without
   overwriting.
-- The npm package is planned for v0.2.0-beta.0 and not published yet; until
+- The npm package is planned for v0.2.0-beta and not published yet; until
   then, library consumers build from source or link locally.
 - The macOS beta bundle is ad-hoc signed, so Gatekeeper prompts on first launch
   after browser download. See [desktop distribution](../desktop-packaging.md).

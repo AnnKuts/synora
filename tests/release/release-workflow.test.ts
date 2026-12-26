@@ -218,7 +218,7 @@ const rehearsalRun: Scenario = {
   ref: 'refs/heads/release-rehearsal/7087d0e',
   rehearsal: true,
 };
-const tagRun: Scenario = { event: 'push', ref: 'refs/tags/v0.2.0-beta.0', rehearsal: false };
+const tagRun: Scenario = { event: 'push', ref: 'refs/tags/v0.2.0-beta', rehearsal: false };
 
 function context(scenario: Scenario): Record<string, unknown> {
   const steps = Object.fromEntries(
@@ -469,17 +469,17 @@ describe('release workflow', () => {
     expect(run({ REHEARSAL: 'true', EVENT: 'push', REF: 'refs/heads/release-rehearsal/abc' })).toEqual(
       { status: 0, mode: 'mode=rehearsal\n' },
     );
-    expect(run({ REHEARSAL: 'false', EVENT: 'push', REF: 'refs/tags/v0.2.0-beta.0' })).toEqual({
+    expect(run({ REHEARSAL: 'false', EVENT: 'push', REF: 'refs/tags/v0.2.0-beta' })).toEqual({
       status: 0,
       mode: 'mode=production\n',
     });
     for (const env of [
       { REHEARSAL: 'true', EVENT: 'push', REF: 'refs/heads/feat/dist' },
-      { REHEARSAL: 'true', EVENT: 'push', REF: 'refs/tags/v0.2.0-beta.0' },
+      { REHEARSAL: 'true', EVENT: 'push', REF: 'refs/tags/v0.2.0-beta' },
       { REHEARSAL: 'true', EVENT: 'workflow_dispatch', REF: 'refs/heads/release-rehearsal/abc' },
       { REHEARSAL: 'false', EVENT: 'push', REF: 'refs/heads/release-rehearsal/abc' },
-      { REHEARSAL: 'false', EVENT: 'workflow_dispatch', REF: 'refs/tags/v0.2.0-beta.0' },
-      { REHEARSAL: '', EVENT: 'push', REF: 'refs/tags/v0.2.0-beta.0' },
+      { REHEARSAL: 'false', EVENT: 'workflow_dispatch', REF: 'refs/tags/v0.2.0-beta' },
+      { REHEARSAL: '', EVENT: 'push', REF: 'refs/tags/v0.2.0-beta' },
     ]) {
       expect(run(env), JSON.stringify(env)).toEqual({ status: 1, mode: '' });
     }
@@ -503,7 +503,7 @@ describe('release workflow', () => {
       'Rehearsal - delete the recorded draft after the ownership guards and check that nothing else changed',
     ];
     expect(ran(publish, rehearsalRun)).toEqual(rehearsalSteps);
-    expect(ran(publish, { ...rehearsalRun, ref: 'refs/tags/v0.2.0-beta.0' })).toEqual(rehearsalSteps);
+    expect(ran(publish, { ...rehearsalRun, ref: 'refs/tags/v0.2.0-beta' })).toEqual(rehearsalSteps);
     expect(ran(publish, { ...tagRun, ref: 'refs/heads/release-rehearsal/7087d0e' })).toEqual([
       'actions/checkout@11d5960a326750d5838078e36cf38b85af677262',
       'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020',
@@ -873,8 +873,8 @@ describe('rehearsal steps against a fake gh', { timeout: 60_000 }, () => {
 
   it.each([
     ['a published release', { draft: false }],
-    ['a release without the rehearsal name prefix', { name: 'v0.2.0-beta.0' }],
-    ['another tag name', { tag_name: 'v0.2.0-beta.0' }],
+    ['a release without the rehearsal name prefix', { name: 'v0.2.0-beta' }],
+    ['another tag name', { tag_name: 'v0.2.0-beta' }],
     ['another commit', { target_commitish: 'main' }],
   ])('deletes nothing and fails when the recorded id is %s', (_, overrides) => {
     state([...published]);

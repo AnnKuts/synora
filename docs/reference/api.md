@@ -6,8 +6,8 @@ not part of it.
 
 ## Installation
 
-The npm package is planned for v0.2.0-beta.0 and is not published yet; it
-follows the v0.2.0-beta.0 desktop prerelease on GitHub Releases as
+The npm package is planned for v0.2.0-beta and is not published yet; it
+follows the v0.2.0-beta desktop prerelease on GitHub Releases as
 `synora@beta`. Once it is published, install it in your project:
 
 ```sh

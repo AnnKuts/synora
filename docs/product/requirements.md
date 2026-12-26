@@ -532,7 +532,7 @@ in the section «Native Markdown parser verification» of
 ## Distribution acceptance criteria (`FR-21` – `FR-31`)
 
 These requirements were added on 2026-12-25 for the first npm release and the
-v0.2.0-beta.0 desktop release. They are implemented on `dev`; neither release is
+v0.2.0-beta desktop release. They are implemented on `dev`; neither release is
 published yet.
 
 ### FR-21. Package contents and boundaries (`US-19`)

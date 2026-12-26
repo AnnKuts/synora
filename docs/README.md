@@ -35,9 +35,9 @@
 
 ## Testing and releases
 
-| Document                                                            | Contents                                                                                                   |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| [Testing strategy](testing/strategy.md)                             | Test layers, differential oracles, fuzzing, mutation testing, Electron E2E, CI, and reproduction commands. |
-| [Testing results](testing/results.md)                               | Historical CI, coverage, mutation, sabotage, and smoke-test measurements.                                  |
-| [Release notes (`v0.1.1-beta`)](releases/v0.1.1-beta.md)            | Release summary used by the GitHub Release workflow.                                                       |
-| [Release notes (`v0.2.0-beta.0`, draft)](releases/v0.2.0-beta.0.md) | Draft for the next release; not released yet.                                                              |
+| Document                                                        | Contents                                                                                                   |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| [Testing strategy](testing/strategy.md)                         | Test layers, differential oracles, fuzzing, mutation testing, Electron E2E, CI, and reproduction commands. |
+| [Testing results](testing/results.md)                           | Historical CI, coverage, mutation, sabotage, and smoke-test measurements.                                  |
+| [Release notes (`v0.1.1-beta`)](releases/v0.1.1-beta.md)        | Release summary used by the GitHub Release workflow.                                                       |
+| [Release notes (`v0.2.0-beta`, draft)](releases/v0.2.0-beta.md) | Draft for the next release; not released yet.                                                              |

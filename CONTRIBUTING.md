@@ -133,17 +133,17 @@ Keep these engineering boundaries intact:
 Run commands from the repository root, starting with the row closest to your
 change:
 
-| Change                           | Recommended checks                                                                                                                                       |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Documentation                    | `npm run format:check`, preview the changed pages, and check links                                                                                       |
-| Core engine                      | `npm run typecheck`, `npm test -- tests/engine`                                                                                                          |
-| Parser or resolver               | `npm test -- tests/markdown tests/knowledge tests/resolver tests/unicode`                                                                                |
-| Graph algorithms                 | `npm test -- tests/graph tests/engine`                                                                                                                   |
-| Desktop UI                       | `npm test -- tools/graph-viewer/tests`, then `npm run dev` and check keyboard and pointer interactions                                                   |
-| Electron or file operations      | `npm test -- tests/rename tests/engine tools/graph-viewer/tests`, `npm run build`, then `npm run test:e2e:electron`                                      |
-| Packaging on Apple Silicon macOS | `npm run package:desktop`, then `./tools/release/verify-macos-app.sh`                                                                                    |
-| npm package or `package.json`    | `npm pack`, then `tools/release/verify-package.mjs` and `tools/release/consumer-smoke.mjs` on the tarball                                                |
-| Linux packaging                  | CI `linux-desktop` job (`.deb` build, install and smoke on amd64 and arm64); see [desktop distribution](docs/desktop-packaging.md#linux-from-v020-beta0) |
+| Change                           | Recommended checks                                                                                                                                      |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Documentation                    | `npm run format:check`, preview the changed pages, and check links                                                                                      |
+| Core engine                      | `npm run typecheck`, `npm test -- tests/engine`                                                                                                         |
+| Parser or resolver               | `npm test -- tests/markdown tests/knowledge tests/resolver tests/unicode`                                                                               |
+| Graph algorithms                 | `npm test -- tests/graph tests/engine`                                                                                                                  |
+| Desktop UI                       | `npm test -- tools/graph-viewer/tests`, then `npm run dev` and check keyboard and pointer interactions                                                  |
+| Electron or file operations      | `npm test -- tests/rename tests/engine tools/graph-viewer/tests`, `npm run build`, then `npm run test:e2e:electron`                                     |
+| Packaging on Apple Silicon macOS | `npm run package:desktop`, then `./tools/release/verify-macos-app.sh`                                                                                   |
+| npm package or `package.json`    | `npm pack`, then `tools/release/verify-package.mjs` and `tools/release/consumer-smoke.mjs` on the tarball                                               |
+| Linux packaging                  | CI `linux-desktop` job (`.deb` build, install and smoke on amd64 and arm64); see [desktop distribution](docs/desktop-packaging.md#linux-from-v020-beta) |
 
 Use unit tests for specific inputs and property tests for invariants such as an
 incremental update matching a fresh build. For hard-to-reproduce input bugs, run

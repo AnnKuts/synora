@@ -50,8 +50,8 @@ interface VerifierModule {
   main(argv: string[], io: { out: (line: string) => void; err: (line: string) => void }): Promise<number>;
 }
 
-const TAG = 'v0.2.0-beta.0';
-const VERSION = '0.2.0-beta.0';
+const TAG = 'v0.2.0-beta';
+const VERSION = '0.2.0-beta';
 const NAMES = [
   `synora-${VERSION}-arm64.dmg`,
   `synora-${VERSION}-arm64.zip`,
@@ -179,9 +179,11 @@ async function run(argv: string[]): Promise<{ code: number; out: string[]; err: 
 
 describe('tag and checksum parsing', () => {
   it('accepts only v<major>.<minor>.<patch>[-<prerelease>] tags and flags prereleases by the hyphen', () => {
-    expect(verifier.versionFromTag('v0.2.0-beta.0')).toBe('0.2.0-beta.0');
+    expect(verifier.versionFromTag('v0.2.0-beta')).toBe('0.2.0-beta');
+    expect(verifier.versionFromTag('v0.2.0-beta.1')).toBe('0.2.0-beta.1');
     expect(verifier.versionFromTag('v1.0.0')).toBe('1.0.0');
-    expect(verifier.isPrereleaseTag('v0.2.0-beta.0')).toBe(true);
+    expect(verifier.isPrereleaseTag('v0.2.0-beta')).toBe(true);
+    expect(verifier.isPrereleaseTag('v0.2.0-beta.1')).toBe(true);
     expect(verifier.isPrereleaseTag('v1.0.0')).toBe(false);
     for (const bad of ['0.2.0', 'v0.2', 'v0.2.0-', 'v0.2.0-beta..0', 'v0.2.0/../x', 'v0.2.0-beta 0']) {
       expect(() => verifier.versionFromTag(bad)).toThrow(/is not v<major>/);

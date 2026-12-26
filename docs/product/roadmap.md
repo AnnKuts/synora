@@ -37,7 +37,7 @@ repository. It does not set release dates or commit to unscheduled work.
 
 ## Planned and in progress
 
-- v0.2.0-beta.0: the first `synora` npm package and the matching desktop
+- v0.2.0-beta: the first `synora` npm package and the matching desktop
   release for macOS and Linux.
 - Documentation transition from academic coursework materials to
   product-oriented English documentation on `dev` and `main`.

@@ -6,10 +6,10 @@ need Node.js, npm, a terminal, an internet connection or the source repository t
 distributed through [GitHub Releases](https://github.com/AnnKuts/synora/releases), separately
 from the `synora` npm package (CLI, TypeScript API and engine), under the same version number.
 
-| Platform              | Release assets                                | Status                                                    |
-| --------------------- | --------------------------------------------- | --------------------------------------------------------- |
-| macOS, Apple Silicon  | `synora-<version>-arm64.dmg`, `.zip`          | v0.1.0 and v0.1.1-beta published; v0.2.0-beta.0 planned   |
-| Linux amd64 and arm64 | `synora-desktop_<version>_<amd64\|arm64>.deb` | Planned for v0.2.0-beta.0; built in CI, not published yet |
+| Platform              | Release assets                                | Status                                                  |
+| --------------------- | --------------------------------------------- | ------------------------------------------------------- |
+| macOS, Apple Silicon  | `synora-<version>-arm64.dmg`, `.zip`          | v0.1.0 and v0.1.1-beta published; v0.2.0-beta planned   |
+| Linux amd64 and arm64 | `synora-desktop_<version>_<amd64\|arm64>.deb` | Planned for v0.2.0-beta; built in CI, not published yet |
 
 There is no AppImage, Windows or Intel Mac build.
 
@@ -53,7 +53,7 @@ bundle together. Application resources are located relative to the bundle, not t
 directory or checkout. The packaged app ignores the development-only `SYNORA_VIEWER_URL` variable.
 
 The `synora` CLI finds the app in `/Applications/synora.app` or `~/Applications/synora.app`, or
-wherever `SYNORA_DESKTOP_PATH` points. From v0.2.0-beta.0 the app declares launch protocol 1 in
+wherever `SYNORA_DESKTOP_PATH` points. From v0.2.0-beta the app declares launch protocol 1 in
 `Info.plist` (`SynoraLaunchProtocol`); apps from v0.1.x have no protocol and the CLI reports them
 as too old. Replace an old app by quitting it and installing the new one; the CLI never changes
 an installed app. See [Launching the desktop app](reference/cli.md#launching-the-desktop-app).
@@ -107,7 +107,7 @@ Before distributing a build:
    views, local images and fonts. Use a disposable vault when testing edits.
 5. Mount the DMG, check the app and Applications shortcut, copy the app out, then eject it.
 
-## Linux (from v0.2.0-beta.0)
+## Linux (from v0.2.0-beta)
 
 ### Build
 
@@ -169,7 +169,9 @@ Wayland. Other distributions and desktops are untested.
 
 `package.json` is the single source of truth for the version of both the npm package and the
 desktop app. Pushing a tag `v<version>` that points to a commit on `main` runs
-`.github/workflows/release.yml`:
+`.github/workflows/release.yml`. It calls the reusable workflow
+`.github/workflows/release-pipeline.yml` for steps 1–3 (their checks appear as
+`release / validate`, `release / build-macos` and so on) and runs step 4 itself:
 
 1. `validate` checks that the tag equals `v<package.json version>`, that the commit is on `main`
    and that `docs/releases/<tag>.md` exists and is not empty (it becomes the release body; there
@@ -180,14 +182,19 @@ desktop app. Pushing a tag `v<version>` that points to a commit on `main` runs
 3. `publish`, the only job with write permission, checks that all artifacts come from the tagged
    commit, writes one `SHA256SUMS.txt`, uploads the DMG, ZIP, both `.deb` files, the npm tarball
    and the checksums to a draft release, verifies their sizes and digests through the API, and
-   only then publishes the release. Tags with a suffix such as `-beta.0` produce pre-releases. A
+   only then publishes the release. Tags with a suffix such as `-beta` produce pre-releases. A
    complete published release is never modified; a rerun skips it.
 4. `npm-publish` runs only when the repository variable `NPM_PUBLISH` is `true`. It checks the
    public release and that the npm tarball asset matches the built tarball byte for byte, then
    publishes that tarball with provenance.
 
-The release workflow has not run yet; v0.2.0-beta.0 will be its first run. Automatic npm
-publishing stays off for v0.2.0-beta.0 (`NPM_PUBLISH` is not `true`): the first npm publication
+`.github/workflows/release-rehearsal.yml` exercises the same pipeline without a tag. It runs
+only on a push to a `release-rehearsal/**` branch and calls the pipeline in rehearsal mode: it
+builds and checks every artifact, uploads them to a temporary draft release, verifies them, then
+deletes that draft. It never publishes a release, has no npm job and no `id-token` permission.
+
+The release workflow has not run yet; v0.2.0-beta will be its first run. Automatic npm
+publishing stays off for v0.2.0-beta (`NPM_PUBLISH` is not `true`): the first npm publication
 is done by hand from the verified tarball with two-factor authentication.
 
 Prepare the version in both package manifests on `dev`, add the release notes file, then merge

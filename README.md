@@ -52,7 +52,7 @@ never installs the desktop app.
 
 **Release status.** The latest published release is
 [v0.1.1-beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta)
-(desktop app for macOS). The next release, v0.2.0-beta.0, is planned and not
+(desktop app for macOS). The next release, v0.2.0-beta, is planned and not
 published yet. Its desktop prerelease for macOS and Linux (`.deb`) comes first
 on GitHub Releases; the `synora` npm package follows as `synora@beta`, built
 from the same verified release.
@@ -120,18 +120,18 @@ to **Applications** and open it. You don't need Node.js. The app is ad-hoc
 signed and not notarized by Apple, so Gatekeeper may block the first launch;
 see [desktop distribution](https://github.com/AnnKuts/synora/blob/main/docs/desktop-packaging.md).
 
-**Linux (Debian and Ubuntu, amd64 and arm64), from v0.2.0-beta.0.** Download
+**Linux (Debian and Ubuntu, amd64 and arm64), from v0.2.0-beta.** Download
 the `.deb` from the release and install it:
 
 ```sh
-sudo apt install ./synora-desktop_0.2.0-beta.0_amd64.deb
+sudo apt install ./synora-desktop_0.2.0-beta_amd64.deb
 synora-desktop
 ```
 
 The Linux build is tested on Ubuntu 22.04, Ubuntu 24.04 and Debian 12; other
 distributions are untested. There is no AppImage, Windows or Intel Mac build.
 
-### CLI and TypeScript API from npm (from v0.2.0-beta.0)
+### CLI and TypeScript API from npm (from v0.2.0-beta)
 
 With Node.js 22.12 or newer:
 
