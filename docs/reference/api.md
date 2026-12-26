@@ -48,6 +48,8 @@ Node.js 22.12 or later. Save this example as `quick-start.mjs` in the repository
 root and run `node quick-start.mjs`. With the npm package installed, the same
 code runs in any project (use your own vault path).
 
+<!-- doc-example id=quick-start output -->
+
 ```js
 import { SynoraEngine } from 'synora';
 
@@ -106,6 +108,8 @@ adds the members in the second column. Import types with `import type`. The
 For example, a function that lists notes with no backlinks can accept
 any implementation of `SynoraApi`. Calling `getPageRank()` inside it would
 require a wider type such as `SynoraEngine`.
+
+<!-- doc-example after=quick-start output -->
 
 ```ts
 import type { NoteId, SynoraApi } from 'synora';
@@ -176,6 +180,8 @@ no slash, backslash, or NUL; invalid names throw `TypeError` during
 construction. The `engine.excludedDirectories` getter exposes the engine's
 internal set as `ReadonlySet<string>`, so treat it as read-only.
 
+<!-- doc-example after=quick-start output -->
+
 ```ts
 const filtered = new SynoraEngine({ excludedDirectories: ['.git', '.trash'] });
 console.log(filtered.excludedDirectories.has('.trash')); // true
@@ -184,6 +190,8 @@ console.log(filtered.excludedDirectories.has('.trash')); // true
 `ScannedFile`, `KnowledgeNote` and the getter alias `ExcludedDirectories`
 are internal declaration names. Derive the callback type from the public
 option if you need it.
+
+<!-- doc-example -->
 
 ```ts
 import type { SynoraEngineOptions } from 'synora';
@@ -257,6 +265,8 @@ This standalone example modifies a temporary copy. It adds a second link
 to an existing target. The link count increases while the edge count stays
 the same.
 
+<!-- doc-example output -->
+
 ```js
 import { appendFile, cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -307,6 +317,8 @@ not atomic.
 For self-links, `source` is the new ID. The following standalone example
 moves a copy of `CS/Algorithms.md`. It leaves the temporary vault available
 for inspection if the operation fails.
+
+<!-- doc-example output -->
 
 ```js
 import { cp, mkdtemp, rm } from 'node:fs/promises';
@@ -364,6 +376,8 @@ List every indexed note, including isolated notes, sorted by ID.
 the extension. The title defaults to the filename without `.md` when
 there's no valid frontmatter title.
 
+<!-- doc-example after=quick-start output -->
+
 ```ts
 for (const { id, title } of engine.getNotes()) {
   console.log(id, title);
@@ -385,6 +399,8 @@ Return every occurrence, ordered by source ID and then document position.
 
 Return only ambiguous and unresolved occurrences, in the same order as
 `getLinks()`. The declared return type still includes the resolved variant.
+
+<!-- doc-example after=quick-start output -->
 
 ```ts
 for (const link of engine.getProblemLinks()) {
@@ -465,6 +481,8 @@ graph LR
   Sorting["Sorting.md"]
 ```
 
+<!-- doc-example after=quick-start output values -->
+
 ```ts
 engine.findShortestPath('Graph.md', 'Index.md');
 // ['Graph.md', 'CS/Algorithms.md', 'Index.md']
@@ -509,6 +527,8 @@ Return one directed cycle or `null` if none exists. The first ID repeats at the
 end, so a self-loop is `[id, id]`. The returned cycle does not have to be the
 shortest or start at the smallest ID.
 
+<!-- doc-example after=quick-start -->
+
 ```ts
 const cycle = engine.findCycle();
 if (cycle) console.log(cycle.join(' -> '));
@@ -527,6 +547,8 @@ distinct cycles. Later updates don't change this iterator's snapshot.
 
 The number of cycles can grow exponentially. Stop early to cap the number
 of results you consume. A single `next()` can still take substantial time.
+
+<!-- doc-example after=quick-start -->
 
 ```ts
 let shown = 0;
@@ -564,6 +586,8 @@ An empty graph returns `{ ranks: [], iterations: 0, converged: true }`.
 `ranks` follows ID order. Sort by descending score to show the highest
 ranked notes first.
 
+<!-- doc-example after=quick-start output -->
+
 ```ts
 const { ranks, iterations, converged } = engine.getPageRank();
 const top = ranks.sort((a, b) => b.rank - a.rank).slice(0, 3);
@@ -597,6 +621,8 @@ index. An intervening `update()` or `renameNote()` can mix already computed
 pairs with new results. Finish iterating before mutating the engine or
 start a fresh iterator afterward.
 
+<!-- doc-example after=quick-start output -->
+
 ```ts
 const cs = new SynoraEngine();
 await cs.build('./examples/cs-vault');
@@ -616,6 +642,8 @@ for (const { notes, sharedTags } of cs.iterateTagRelations({ minSharedTags: 2 })
 Return other qualifying notes in ID order, each with all shared tags.
 An untagged note returns `[]`, and an unknown ID throws `UnknownNoteError`.
 
+<!-- doc-example after=quick-start output -->
+
 ```ts
 const cs = new SynoraEngine();
 await cs.build('./examples/cs-vault');
@@ -634,6 +662,8 @@ Return the sorted intersection for two distinct notes. Equal known IDs
 return `[]` even when the note has tags. An unknown ID throws
 `UnknownNoteError` before this equality check. To read a note's own tags,
 use [getNotes](#getnotes).
+
+<!-- doc-example after=quick-start output -->
 
 ```ts
 const cs = new SynoraEngine();
@@ -699,6 +729,8 @@ for occurrences, or distinct `source` values for notes with text edits.
 `PAGE_RANK_DEFAULTS` is the exported defaults object for [getPageRank](#getpagerank).
 TypeScript infers readonly literal properties. The object isn't frozen at
 runtime. Spread it into a new object to override a value locally.
+
+<!-- doc-example after=quick-start output -->
 
 ```ts
 import { PAGE_RANK_DEFAULTS } from 'synora';

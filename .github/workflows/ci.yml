@@ -81,6 +81,9 @@ jobs:
         run: node tools/release/verify-package.mjs "$RUNNER_TEMP"/pack/synora-*.tgz
       - name: Install the tarball into a clean consumer and compare the CLI
         run: node tools/release/consumer-smoke.mjs "$RUNNER_TEMP"/pack/synora-*.tgz
+      - name: Run the marked documentation examples against the tarball
+        if: matrix.node == 24
+        run: node tools/release/verify-doc-examples.mjs "$RUNNER_TEMP"/pack/synora-*.tgz
       - name: Name the verified tarball artifact by version and commit
         if: matrix.node == 24
         env:

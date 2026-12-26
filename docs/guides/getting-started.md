@@ -171,6 +171,8 @@ for more commands and controls.
 
 After `npm install synora@beta` (from v0.2.0-beta.0), or in a built checkout:
 
+<!-- doc-example -->
+
 ```ts
 import { SynoraEngine } from 'synora';
 

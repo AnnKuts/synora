@@ -189,6 +189,8 @@ synora visualize ./examples/cs-vault
 
 ## CLI
 
+<!-- doc-example cli -->
+
 ```text
 $ synora build ./examples/notes
 Notes: 7
@@ -212,6 +214,8 @@ See the [CLI reference](https://github.com/AnnKuts/synora/blob/main/docs/referen
 for commands, environment variables and exit codes.
 
 ## TypeScript API
+
+<!-- doc-example -->
 
 ```ts
 import { SynoraEngine } from 'synora';
