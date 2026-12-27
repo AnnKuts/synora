@@ -3,13 +3,13 @@
 The synora desktop app reads and edits local `.md` files offline. It runs on
 macOS (Apple Silicon) and, from v0.2.0-beta, on Linux (`.deb` for amd64 and
 arm64); see [Getting started](getting-started.md#install-the-desktop-app) for
-installation. This guide shows `dev` with the
+installation. This guide shows v0.2.0-beta with the
 [`examples/atlas`](https://github.com/AnnKuts/synora/tree/main/examples/atlas)
 demo vault. The
 [v0.1.1-beta release](../releases/v0.1.1-beta.md) adds conflict handling and
-recovery to v0.1.0. Duplicate, Copy and Paste for notes, the expanded snippets,
-the WebGL 2 check and the Linux build are on `dev` and planned for
-v0.2.0-beta; they are not in a published build yet.
+recovery to v0.1.0. The [v0.2.0-beta release](../releases/v0.2.0-beta.md) adds
+Duplicate, Copy and Paste for notes, the expanded snippets, the WebGL 2 check
+and the Linux build.
 
 ## Opening and creating vaults
 
@@ -68,18 +68,18 @@ Right-click a folder in **Files** to create a note or subfolder there.
 Right-click empty space to create one at the vault root. To locate an entry
 on disk, right-click it and choose **Reveal in Finder** or **Show in folder**.
 
-On `dev`, the **synora** menu also lets you create a root note or folder
+The **synora** menu also lets you create a root note or folder
 and reveal the vault itself. Press `Cmd+N` / `Ctrl+N` to create a root note.
 Click empty space in **Files** to clear the selection.
 
 Choose **Edit** to change the Markdown. Press `Cmd+S` / `Ctrl+S` or click
-**Save** in the note header on published builds or the editor footer on `dev`.
+**Save** in the editor footer.
 Saving updates the file and graph and returns you to **View**. If you leave
 an unsaved note, choose **Save**, **Discard** or **Keep editing**.
 
-![Dijkstra’s note menu with Rename, Duplicate, Copy and Delete actions on dev](../assets/desktop-file-explorer.png)
+![Dijkstra’s note menu with Rename, Duplicate, Copy and Delete actions](../assets/desktop-file-explorer.png)
 
-On `dev`, choose **Duplicate** from a note’s context menu or press
+Choose **Duplicate** from a note’s context menu or press
 `Cmd+D` / `Ctrl+D` outside text fields. synora creates `Name copy.md`,
 `Name copy 2.md`, and so on without overwriting existing files. To copy a note
 into another folder, choose **Copy** (`Cmd+C` / `Ctrl+C` outside text fields
@@ -182,8 +182,8 @@ snippet is one undo step.
 
 ## Keyboard shortcuts
 
-The table describes `dev`. The new note, duplicate, copy and paste shortcuts
-for files are unavailable in the published builds.
+The new note, duplicate, copy and paste shortcuts for files are available from
+v0.2.0-beta.
 
 | Shortcut (macOS / Linux & Windows)    | Action                                                                          |
 | ------------------------------------- | ------------------------------------------------------------------------------- |
@@ -233,7 +233,7 @@ to pan. Dragging a node pins it in place. Use **Unpin** for one node or
 
 ### 3D needs WebGL 2
 
-On `dev`, the 3D view is offered only where WebGL 2 works. Without it the
+The 3D view is offered only where WebGL 2 works. Without it the
 **3D** button is disabled and its tooltip says why (for example that WebGL 2 is
 unavailable, disabled for this hardware or driver, or not available with
 software rendering); the 2D graph works normally. If the 3D view cannot start,
@@ -247,7 +247,7 @@ When another app changes a note, synora updates the graph and reloads the
 open note if you have no unsaved edits. If the other app deletes the note,
 synora closes it.
 
-The following recovery options are available in v0.1.1-beta and on `dev`.
+The following recovery options are available from v0.1.1-beta.
 
 If an open note changes on disk while you have unsaved edits, synora keeps your
 text, disables normal Save, and displays a conflict banner with **Copy**,
@@ -276,5 +276,5 @@ extra hard links, or are owned by another user open read-only.
   images, heading links and callout folding.
 - The window close dialog offers **Keep editing** or **Discard changes** (save
   before closing if you want to keep edits).
-- On `dev`, duplicating or pasting notes requires hard links. On unsupported volumes
+- Duplicating or pasting notes requires hard links. On unsupported volumes
   (such as FAT32, exFAT, or some network/FUSE mounts), synora reports an error and leaves existing files intact.

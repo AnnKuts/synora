@@ -50,12 +50,11 @@ TypeScript library.
 The CLI, the API and the core are one npm package, `synora`. Installing it
 never installs the desktop app.
 
-**Release status.** The latest published release is
-[v0.1.1-beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta)
-(desktop app for macOS). The next release, v0.2.0-beta, is planned and not
-published yet. Its desktop prerelease for macOS and Linux (`.deb`) comes first
-on GitHub Releases; the `synora` npm package follows as `synora@beta`, built
-from the same verified release.
+**Releases.** The desktop app for macOS (Apple Silicon) and Linux (`.deb` for
+amd64 and arm64) is published on
+[GitHub Releases](https://github.com/AnnKuts/synora/releases); v0.2.0-beta is a
+prerelease. The `synora` npm package is published to npm from the same verified
+release.
 
 ## Key features
 
@@ -79,7 +78,7 @@ and outgoing links, then double-click a neighbor to read it in Split view. The
 
 ![A 3D view of Graph Theory and its links to computer science topics](https://raw.githubusercontent.com/AnnKuts/synora/main/docs/assets/desktop-graph-3d.png)
 
-The screenshots show `dev` with the atlas example vault; the notes were arranged
+The screenshots show the atlas example vault; the notes were arranged
 into topic groups and the layout was saved. synora draws connections from links
 in your notes.
 
@@ -120,7 +119,7 @@ to **Applications** and open it. You don't need Node.js. The app is ad-hoc
 signed and not notarized by Apple, so Gatekeeper may block the first launch;
 see [desktop distribution](https://github.com/AnnKuts/synora/blob/main/docs/desktop-packaging.md).
 
-**Linux (Debian and Ubuntu, amd64 and arm64), from v0.2.0-beta.** Download
+**Linux (Debian and Ubuntu, amd64 and arm64).** Download
 the `.deb` from the release and install it:
 
 ```sh
@@ -131,15 +130,18 @@ synora-desktop
 The Linux build is tested on Ubuntu 22.04, Ubuntu 24.04 and Debian 12; other
 distributions are untested. There is no AppImage, Windows or Intel Mac build.
 
-### CLI and TypeScript API from npm (from v0.2.0-beta)
+### CLI and TypeScript API from npm
 
 With Node.js 22.12 or newer:
 
 ```sh
-npm install -g synora@beta      # the synora command
-npx synora@beta --help          # or run it without installing
-npm install synora@beta         # the TypeScript API in your project
+npm install -g synora      # the synora command
+npx synora --help          # or run it without installing
+npm install synora         # the TypeScript API in your project
 ```
+
+To get the newest beta explicitly, use `synora@beta`, for example
+`npm install -g synora@beta`.
 
 Open a vault in synora desktop from the terminal:
 
@@ -173,7 +175,7 @@ it. See [Contributing](https://github.com/AnnKuts/synora/blob/main/CONTRIBUTING.
 ## Example vaults
 
 Choose **Open existing vault** and select one of these folders from a checkout
-of `dev`. The installers and the npm package omit these examples. Open a copy if
+of the repository. The installers and the npm package omit these examples. Open a copy if
 you plan to edit.
 
 - [notes](https://github.com/AnnKuts/synora/tree/main/examples/notes) has 7 notes. Open `Index.md` to see why two files match `Sorting` and why `Missing Note` has no match.

@@ -2,8 +2,8 @@
 
 A vault is a folder of Markdown files. synora has four parts:
 
-- the **synora desktop app** to read, edit and explore notes (macOS; Linux `.deb`
-  from v0.2.0-beta);
+- the **synora desktop app** to read, edit and explore notes (macOS and Linux
+  `.deb`);
 - the **`synora` CLI** to analyse a vault from the terminal and start the
   desktop app;
 - the **TypeScript API** (`SynoraEngine`) to build your own tools;
@@ -15,12 +15,12 @@ separate download from [GitHub Releases](https://github.com/AnnKuts/synora/relea
 
 ## Supported platforms
 
-| Part                             | Platform                                                    | Status                                                                                           |
-| -------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Desktop app, macOS               | Apple Silicon (`arm64`)                                     | v0.1.0 and v0.1.1-beta published; v0.2.0-beta planned                                            |
-| Desktop app, Linux               | `.deb` for amd64 and arm64, Debian and Ubuntu               | Planned for v0.2.0-beta; not published yet                                                       |
-| npm package (CLI, API, engine)   | Node.js 22.12 or newer on macOS or Linux                    | Planned for v0.2.0-beta; not published yet. Until then, [build from source](#build-from-source). |
-| Build from source, `npm run dev` | macOS or Linux, Node.js 22.12 or newer, a graphical session | Available on `dev`                                                                               |
+| Part                             | Platform                                                    | Where to get it                                                                              |
+| -------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Desktop app, macOS               | Apple Silicon (`arm64`)                                     | DMG or ZIP from [GitHub Releases](https://github.com/AnnKuts/synora/releases)                |
+| Desktop app, Linux               | `.deb` for amd64 and arm64, Debian and Ubuntu               | `.deb` from [GitHub Releases](https://github.com/AnnKuts/synora/releases) (from v0.2.0-beta) |
+| npm package (CLI, API, engine)   | Node.js 22.12 or newer on macOS or Linux                    | `synora` on npm (from v0.2.0-beta)                                                           |
+| Build from source, `npm run dev` | macOS or Linux, Node.js 22.12 or newer, a graphical session | [Build from source](#build-from-source)                                                      |
 
 Tested for v0.2.0-beta:
 
@@ -37,10 +37,8 @@ AppImage, Windows build or Intel Mac build.
 ### macOS (Apple Silicon)
 
 1. Download the DMG from
-   [GitHub Releases](https://github.com/AnnKuts/synora/releases). The latest
-   published build is
-   [v0.1.1-beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta);
-   v0.2.0-beta is not published yet.
+   [GitHub Releases](https://github.com/AnnKuts/synora/releases), for example
+   `synora-0.2.0-beta-arm64.dmg`.
 2. Open the DMG in Finder and drag **synora** into **Applications**.
 3. Open **synora** from Applications.
 
@@ -50,9 +48,9 @@ Privacy & Security → Open Anyway** if you trust the download. See
 [desktop distribution](../desktop-packaging.md) for signing details.
 
 The `synora` CLI from v0.2.0-beta cannot start v0.1.x apps. Replace an old
-app with v0.2.0-beta once it is published (quit the old app first).
+app with v0.2.0-beta or later (quit the old app first).
 
-### Linux (Debian and Ubuntu, from v0.2.0-beta)
+### Linux (Debian and Ubuntu)
 
 Download `synora-desktop_<version>_amd64.deb` or
 `synora-desktop_<version>_arm64.deb` from the release, then install and start
@@ -80,17 +78,18 @@ to start in an empty folder.
 
 ![synora welcome screen with buttons to open or create a vault](../assets/desktop-welcome.png)
 
-## Install the CLI and API from npm (from v0.2.0-beta)
+## Install the CLI and API from npm
 
-The npm package is planned for v0.2.0-beta and not published yet. It will
-be published as `synora@beta` after the v0.2.0-beta desktop prerelease is on
-GitHub Releases. Once it is:
+Install the `synora` package with Node.js 22.12 or newer:
 
 ```sh
-npm install -g synora@beta      # the synora command
-npx synora@beta --help          # or run it without a global install
-npm install synora@beta         # the TypeScript API in your project
+npm install -g synora      # the synora command
+npx synora --help          # or run it without a global install
+npm install synora         # the TypeScript API in your project
 ```
+
+To get the newest beta explicitly, use `synora@beta`, for example
+`npm install -g synora@beta`.
 
 The package depends only on `yaml` and never installs the desktop app. Then
 check a vault and open it:
@@ -169,7 +168,7 @@ for more commands and controls.
 
 ## Use the TypeScript API
 
-After `npm install synora@beta` (from v0.2.0-beta), or in a built checkout:
+After `npm install synora`, or in a built checkout:
 
 <!-- doc-example -->
 

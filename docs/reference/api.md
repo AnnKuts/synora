@@ -6,13 +6,13 @@ not part of it.
 
 ## Installation
 
-The npm package is planned for v0.2.0-beta and is not published yet; it
-follows the v0.2.0-beta desktop prerelease on GitHub Releases as
-`synora@beta`. Once it is published, install it in your project:
+Install the `synora` package in your project:
 
 ```sh
-npm install synora@beta
+npm install synora
 ```
+
+To get the newest beta explicitly, use `npm install synora@beta`.
 
 - Node.js 22.12 or newer (`engines.node` is `>=22.12.0`). CI checks the package
   on Node.js 22.12.0, 22 and 24.
@@ -29,7 +29,7 @@ npm install synora@beta
   into a directory at or above the bundled module, or the first normalization
   fails with `Unicode 18.0.0 data (data/ucd/18.0.0) not found above <dir>`.
 
-Until the package is published, build a checkout as shown below, or run
+To use an unreleased checkout instead, build it as shown below, run
 `npm link` in the built checkout and `npm link synora` in your project.
 
 ## Stability

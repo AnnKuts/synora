@@ -6,22 +6,23 @@ the desktop app and make no network request.
 
 ## Setup
 
-### From npm (from v0.2.0-beta)
+### From npm
 
-The npm package is planned for v0.2.0-beta and is not published yet; it
-follows the v0.2.0-beta desktop prerelease on GitHub Releases as
-`synora@beta`. Once it is published, install it with Node.js 22.12 or newer:
+Install the `synora` package with Node.js 22.12 or newer:
 
 ```sh
-npm install -g synora@beta
+npm install -g synora
 synora --help
 ```
 
 or run it without a global install:
 
 ```sh
-npx synora@beta problems "$HOME/Documents/My Notes"
+npx synora problems "$HOME/Documents/My Notes"
 ```
+
+To get the newest beta explicitly, use `synora@beta`, for example
+`npm install -g synora@beta`.
 
 The package contains the CLI, the [TypeScript API](api.md) and the core engine.
 It does not contain the desktop app; see

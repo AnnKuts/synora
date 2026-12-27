@@ -6,10 +6,10 @@ need Node.js, npm, a terminal, an internet connection or the source repository t
 distributed through [GitHub Releases](https://github.com/AnnKuts/synora/releases), separately
 from the `synora` npm package (CLI, TypeScript API and engine), under the same version number.
 
-| Platform              | Release assets                                | Status                                                  |
-| --------------------- | --------------------------------------------- | ------------------------------------------------------- |
-| macOS, Apple Silicon  | `synora-<version>-arm64.dmg`, `.zip`          | v0.1.0 and v0.1.1-beta published; v0.2.0-beta planned   |
-| Linux amd64 and arm64 | `synora-desktop_<version>_<amd64\|arm64>.deb` | Planned for v0.2.0-beta; built in CI, not published yet |
+| Platform              | Release assets                                | Available        |
+| --------------------- | --------------------------------------------- | ---------------- |
+| macOS, Apple Silicon  | `synora-<version>-arm64.dmg`, `.zip`          | From v0.1.0      |
+| Linux amd64 and arm64 | `synora-desktop_<version>_<amd64\|arm64>.deb` | From v0.2.0-beta |
 
 There is no AppImage, Windows or Intel Mac build.
 
@@ -193,9 +193,14 @@ only on a push to a `release-rehearsal/**` branch and calls the pipeline in rehe
 builds and checks every artifact, uploads them to a temporary draft release, verifies them, then
 deletes that draft. It never publishes a release, has no npm job and no `id-token` permission.
 
-The release workflow has not run yet; v0.2.0-beta will be its first run. Automatic npm
-publishing stays off for v0.2.0-beta (`NPM_PUBLISH` is not `true`): the first npm publication
-is done by hand from the verified tarball with two-factor authentication.
+Automatic npm publishing is off unless the repository variable `NPM_PUBLISH` is `true`;
+otherwise the verified npm tarball from the release is published by hand with two-factor
+authentication.
+
+npm dist-tags: a prerelease version such as `0.2.0-beta` is published with the dist-tag `beta`,
+so `synora@beta` installs the newest beta. Until the first stable release, `latest` and `beta`
+point to the newest beta, so the plain `npm install synora` installs it too. After a stable
+release, `latest` points only to stable versions and `beta` to the current beta.
 
 Prepare the version in both package manifests on `dev`, add the release notes file, then merge
 into `main` by pull request after CI passes. Tag the verified merge commit and push only that tag.
