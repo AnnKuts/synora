@@ -25,9 +25,7 @@ and shared tags to suggest related reading.
 
 ### Included
 
-The scope below describes `dev`. Both published macOS builds include the editor
-and 2D and 3D graphs. [v0.1.1-beta](../releases/v0.1.1-beta.md) adds conflict
-handling and recovery. Note duplication and copy/paste require `dev`.
+The scope below is the v0.2.0-beta feature set.
 
 - Recursive Markdown scanning with optional directory exclusions.
 - Custom CommonMark 0.31.2 and GFM subset parser (headings, lists, task lists,

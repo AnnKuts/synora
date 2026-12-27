@@ -1,7 +1,6 @@
 # Product requirements
 
-These requirements describe the `dev` branch. For differences between the
-published desktop builds and `dev`, see [Installation](../../README.md#installation).
+These requirements describe the v0.2.0-beta feature set.
 
 ## User stories
 

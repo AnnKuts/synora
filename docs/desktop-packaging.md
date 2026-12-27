@@ -40,9 +40,8 @@ and CLI `bin` remain unchanged; electron-builder overrides `main` only in the pa
 
 ### Install and open
 
-1. Download the DMG from [GitHub Releases](https://github.com/AnnKuts/synora/releases) (the
-   latest published build is [v0.1.1-beta](https://github.com/AnnKuts/synora/releases/tag/v0.1.1-beta))
-   and open it in Finder.
+1. Download the DMG of the release you want from
+   [GitHub Releases](https://github.com/AnnKuts/synora/releases) and open it in Finder.
 2. Drag **synora** into **Applications**, then eject the disk image.
 3. Open **synora** from Applications. The welcome screen offers **Open vault** and **Create vault**.
 4. Choose a Markdown folder anywhere you have read/write access. The vault remains an ordinary
@@ -197,10 +196,10 @@ Automatic npm publishing is off unless the repository variable `NPM_PUBLISH` is 
 otherwise the verified npm tarball from the release is published by hand with two-factor
 authentication.
 
-npm dist-tags: a prerelease version such as `0.2.0-beta` is published with the dist-tag `beta`,
-so `synora@beta` installs the newest beta. Until the first stable release, `latest` and `beta`
-point to the newest beta, so the plain `npm install synora` installs it too. After a stable
-release, `latest` points only to stable versions and `beta` to the current beta.
+npm dist-tags policy: a prerelease version such as `0.2.0-beta` is published with the dist-tag
+`beta`, and `synora@beta` always selects the newest beta. Until the first stable release, the
+project keeps `latest` on the newest beta, so `npm install -g synora` installs it. After a stable
+release, the project keeps `latest` on stable versions only and `beta` on the current beta.
 
 Prepare the version in both package manifests on `dev`, add the release notes file, then merge
 into `main` by pull request after CI passes. Tag the verified merge commit and push only that tag.
