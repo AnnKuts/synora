@@ -227,6 +227,8 @@ jobs:
           set -eux
           version="$(node -p "require('./package.json').version")"
           echo "DEB=$PWD/release/synora-desktop_${version}_${DEB_ARCH}.deb" >> "$GITHUB_ENV"
+          echo "DEB_VERSION=$(printf '%s' "$version" | tr '-' '~')" >> "$GITHUB_ENV"
+          echo "STABLE_VERSION=${version%%-*}" >> "$GITHUB_ENV"
           echo "PROTOCOL={\"protocol\":1,\"version\":\"${version}\"}" >> "$GITHUB_ENV"
           echo "DEB_ARTIFACT=synora-desktop-${version}-${DEB_ARCH}-${COMMIT:0:7}" >> "$GITHUB_ENV"
           ls -l release
@@ -239,7 +241,12 @@ jobs:
           dpkg-deb --info "$DEB"
           test "$(dpkg-deb -f "$DEB" Package)" = synora-desktop
           test "$(dpkg-deb -f "$DEB" Architecture)" = "$DEB_ARCH"
-          test "$(dpkg-deb -f "$DEB" Maintainer)" = "Anna Kuts"
+          test "$(dpkg-deb -f "$DEB" Maintainer)" = "Anna Kuts <171962137+AnnKuts@users.noreply.github.com>"
+          test "$(dpkg-deb -f "$DEB" Version)" = "$DEB_VERSION"
+          if [ "$DEB_VERSION" != "$STABLE_VERSION" ]; then
+            dpkg --compare-versions "$DEB_VERSION" lt "$STABLE_VERSION"
+          fi
+          dpkg --compare-versions "$DEB_VERSION" gt 0.1.1~beta
           dpkg-deb -f "$DEB" Depends | tr ',' '\n' | grep -qx ' *libasound2t64 | libasound2'
           dpkg-deb -f "$DEB" Depends | tr ',' '\n' | grep -qx ' *libgbm1'
           dpkg-deb --contents "$DEB" > "$RUNNER_TEMP/deb-contents.txt"

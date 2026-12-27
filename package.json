@@ -3,7 +3,7 @@
   "version": "0.2.0-beta",
   "description": "Knowledge graph engine for Markdown notes",
   "license": "MIT",
-  "author": "Ann Kuts",
+  "author": "Anna Kuts",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/AnnKuts/synora.git"

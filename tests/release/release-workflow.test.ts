@@ -10,6 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -613,6 +614,75 @@ describe('release workflow', () => {
       'Collect the verified deb with the build commit',
       'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02',
     ]);
+  });
+
+  it('checks the deb Maintainer, its Version as the Debian form of the package version and its dpkg ordering on both architectures', () => {
+    const maintainer = 'Anna Kuts <171962137+AnnKuts@users.noreply.github.com>';
+    const inspectName =
+      'Inspect the deb (name, paths, desktop entry, icons, maintainer scripts, AppArmor profile, protocol file, Electron fuses)';
+    for (const entry of [job(ci, 'linux-desktop'), job(pipeline, 'build-linux')]) {
+      expect(entry.strategy?.matrix?.include?.map((row) => row.deb_arch)).toEqual(['amd64', 'arm64']);
+      const inspect = (step(entry, inspectName).run ?? '').split('\n');
+      const version = inspect.indexOf('test "$(dpkg-deb -f "$DEB" Version)" = "$DEB_VERSION"');
+      const lt = inspect.indexOf('  dpkg --compare-versions "$DEB_VERSION" lt "$STABLE_VERSION"');
+      expect(inspect).toContain(`test "$(dpkg-deb -f "$DEB" Maintainer)" = "${maintainer}"`);
+      expect(version).toBeGreaterThan(0);
+      expect(lt).toBeGreaterThan(version);
+      expect(inspect[lt - 1]).toBe('if [ "$DEB_VERSION" != "$STABLE_VERSION" ]; then');
+      expect(inspect[lt + 1]).toBe('fi');
+      expect(inspect).toContain('dpkg --compare-versions "$DEB_VERSION" gt 0.1.1~beta');
+    }
+  });
+
+  it('derives the expected deb Version exactly as electron-builder writes it and the stable version without the prerelease part', () => {
+    const builderRequire = createRequire(createRequire(import.meta.url).resolve('electron-builder'));
+    const { LinuxTargetHelper } = builderRequire('app-builder-lib/out/targets/LinuxTargetHelper.js') as {
+      LinuxTargetHelper: new (packager: unknown) => { getSanitizedVersion: (target: string) => string };
+    };
+    const sanitized = (version: string): string =>
+      new LinuxTargetHelper({ appInfo: { version } }).getSanitizedVersion('deb');
+    const packageVersion = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string })
+      .version;
+    const locate = step(job(ci, 'linux-desktop'), 'Locate the artifacts').run ?? '';
+    expect(step(job(pipeline, 'build-linux'), 'Locate the artifacts').run).toBe(locate);
+    const derivation = locate
+      .split('\n')
+      .filter((line) => /^echo "(DEB_VERSION|STABLE_VERSION)=/.test(line))
+      .join('\n');
+    expect(derivation.split('\n')).toHaveLength(2);
+    const directory = mkdtempSync(join(tmpdir(), 'deb-version-'));
+    try {
+      const derive = (version: string): Record<string, string> => {
+        const env = join(directory, `${version}.env`);
+        const result = spawnSync(
+          'bash',
+          ['--noprofile', '--norc', '-euo', 'pipefail', '-c', `version='${version}'\n${derivation}`],
+          { env: { PATH: process.env['PATH'] ?? '', GITHUB_ENV: env }, encoding: 'utf8' },
+        );
+        expect(result.status, result.stderr).toBe(0);
+        return Object.fromEntries(
+          readFileSync(env, 'utf8')
+            .trim()
+            .split('\n')
+            .map((line) => line.split('=', 2) as [string, string]),
+        );
+      };
+      expect(derive(packageVersion)).toEqual({
+        DEB_VERSION: sanitized(packageVersion),
+        STABLE_VERSION: packageVersion.split('-')[0],
+      });
+      for (const [version, expected] of [
+        ['0.2.0-beta', { DEB_VERSION: '0.2.0~beta', STABLE_VERSION: '0.2.0' }],
+        ['0.2.0-beta.1', { DEB_VERSION: '0.2.0~beta.1', STABLE_VERSION: '0.2.0' }],
+        ['0.3.0-rc-1.2', { DEB_VERSION: '0.3.0~rc~1.2', STABLE_VERSION: '0.3.0' }],
+        ['1.0.0', { DEB_VERSION: '1.0.0', STABLE_VERSION: '1.0.0' }],
+      ] as const) {
+        expect(derive(version), version).toEqual(expected);
+        expect(sanitized(version), version).toBe(expected.DEB_VERSION);
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('uploads one artifact set per build job, each with its build commit, under the names the publish job reads', () => {

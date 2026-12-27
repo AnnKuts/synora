@@ -155,9 +155,13 @@ describe('Linux packaging settings for x64 and arm64 (FR-28, NFR-23, D-119)', ()
     },
   );
 
-  it('names Anna Kuts as the deb maintainer without any e-mail address (D-118)', () => {
-    expect(linux['maintainer']).toBe('Anna Kuts');
-    expect(source).not.toMatch(/@/);
+  it('names Anna Kuts with her GitHub no-reply address as the deb maintainer and no other e-mail address', () => {
+    expect(linux['maintainer']).toBe('Anna Kuts <171962137+AnnKuts@users.noreply.github.com>');
+    expect(source.match(/@/g)).toHaveLength(1);
+    expect(source.match(/[\w.+-]+@[\w.-]+/g)).toEqual([
+      '171962137+AnnKuts@users.noreply.github.com',
+    ]);
+    expect(pkg['author']).toBe('Anna Kuts');
   });
 
   it('never turns the Chromium sandbox off (NFR-23)', () => {

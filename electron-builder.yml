@@ -56,7 +56,7 @@ linux:
   category: Office
   synopsis: Knowledge graph of Markdown notes
   description: synora shows the knowledge graph of a folder of Markdown notes and edits its notes.
-  maintainer: Anna Kuts
+  maintainer: 'Anna Kuts <171962137+AnnKuts@users.noreply.github.com>'
   desktop:
     entry:
       Name: synora
