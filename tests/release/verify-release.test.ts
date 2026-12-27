@@ -40,6 +40,7 @@ interface VerifierModule {
     tarball?: string;
     downloadDir?: string;
     requireImmutable?: boolean;
+    fetchImpl?: typeof fetch;
   }): Promise<VerifyResult>;
   verifyLocalRelease(options: {
     tag: string;
@@ -66,6 +67,8 @@ let origin: string;
 let release: Release | null;
 let files: Map<string, Buffer>;
 let requests: string[];
+let reusedConnection: Map<string, boolean>;
+let servedSockets: WeakSet<object>;
 let routes: Map<string, (respond: (status: number, headers: Record<string, string>, body?: Buffer) => void) => void>;
 let temp: string;
 
@@ -116,6 +119,8 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
     requests.push(path);
+    reusedConnection.set(path, servedSockets.has(req.socket));
+    servedSockets.add(req.socket);
     const respond = (status: number, headers: Record<string, string>, body?: Buffer): void => {
       res.writeHead(status, headers);
       res.end(body);
@@ -147,6 +152,7 @@ beforeAll(async () => {
     }
     respond(404, {});
   });
+  server.keepAliveTimeout = 0;
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -157,6 +163,8 @@ afterAll(async () => {
 
 beforeEach(() => {
   requests = [];
+  reusedConnection = new Map();
+  servedSockets = new WeakSet();
   routes = new Map();
   temp = mkdtempSync(join(tmpdir(), 'synora-verify-release-'));
   buildFixture();
@@ -219,6 +227,26 @@ describe('public release verification against a 127.0.0.1 fixture', () => {
     expect(readdirSync(temp).sort()).toEqual(['SHA256SUMS.txt', ...NAMES].sort());
     for (const [name, bytes] of files) expect(readFileSync(join(temp, name)).equals(bytes)).toBe(true);
   });
+
+  it('keeps a reused connection usable when the test process stalls past the default server idle close', async () => {
+    const defaults: Server & { keepAliveTimeoutBuffer?: number } = createServer();
+    const stallMs = defaults.keepAliveTimeout + (defaults.keepAliveTimeoutBuffer ?? 0) + 500;
+    const stalled = `/download/${TAG}/synora-desktop_${VERSION}_arm64.deb`;
+    let stalls = 0;
+    const fetchImpl: typeof fetch = (input, init) => {
+      if (String(input) === `${origin}${stalled}`) {
+        stalls += 1;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, stallMs);
+      }
+      return fetch(input, init);
+    };
+    const result = await verifier.verifyPublicRelease({ tag: TAG, api: origin, downloadDir: temp, fetchImpl });
+    expect(stalls).toBe(1);
+    expect(result.problems).toEqual([]);
+    expect(reusedConnection.get(stalled)).toBe(true);
+    expect(objectRequests()).toEqual(['SHA256SUMS.txt', ...NAMES].sort());
+    for (const [name, bytes] of files) expect(readFileSync(join(temp, name)).equals(bytes)).toBe(true);
+  }, 20_000);
 
   it('in metadata-only mode downloads just SHA256SUMS.txt', async () => {
     const result = await verifier.verifyPublicRelease({ tag: TAG, api: origin, metadataOnly: true });
