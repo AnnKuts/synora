@@ -273,8 +273,9 @@ When the consumer of standard output stops reading early, as in
 the status of the command, `0` on success, without an error message. Node.js
 ignores `SIGPIPE`, so the CLI cannot be terminated by the signal the way C tools
 are (status `141` in a shell); `0` keeps `set -o pipefail` scripts that only
-read the first lines working. Only `EPIPE` on standard output is treated this
-way: other write errors on standard output (such as `EIO` or `ENOSPC`) and any
+read the first lines working. Only `EPIPE` on standard output, or `ENOTCONN`
+when standard output is a socket whose reader has closed (as with a Node.js
+`spawn` pipe on macOS), is treated this way: other write errors on standard output (such as `EIO` or `ENOSPC`) and any
 error on standard error are still reported with the error details and exit with
 `1`, and directory, note and usage errors keep their messages and exit codes.
 

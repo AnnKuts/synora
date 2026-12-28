@@ -198,11 +198,11 @@ describe('compiled synora executable with stdout closed by the consumer', () => 
     scaled(60_000),
   );
 
-  it(
-    'treats an injected EPIPE on stdout like a closed pipe',
-    async () => {
+  it.each(['EPIPE', 'ENOTCONN'])(
+    'treats an injected %s on stdout like a closed reader',
+    async (code) => {
       expect(
-        await spawnCli(['build', vault], 'never', { SYNORA_TEST_STREAM_ERROR: 'EPIPE' }),
+        await spawnCli(['build', vault], 'never', { SYNORA_TEST_STREAM_ERROR: code }),
       ).toMatchObject({ code: 0, stdout: '', stderr: '' });
     },
     scaled(60_000),

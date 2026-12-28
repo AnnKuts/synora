@@ -72,8 +72,12 @@ describe('CLI process output', () => {
     expect(() => stderr.stream.emit('error', streamError('EPIPE'))).toThrow('write EPIPE');
   });
 
-  it('recognises only the EPIPE code as a broken pipe', () => {
+  it('recognises only EPIPE and ENOTCONN as a closed reader', () => {
     expect(isBrokenPipe(streamError('EPIPE'))).toBe(true);
+    expect(isBrokenPipe(streamError('ENOTCONN'))).toBe(true);
+    expect(isBrokenPipe(streamError('ENOTSOCK'))).toBe(false);
+    expect(isBrokenPipe(streamError(''))).toBe(false);
+    expect(isBrokenPipe(new Error('ENOTCONN'))).toBe(false);
     expect(isBrokenPipe(streamError('ECONNRESET'))).toBe(false);
     expect(isBrokenPipe(new Error('EPIPE'))).toBe(false);
     expect(isBrokenPipe(null)).toBe(false);

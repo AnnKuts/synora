@@ -1,8 +1,10 @@
 import type { Writable } from 'node:stream';
 import type { CliOutput } from './cli.js';
 
+const CLOSED_READER_CODES = new Set(['EPIPE', 'ENOTCONN']);
+
 export function isBrokenPipe(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === 'EPIPE';
+  return CLOSED_READER_CODES.has((error as NodeJS.ErrnoException | null)?.code ?? '');
 }
 
 export function processOutput(stdout: Writable, stderr: Writable): CliOutput {
