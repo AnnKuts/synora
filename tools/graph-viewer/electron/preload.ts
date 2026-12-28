@@ -10,7 +10,6 @@ import {
   DUPLICATE_NOTE_CHANNEL,
   CREATE_NOTE_CHANNEL,
   CREATE_VAULT_CHANNEL,
-  START_NOTE_CHANNEL,
   GET_GRAPH_CHANNEL,
   IS_OPEN_VAULT_CHANNEL,
   LIST_FOLDERS_CHANNEL,
@@ -42,7 +41,6 @@ ipcRenderer.on(OPEN_REQUEST_CHANNEL, (_event: IpcRendererEvent, value: unknown) 
 });
 
 const api: SynoraDesktopApi = {
-  startNote: () => ipcRenderer.invoke(START_NOTE_CHANNEL),
   getGraph: () => ipcRenderer.invoke(GET_GRAPH_CHANNEL),
   webgl2Status: async () => webgl2StatusOf(await ipcRenderer.invoke(WEBGL2_STATUS_CHANNEL)),
   readNote: (id) => ipcRenderer.invoke(READ_NOTE_CHANNEL, id),

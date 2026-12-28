@@ -113,9 +113,9 @@ tools/graph-viewer/
    `excludedDirectories` from `vault-policy.ts`) and serves a `GraphSnapshot`
    over IPC. The renderer never resolves links or touches the filesystem.
 2. `electron/preload.ts` exposes `window.synora` (`SynoraDesktopApi`) via
-   `contextBridge` without exposing `ipcRenderer` (23 methods):
+   `contextBridge` without exposing `ipcRenderer` (22 methods):
    - Graph & notes: `getGraph`, `readNote`, `saveNote`, `createNote`,
-     `duplicateNote`, `renameNote`, `deleteEntry`, `startNote`
+     `duplicateNote`, `renameNote`, `deleteEntry`
    - Folders & vaults: `listFolders`, `createFolder`, `openVault`,
      `openVaultAt`, `isOpenVault`, `createVault`, `closeVault`, `revealPath`,
      `confirmUnsaved`

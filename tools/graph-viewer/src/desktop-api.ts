@@ -40,7 +40,6 @@ export interface VaultControls {
 export interface SynoraDesktopApi extends VaultControls {
   openVaultAt(directory: string): Promise<VaultOpenResult>;
   onOpenRequest(listener: (request: OpenRequest) => void): () => void;
-  startNote(): Promise<VaultOpenResult>;
   getGraph(): Promise<GraphSnapshot | null>;
   webgl2Status(): Promise<WebGL2Status>;
   readNote(id: string): Promise<NoteReadResult>;

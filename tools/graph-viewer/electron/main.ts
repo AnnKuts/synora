@@ -18,7 +18,7 @@ import type { EntryDeleteResult, ExternalChange } from '../src/note-source.js';
 import { latestRequest, type OpenRequest } from '../src/open-request.js';
 import type { GraphSnapshot } from '../src/snapshot.js';
 import { webgl2Status } from '../src/webgl-status.js';
-import { defaultVaultDirectory, prepareNewVault } from '../vault-directory.js';
+import { prepareNewVault } from '../vault-directory.js';
 import { watchFolder } from '../vault-watch.js';
 import {
   authorizedOpen,
@@ -35,7 +35,6 @@ import {
   DUPLICATE_NOTE_CHANNEL,
   CREATE_NOTE_CHANNEL,
   CREATE_VAULT_CHANNEL,
-  START_NOTE_CHANNEL,
   GET_GRAPH_CHANNEL,
   IS_OPEN_VAULT_CHANNEL,
   LIST_FOLDERS_CHANNEL,
@@ -439,23 +438,6 @@ async function start(): Promise<void> {
     },
   });
   mainWindow = window;
-  ipcMain.handle(
-    START_NOTE_CHANNEL,
-    vaultRequestHandler(async (): Promise<VaultOpenResult> => {
-      if (vault !== null) throw new Error('A vault is already open');
-      try {
-        const opened = await openVault(await defaultVaultDirectory(app.getPath('documents')));
-        const result = await opened.createUntitled();
-        if (!result.ok) return { ok: false, cancelled: false, message: result.message };
-        vault = opened;
-        window.setTitle(windowTitle());
-        watchVault(window);
-        return { ok: true, snapshot: result.snapshot, note: result.note };
-      } catch (error) {
-        return { ok: false, cancelled: false, message: String(error) };
-      }
-    }, developmentUrl),
-  );
   ipcMain.handle(
     OPEN_VAULT_CHANNEL,
     vaultRequestHandler(
