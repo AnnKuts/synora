@@ -7,29 +7,21 @@ import {
   shapeOf,
   specExamples,
 } from './support/commonmark-reference.js';
+import { BLOCK_IN_SCOPE_DELTA } from './support/differential-block.js';
+import { BASE_IN_SCOPE_PER_SECTION, CROSS_IN_SCOPE_DELTA } from './support/differential-config.js';
+import { INLINE_IN_SCOPE_DELTA } from './support/differential-inline.js';
 
-const IN_SCOPE_PER_SECTION: Record<string, number> = {
-  Tabs: 11,
-  'Backslash escapes': 8,
-  Precedence: 1,
-  'Thematic breaks': 18,
-  'Indented code blocks': 12,
-  'Fenced code blocks': 29,
-  'ATX headings': 17,
-  'Setext headings': 24,
-  'HTML blocks': 36,
-  Paragraphs: 7,
-  'Blank lines': 1,
-  'Block quotes': 25,
-  'List items': 48,
-  Lists: 25,
-  Inlines: 1,
-  'Code spans': 20,
-  'Raw HTML': 19,
-  Links: 40,
-  'Soft line breaks': 2,
-  'Textual content': 3,
-};
+function expectedInScope(): Record<string, number> {
+  const counts: Record<string, number> = { ...BASE_IN_SCOPE_PER_SECTION };
+  for (const delta of [BLOCK_IN_SCOPE_DELTA, INLINE_IN_SCOPE_DELTA, CROSS_IN_SCOPE_DELTA]) {
+    for (const [section, change] of Object.entries(delta)) {
+      counts[section] = (counts[section] ?? 0) + change;
+    }
+  }
+  return Object.fromEntries(Object.entries(counts).filter(([, count]) => count !== 0));
+}
+
+const IN_SCOPE_PER_SECTION = expectedInScope();
 
 const examples = specExamples(new Set(Object.keys(IN_SCOPE_PER_SECTION))).filter((example) =>
   isInSupportedSubset(example.markdown),

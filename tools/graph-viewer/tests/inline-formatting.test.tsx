@@ -5,8 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type LinkInfo, SynoraEngine } from '../../../src/index.js';
 import { MarkdownView } from '../src/components/MarkdownView.js';
+import { parseMarkdown } from '../../../src/markdown/markdown-parser.js';
 import { toggleTaskAt } from '../src/editor/format.js';
-import { formatInline } from '../src/editor/inline-format.js';
 import { NoteService } from '../note-service.js';
 
 const resolved = (raw: string, target: string): LinkInfo => ({
@@ -20,22 +20,29 @@ function view(text: string, links?: LinkInfo[]): string {
   return renderToStaticMarkup(<MarkdownView text={text} source="N.md" links={links} />);
 }
 
-describe('inline formatting tokens (markdown-it, presentation only)', () => {
-  it('reads bold, italic, strikethrough and highlight, and nothing else', () => {
-    expect(formatInline('**a** _b_ ~~c~~ ==d== `e` [f](g)')).toEqual([
-      { type: 'strong', children: [{ type: 'text', value: 'a' }] },
-      { type: 'text', value: ' ' },
-      { type: 'em', children: [{ type: 'text', value: 'b' }] },
-      { type: 'text', value: ' ' },
-      { type: 's', children: [{ type: 'text', value: 'c' }] },
-      { type: 'text', value: ' ' },
-      { type: 'mark', children: [{ type: 'text', value: 'd' }] },
-      { type: 'text', value: ' `e` [f](g)' },
-    ]);
+function firstTaskSpan(body: string): { start: number; end: number } {
+  const [list] = parseMarkdown(body).children;
+  const task = list?.type === 'list' ? list.children[0]?.task : null;
+  if (task === null || task === undefined) throw new Error('no task item');
+  return task.span;
+}
+
+function paragraph(text: string): string {
+  const html = view(text);
+  const match = /^<div class="markdown"><p>([\s\S]*)<\/p><\/div>$/.exec(html);
+  expect(match).not.toBeNull();
+  return match?.[1] ?? '';
+}
+
+describe('inline formatting from parser nodes (MD-04a, migrated from the markdown-it token tests)', () => {
+  it('reads bold, italic, strikethrough and highlight as elements, and code and links as their own nodes', () => {
+    expect(paragraph('**a** _b_ ~~c~~ ==d== `e` [f](g)')).toBe(
+      '<strong>a</strong> <em>b</em> <s>c</s> <mark>d</mark> <code>e</code> <span class="md-link" title="g">f</span>',
+    );
   });
 
   it('keeps unmatched delimiters as text', () => {
-    expect(formatInline('**a _b ~~c')).toEqual([{ type: 'text', value: '**a _b ~~c' }]);
+    expect(paragraph('**a _b ~~c')).toBe('**a _b ~~c');
   });
 });
 
@@ -115,12 +122,12 @@ describe('MarkdownView: checkboxes', () => {
     expect(html).not.toContain('[ ] one');
   });
 
-  it('enables the checkbox only where the toggle can change exactly one character', () => {
+  it('enables the checkbox of every task item, quoted ones included, since the toggle uses task.span (MD-04b.2)', () => {
     const html = renderToStaticMarkup(
       <MarkdownView text={'- [ ] one\n> - [ ] quoted'} onToggleTask={() => undefined} />,
     );
     expect(html.match(/type="checkbox"/g)).toHaveLength(2);
-    expect(html.match(/disabled=""/g)).toHaveLength(1);
+    expect(html).not.toContain('disabled');
   });
 });
 
@@ -149,7 +156,7 @@ describe('raw Markdown is preserved', () => {
 
     if (!unchanged.ok) return;
     const body = unchanged.note.content.slice(unchanged.note.bodyStart);
-    const toggled = toggleTaskAt(body, 0);
+    const toggled = toggleTaskAt(body, firstTaskSpan(body));
     expect(toggled).not.toBeNull();
     const content = unchanged.note.content.slice(0, unchanged.note.bodyStart) + (toggled ?? '');
     const saved = await service.save('N.md', content, unchanged.note.baseline);
@@ -170,7 +177,7 @@ describe('raw Markdown is preserved', () => {
 
     const result = await service.save(
       'N.md',
-      toggleTaskAt(opened.note.content, 0) ?? '',
+      toggleTaskAt(opened.note.content, firstTaskSpan(opened.note.content)) ?? '',
       opened.note.baseline,
     );
 

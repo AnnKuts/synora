@@ -16,11 +16,38 @@ interface Walk {
 function walk(blocks: readonly BlockNode[]): Walk {
   const result: Walk = { linkInsideLink: false, nonItemInList: false, code: [] };
   const inlines = (nodes: readonly InlineNode[], insideLink: boolean): void => {
-    for (const node of nodes) {
-      if (node.type === 'inlineCode' || node.type === 'htmlInline') result.code.push(node.span);
-      if (node.type === 'link') {
-        if (insideLink) result.linkInsideLink = true;
-        inlines(node.children, true);
+    const pending = nodes.map((node) => ({ node, insideLink }));
+    for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+      const { node } = item;
+      switch (node.type) {
+        case 'inlineCode':
+        case 'htmlInline':
+        case 'comment':
+          result.code.push(node.span);
+          break;
+        case 'link':
+          if (item.insideLink) result.linkInsideLink = true;
+          pending.push(...node.children.map((child) => ({ node: child, insideLink: true })));
+          break;
+        case 'image':
+        case 'emphasis':
+        case 'strong':
+        case 'strikethrough':
+        case 'highlight':
+        case 'wikiLink':
+          pending.push(
+            ...node.children.map((child) => ({ node: child, insideLink: item.insideLink })),
+          );
+          break;
+        case 'text':
+        case 'escape':
+        case 'softBreak':
+        case 'hardBreak':
+          break;
+        default: {
+          const unexpected: never = node;
+          throw new Error(`Unhandled inline node: ${JSON.stringify(unexpected)}`);
+        }
       }
     }
   };
@@ -36,15 +63,28 @@ function walk(blocks: readonly BlockNode[]): Walk {
         pending.push(...block.children.flatMap((item) => item.children));
         break;
       case 'blockQuote':
-      case 'callout':
         pending.push(...block.children);
+        break;
+      case 'callout':
+        inlines(block.title ?? [], false);
+        pending.push(...block.children);
+        break;
+      case 'table':
+        for (const row of [block.header, ...block.rows]) {
+          for (const cell of row.cells) inlines(cell.children, false);
+        }
         break;
       case 'thematicBreak':
         break;
       case 'codeBlock':
       case 'htmlBlock':
+      case 'commentBlock':
         result.code.push(block.span);
         break;
+      default: {
+        const unexpected: never = block;
+        throw new Error(`Unhandled block node: ${JSON.stringify(unexpected)}`);
+      }
     }
   }
   return result;
@@ -58,7 +98,7 @@ describe('Markdown Parser and wiki-link collector — invariants on all CommonMa
   });
 
   it.each(Object.entries(LINE_ENDINGS))(
-    'with %s line endings: well-formed spans, no link inside a link, only items in lists, wiki links outside code and HTML and equal to their source text',
+    'with %s line endings: well-formed spans, no link inside a link, only items in lists, wiki links outside code, HTML and comments and equal to their source text',
     (_name, ending) => {
       const failures: string[] = [];
       for (const example of examples) {
@@ -81,7 +121,9 @@ describe('Markdown Parser and wiki-link collector — invariants on all CommonMa
               );
             }
             if (code.some((span) => link.span.start < span.end && span.start < link.span.end)) {
-              failures.push(`#${example.number}: wiki link ${link.raw} inside code or HTML`);
+              failures.push(
+                `#${example.number}: wiki link ${link.raw} inside code, HTML or a comment`,
+              );
             }
           }
         } catch (error) {

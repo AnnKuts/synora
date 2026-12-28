@@ -9,6 +9,7 @@ import type {
   ParagraphNode,
 } from '../../src/markdown/ast.js';
 import { parseMarkdown } from '../../src/markdown/markdown-parser.js';
+import { descendants } from './support/ast-walk.js';
 
 function blocks(source: string): BlockNode[] {
   return parseMarkdown(source).children;
@@ -25,29 +26,25 @@ function inlines(source: string): InlineNode[] {
 }
 
 function texts(nodes: readonly InlineNode[]): string[] {
-  return nodes.flatMap((node) => {
-    if (node.type === 'text') return [node.value];
-    if (node.type === 'link') return texts(node.children);
-    return [];
-  });
+  return descendants(nodes).flatMap((node) => (node.type === 'text' ? [node.value] : []));
 }
 
 function codeValues(source: string): string[] {
-  const collect = (nodes: readonly (BlockNode | ListItemNode | InlineNode)[]): string[] =>
-    nodes.flatMap((node) => {
-      if (node.type === 'codeBlock' || node.type === 'inlineCode') return [node.value];
-      return 'children' in node ? collect(node.children) : [];
-    });
-  return collect(parseMarkdown(source).children);
+  return descendants(parseMarkdown(source).children).flatMap((node) =>
+    node.type === 'codeBlock' || node.type === 'inlineCode' ? [node.value] : [],
+  );
 }
 
 function textValues(source: string): string[] {
-  const collect = (nodes: readonly (BlockNode | ListItemNode | InlineNode)[]): string[] =>
-    nodes.flatMap((node) => {
-      if (node.type === 'text') return [node.value];
-      return 'children' in node ? collect(node.children) : [];
-    });
-  return collect(parseMarkdown(source).children);
+  return descendants(parseMarkdown(source).children).flatMap((node) =>
+    node.type === 'text' ? [node.value] : [],
+  );
+}
+
+function wikiLinkSlices(source: string): string[] {
+  return descendants(parseMarkdown(source).children).flatMap((node) =>
+    node.type === 'wikiLink' ? [source.slice(node.span.start, node.span.end)] : [],
+  );
 }
 
 describe('Markdown Parser — paragraphs', () => {
@@ -264,6 +261,7 @@ describe('Markdown Parser — links', () => {
       {
         type: 'link',
         destination: 'https://example.org/a',
+        title: null,
         span: { start: 4, end: 37 },
         children: [{ type: 'text', value: 'the docs', span: { start: 5, end: 13 } }],
       },
@@ -319,6 +317,7 @@ describe('Markdown Parser — whitespace in inline links (CommonMark 0.31.2 §6.
       {
         type: 'link',
         destination: 'url',
+        title: 'title',
         span: { start: 0, end: source.length },
         children: [{ type: 'text', value: 'x', span: { start: 1, end: 2 } }],
       },
@@ -334,6 +333,7 @@ describe('Markdown Parser — whitespace in inline links (CommonMark 0.31.2 §6.
       {
         type: 'link',
         destination: 'url',
+        title: null,
         span: { start: 0, end: 12 },
         children: [{ type: 'text', value: 'x', span: { start: 1, end: 2 } }],
       },
@@ -359,7 +359,7 @@ describe('Markdown Parser — whitespace in inline links (CommonMark 0.31.2 §6.
 });
 
 describe('Markdown Parser — text and code contexts for wiki-like text (AC-02.6, parser aspect)', () => {
-  it('reproduces the architecture §4.2 example: wiki-like text in text nodes, [[Not a link]] only in inline code', () => {
+  it('reproduces the architecture §4.2 example: wiki links as wikiLink nodes around text, [[Not a link]] only in inline code', () => {
     const source =
       "# Algorithms\n\nПов'язана тема: [[Graph Theory]].\n\n`[[Not a link]]`\n\n- Дивіться також [[Sorting]]";
 
@@ -371,17 +371,22 @@ describe('Markdown Parser — text and code contexts for wiki-like text (AC-02.6
     ]);
     expect(textValues(source)).toEqual([
       'Algorithms',
-      "Пов'язана тема: [[Graph Theory]].",
-      'Дивіться також [[Sorting]]',
+      "Пов'язана тема: ",
+      'Graph Theory',
+      '.',
+      'Дивіться також ',
+      'Sorting',
     ]);
+    expect(wikiLinkSlices(source)).toEqual(['[[Graph Theory]]', '[[Sorting]]']);
     expect(codeValues(source)).toEqual(['[[Not a link]]']);
   });
 
-  it('keeps wiki-like text in headings and link text as text, and in fenced and indented code as code', () => {
+  it('makes wikiLink nodes in headings and link text, and keeps wiki-like text in fenced and indented code as code', () => {
     const source =
       '## [[In Heading]]\n\n[[[In Link]]](u)\n\n```\n[[In Fence]]\n```\n\n    [[In Indented]]';
 
-    expect(textValues(source)).toEqual(['[[In Heading]]', '[[In Link]]']);
+    expect(textValues(source)).toEqual(['In Heading', 'In Link']);
+    expect(wikiLinkSlices(source)).toEqual(['[[In Heading]]', '[[In Link]]']);
     expect(codeValues(source)).toEqual(['[[In Fence]]\n', '[[In Indented]]\n']);
   });
 
@@ -408,7 +413,12 @@ describe('Markdown Parser — source spans', () => {
     expect(item.span).toEqual({ start: 7, end: 23 });
     expect(paragraph.span).toEqual({ start: 9, end: 23 });
     expect(paragraph.children).toEqual([
-      { type: 'text', value: 'a [[x]]', span: { start: 9, end: 16 } },
+      { type: 'text', value: 'a ', span: { start: 9, end: 11 } },
+      {
+        type: 'wikiLink',
+        span: { start: 11, end: 16 },
+        children: [{ type: 'text', value: 'x', span: { start: 13, end: 14 } }],
+      },
       { type: 'softBreak', span: { start: 16, end: 18 } },
       { type: 'inlineCode', value: 'c', span: { start: 20, end: 23 } },
     ]);
@@ -436,10 +446,13 @@ describe('Markdown Parser — source spans', () => {
       {
         type: 'list',
         ordered: false,
+        start: null,
+        tight: true,
         span: { start: 26, end: 32 },
         children: [
           {
             type: 'listItem',
+            task: null,
             span: { start: 26, end: 32 },
             children: [
               {
@@ -458,7 +471,12 @@ describe('Markdown Parser — source spans', () => {
     const source = 'é 😀 [[Café]]';
 
     expect(inlines(source)).toEqual([
-      { type: 'text', value: source, span: { start: 0, end: source.length } },
+      { type: 'text', value: 'é 😀 ', span: { start: 0, end: 5 } },
+      {
+        type: 'wikiLink',
+        span: { start: 5, end: 13 },
+        children: [{ type: 'text', value: 'Café', span: { start: 7, end: 11 } }],
+      },
     ]);
     expect(source.length).toBe(13);
   });
@@ -487,14 +505,30 @@ describe('Markdown Parser — deep nesting', () => {
       level = item.children;
     }
     const span = { start: 2 * depth, end: lineEnd };
-    expect(level).toEqual([
-      { type: 'paragraph', span, children: [{ type: 'text', value: 'see [[Deep]]', span }] },
-    ]);
+    expect(level).toEqual([{ type: 'paragraph', span, children: seeDeep(2 * depth) }]);
   });
 });
 
 function text(value: string, start: number): InlineNode {
   return { type: 'text', value, span: { start, end: start + value.length } };
+}
+
+function wikiLink(raw: string, start: number): InlineNode {
+  return {
+    type: 'wikiLink',
+    span: { start, end: start + raw.length },
+    children: [
+      {
+        type: 'text',
+        value: raw.slice(2, -2),
+        span: { start: start + 2, end: start + raw.length - 2 },
+      },
+    ],
+  };
+}
+
+function seeDeep(start: number): InlineNode[] {
+  return [text('see ', start), wikiLink('[[Deep]]', start + 4)];
 }
 
 function paragraph(value: string, start: number): ParagraphNode {
@@ -548,7 +582,7 @@ describe('Markdown Parser — block quotes and callouts (EXT-01, CommonMark 0.31
     expect(codeValues('> ~~~\n> [[x]]\n> ~~~\n>     [[y]]')).toEqual(['[[x]]\n', '[[y]]\n']);
   });
 
-  it('reads an Obsidian callout as a callout node with its type and fold marker; the marker stays in the first paragraph', () => {
+  it('reads an Obsidian callout as a callout node with its type, fold marker and title; the body starts on the next line (D-084)', () => {
     const source = '> [!warning]- Careful [[A]]\n> body';
 
     expect(blocks(source)).toEqual([
@@ -556,18 +590,10 @@ describe('Markdown Parser — block quotes and callouts (EXT-01, CommonMark 0.31
         type: 'callout',
         calloutType: 'warning',
         fold: '-',
+        title: [text('Careful ', 14), wikiLink('[[A]]', 22)],
+        titleSpan: { start: 14, end: 27 },
         span: { start: 0, end: 34 },
-        children: [
-          {
-            type: 'paragraph',
-            span: { start: 2, end: 34 },
-            children: [
-              text('[!warning]- Careful [[A]]', 2),
-              { type: 'softBreak', span: { start: 27, end: 28 } },
-              text('body', 30),
-            ],
-          },
-        ],
+        children: [paragraph('body', 30)],
       },
     ]);
     expect(only('> [!note]', 'callout')).toMatchObject({ calloutType: 'note', fold: null });
@@ -612,7 +638,7 @@ describe('Markdown Parser — thematic breaks and setext headings (EXT-01, Commo
         type: 'heading',
         level: 1,
         span: { start: 0, end: 15 },
-        children: [text('Title [[A]]', 0)],
+        children: [text('Title ', 0), wikiLink('[[A]]', 6)],
       },
       {
         type: 'heading',
@@ -658,7 +684,13 @@ describe('Markdown Parser — deep block quotes', () => {
       ]);
       level = quote !== undefined && 'children' in quote ? (quote.children as BlockNode[]) : [];
     }
-    expect(level).toEqual([paragraph('see [[Deep]]', 2 * depth)]);
+    expect(level).toEqual([
+      {
+        type: 'paragraph',
+        span: { start: 2 * depth, end: source.length },
+        children: seeDeep(2 * depth),
+      },
+    ]);
   });
 });
 

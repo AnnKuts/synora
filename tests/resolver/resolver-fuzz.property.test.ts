@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { KnowledgeNote, WikiLinkOccurrence } from '../../src/knowledge/types.js';
 import {
   type LinkResolution,
@@ -55,27 +55,33 @@ describe('Link Resolver — fuzzing with hostile names (design 5.1)', () => {
 });
 
 describe('Link Resolver — the documented "/" rule, hand-written (syntax 3.4)', () => {
-  const notes = [
-    note('Index.md', {
-      links: [
-        'docs/Net',
-        'TCP/IP',
-        'either/or',
-        'x/Net',
-        '/docs/Net',
-        'docs/Net.md',
-        { target: 'Net', label: 'a/b' },
-        { target: 'Net', heading: 'x/y' },
-        { target: 'Net', heading: 'p/q', label: 'r/s' },
-        'Net',
-        'Protocols',
-      ],
-    }),
-    note('docs/Net.md', { title: 'TCP/IP', aliases: ['either/or', 'Protocols'] }),
-    note('Other.md', { title: 'Lib/Graphs' }),
-  ];
-  const resolver = new LinkResolver(notes);
-  const index = notes[0] as KnowledgeNote;
+  let resolver: LinkResolver;
+  let index: KnowledgeNote;
+
+  beforeEach(() => {
+    const notes = [
+      note('Index.md', {
+        links: [
+          'docs/Net',
+          'TCP/IP',
+          'either/or',
+          'x/Net',
+          '/docs/Net',
+          'docs/Net.md',
+          { target: 'Net', label: 'a/b' },
+          { target: 'Net', heading: 'x/y' },
+          { target: 'Net', heading: 'p/q', label: 'r/s' },
+          'Net',
+          'Protocols',
+        ],
+      }),
+      note('docs/Net.md', { title: 'TCP/IP', aliases: ['either/or', 'Protocols'] }),
+      note('Other.md', { title: 'Lib/Graphs' }),
+    ];
+    resolver = new LinkResolver(notes);
+    index = notes[0] as KnowledgeNote;
+  });
+
   const at = (position: number) => resolver.resolve(firstLink(index, position));
 
   it('a target with "/" is looked up only by its path relative to the root, without .md', () => {

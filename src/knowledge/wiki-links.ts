@@ -1,11 +1,12 @@
-import type { BlockNode, DocumentNode, InlineNode } from '../markdown/ast.js';
+import type {
+  BlockNode,
+  DocumentNode,
+  InlineNode,
+  TableRowNode,
+  WikiLinkNode,
+} from '../markdown/ast.js';
+import type { WikiLinkCharacter } from '../markdown/wiki-link-syntax.js';
 import type { WikiLinkOccurrence } from './types.js';
-
-interface RunCharacter {
-  char: string;
-  offset: number;
-  escaped: boolean;
-}
 
 interface LinkParts {
   target: string;
@@ -13,39 +14,59 @@ interface LinkParts {
   label: string | null;
 }
 
-function splitAt(
-  characters: readonly RunCharacter[],
-  delimiter: string,
-): [RunCharacter[], RunCharacter[] | null] {
-  const index = characters.findIndex(
-    (character) => character.char === delimiter && !character.escaped,
-  );
-  return index === -1
-    ? [[...characters], null]
-    : [characters.slice(0, index), characters.slice(index + 1)];
+interface InlineGroup {
+  type: 'inlineGroup';
+  nodes: readonly InlineNode[];
+  inTableCell: boolean;
 }
 
-function textOf(characters: readonly RunCharacter[]): string {
-  return characters.map((character) => character.char).join('');
+interface InlineFrame {
+  nodes: readonly InlineNode[];
+  index: number;
 }
 
-function linkParts(inner: readonly RunCharacter[]): LinkParts | null {
-  if (
-    inner.some(
-      (character) => (character.char === '[' || character.char === ']') && !character.escaped,
-    )
-  ) {
-    return null;
+function textOf(characters: readonly WikiLinkCharacter[], from: number, to: number): string {
+  let text = '';
+  for (let index = from; index < to; index++) {
+    text += (characters[index] as WikiLinkCharacter).char;
   }
-  const [reference, label] = splitAt(inner, '|');
-  const [target, heading] = splitAt(reference, '#');
-  if (target.length === 0) {
+  return text;
+}
+
+function isLabelSeparator(character: WikiLinkCharacter, inTableCell: boolean): boolean {
+  return character.char === '|' && (!character.escaped || inTableCell);
+}
+
+function splitWikiLink(
+  characters: readonly WikiLinkCharacter[],
+  from: number,
+  to: number,
+  inTableCell: boolean,
+): LinkParts | null {
+  let separator = -1;
+  for (let index = from; index < to; index++) {
+    if (isLabelSeparator(characters[index] as WikiLinkCharacter, inTableCell)) {
+      separator = index;
+      break;
+    }
+  }
+  const referenceEnd = separator === -1 ? to : separator;
+  let hash = -1;
+  for (let index = from; index < referenceEnd; index++) {
+    const character = characters[index] as WikiLinkCharacter;
+    if (character.char === '#' && !character.escaped) {
+      hash = index;
+      break;
+    }
+  }
+  const targetEnd = hash === -1 ? referenceEnd : hash;
+  if (targetEnd === from) {
     return null;
   }
   return {
-    target: textOf(target),
-    heading: heading === null ? null : textOf(heading),
-    label: label === null ? null : textOf(label),
+    target: textOf(characters, from, targetEnd),
+    heading: hash === -1 ? null : textOf(characters, hash + 1, referenceEnd),
+    label: separator === -1 ? null : textOf(characters, separator + 1, to),
   };
 }
 
@@ -53,10 +74,12 @@ function unreachable(node: never): never {
   throw new Error(`Unhandled Markdown node: ${JSON.stringify(node)}`);
 }
 
-function isPair(characters: readonly RunCharacter[], index: number, char: string): boolean {
-  const first = characters[index];
-  const second = characters[index + 1];
-  return first?.char === char && !first.escaped && second?.char === char && !second.escaped;
+function cellGroups(row: TableRowNode): InlineGroup[] {
+  return row.cells.map((cell) => ({
+    type: 'inlineGroup',
+    nodes: cell.children,
+    inTableCell: true,
+  }));
 }
 
 class WikiLinkCollector {
@@ -69,91 +92,112 @@ class WikiLinkCollector {
   ) {}
 
   visitBlocks(blocks: readonly BlockNode[]): void {
-    const pending = [...blocks].reverse();
-    for (let block = pending.pop(); block !== undefined; block = pending.pop()) {
-      switch (block.type) {
+    const pending: (BlockNode | InlineGroup)[] = [...blocks].reverse();
+    for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+      switch (item.type) {
+        case 'inlineGroup':
+          this.visitInlines(item.nodes, item.inTableCell);
+          break;
         case 'paragraph':
         case 'heading':
-          this.visitInlines(block.children);
+          this.visitInlines(item.children, false);
           break;
         case 'list':
-          for (const item of [...block.children].reverse()) {
-            for (const child of [...item.children].reverse()) {
-              pending.push(child);
+          for (let index = item.children.length - 1; index >= 0; index--) {
+            const listItem = item.children[index];
+            if (listItem !== undefined) {
+              for (let child = listItem.children.length - 1; child >= 0; child--) {
+                pending.push(listItem.children[child] as BlockNode);
+              }
             }
           }
           break;
         case 'blockQuote':
-        case 'callout':
-          for (const child of [...block.children].reverse()) {
-            pending.push(child);
+          for (let index = item.children.length - 1; index >= 0; index--) {
+            pending.push(item.children[index] as BlockNode);
           }
           break;
+        case 'callout':
+          for (let index = item.children.length - 1; index >= 0; index--) {
+            pending.push(item.children[index] as BlockNode);
+          }
+          if (item.title !== undefined && item.title !== null) {
+            pending.push({ type: 'inlineGroup', nodes: item.title, inTableCell: false });
+          }
+          break;
+        case 'table': {
+          const groups = [item.header, ...item.rows].flatMap(cellGroups);
+          for (let index = groups.length - 1; index >= 0; index--) {
+            pending.push(groups[index] as InlineGroup);
+          }
+          break;
+        }
         case 'codeBlock':
         case 'htmlBlock':
         case 'thematicBreak':
+        case 'commentBlock':
           break;
         default:
-          unreachable(block);
+          unreachable(item);
       }
     }
   }
 
-  private visitInlines(nodes: readonly InlineNode[]): void {
-    let run: RunCharacter[] = [];
-    for (const node of nodes) {
+  private visitInlines(nodes: readonly InlineNode[], inTableCell: boolean): void {
+    const frames: InlineFrame[] = [{ nodes, index: 0 }];
+    for (let frame = frames.at(-1); frame !== undefined; frame = frames.at(-1)) {
+      const node = frame.nodes[frame.index];
+      if (node === undefined) {
+        frames.pop();
+        continue;
+      }
+      frame.index += 1;
       switch (node.type) {
-        case 'text':
-          for (let index = 0; index < node.value.length; index++) {
-            run.push({
-              char: node.value[index] as string,
-              offset: node.span.start + index,
-              escaped: false,
-            });
-          }
-          break;
-        case 'escape':
-          run.push({ char: node.value, offset: node.span.start + 1, escaped: true });
+        case 'wikiLink':
+          this.recordNode(node, inTableCell);
           break;
         case 'link':
-          this.collectFromRun(run);
-          run = [];
-          this.visitInlines(node.children);
+        case 'image':
+        case 'emphasis':
+        case 'strong':
+        case 'strikethrough':
+        case 'highlight':
+          frames.push({ nodes: node.children, index: 0 });
           break;
+        case 'text':
+        case 'escape':
         case 'softBreak':
+        case 'hardBreak':
         case 'inlineCode':
         case 'htmlInline':
-          this.collectFromRun(run);
-          run = [];
+        case 'comment':
           break;
         default:
           unreachable(node);
       }
     }
-    this.collectFromRun(run);
   }
 
-  private collectFromRun(run: readonly RunCharacter[]): void {
-    let openedAt = -1;
-    for (let index = 0; index < run.length - 1; index++) {
-      if (isPair(run, index, '[')) {
-        openedAt = index;
-        index += 1;
-      } else if (openedAt !== -1 && isPair(run, index, ']')) {
-        this.record(run, openedAt, index + 1);
-        openedAt = -1;
-        index += 1;
+  private recordNode(node: WikiLinkNode, inTableCell: boolean): void {
+    const characters: WikiLinkCharacter[] = [];
+    for (const child of node.children) {
+      if (child.type === 'escape') {
+        characters.push({ char: child.value, escaped: true });
+      } else {
+        for (let index = 0; index < child.value.length; index++) {
+          characters.push({ char: child.value[index] as string, escaped: false });
+        }
       }
     }
+    const parts = splitWikiLink(characters, 0, characters.length, inTableCell);
+    if (parts !== null) {
+      this.record(parts, node.span.start, node.span.end);
+    }
   }
 
-  private record(run: readonly RunCharacter[], opening: number, closingEnd: number): void {
-    const parts = linkParts(run.slice(opening + 2, closingEnd - 1));
-    if (parts === null) {
-      return;
-    }
-    const start = this.bodyStart + (run[opening] as RunCharacter).offset;
-    const end = this.bodyStart + (run[closingEnd] as RunCharacter).offset + 1;
+  private record(parts: LinkParts, bodyStart: number, bodyEnd: number): void {
+    const start = this.bodyStart + bodyStart;
+    const end = this.bodyStart + bodyEnd;
     this.occurrences.push({
       source: this.source,
       raw: this.content.slice(start, end),

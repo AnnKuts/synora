@@ -1,6 +1,15 @@
 import { createRequire } from 'node:module';
-import { Parser, type Node } from 'commonmark';
+import { Node, Parser } from 'commonmark';
 import type { BlockNode, DocumentNode, InlineNode } from '../../../src/markdown/ast.js';
+import { BLOCK_ACCEPTED_DIFFERENCES, BLOCK_ADDED_REFERENCE_TYPES } from './differential-block.js';
+import { type AcceptedDifference, BASE_REFERENCE_TYPES } from './differential-config.js';
+import {
+  INLINE_ACCEPTED_WIKI_LINK_DIFFERENCES,
+  INLINE_ADDED_REFERENCE_TYPES,
+  inlineAcceptedDifferences,
+} from './differential-inline.js';
+
+export type { AcceptedDifference } from './differential-config.js';
 
 const require = createRequire(import.meta.url);
 const encodeUri = require('mdurl/encode') as (uri: string) => string;
@@ -9,9 +18,13 @@ export interface Shape {
   type: string;
   level?: number;
   ordered?: boolean;
+  start?: number | null;
+  tight?: boolean;
   fenced?: boolean;
+  info?: string | null;
   value?: string;
   destination?: string;
+  title?: string | null;
   children?: Shape[];
 }
 
@@ -22,20 +35,9 @@ export interface SpecExample {
 }
 
 const SUPPORTED_REFERENCE_TYPES = new Set([
-  'document',
-  'paragraph',
-  'heading',
-  'list',
-  'item',
-  'block_quote',
-  'thematic_break',
-  'code_block',
-  'html_block',
-  'html_inline',
-  'text',
-  'softbreak',
-  'code',
-  'link',
+  ...BASE_REFERENCE_TYPES,
+  ...BLOCK_ADDED_REFERENCE_TYPES,
+  ...INLINE_ADDED_REFERENCE_TYPES,
 ]);
 
 const SPEC_LINK_WHITESPACE = /^[ \t]*(?:\n[ \t]*)?/;
@@ -44,8 +46,74 @@ interface InlineParserInternals {
   inlineParser: { spnl: (this: { match(pattern: RegExp): string | null }) => boolean };
 }
 
+const REFERENCE_CALLOUT_MARKER = /^[ \t]*\[![^\]\s]+\][+-]?(?=[ \t\n]|$)/;
+
+interface CalloutParts {
+  _string_content: string | null;
+  _calloutTitle?: Node;
+  _calloutBodyEmpty?: boolean;
+  _isCalloutTitle?: boolean;
+}
+
+function parts(node: Node): CalloutParts {
+  return node as unknown as CalloutParts;
+}
+
+function startsCallout(block: Node): boolean {
+  const quote = block.parent;
+  return (
+    block.type === 'paragraph' &&
+    quote?.type === 'block_quote' &&
+    block.prev === null &&
+    block.sourcepos[0][0] === quote.sourcepos[0][0]
+  );
+}
+
+function parseCalloutTitlesSeparately(parser: Parser): void {
+  const inline = (parser as unknown as { inlineParser: { parse(block: Node): void } }).inlineParser;
+  const parse = inline.parse.bind(inline);
+  inline.parse = (block: Node) => {
+    const raw = parts(block)._string_content ?? '';
+    const lineEnd = raw.indexOf('\n');
+    const firstLine = lineEnd === -1 ? raw : raw.slice(0, lineEnd);
+    const marker = startsCallout(block) ? REFERENCE_CALLOUT_MARKER.exec(firstLine) : null;
+    if (marker === null) {
+      parse(block);
+      return;
+    }
+    const title = new Node('paragraph', block.sourcepos);
+    parts(title)._string_content = firstLine
+      .slice(marker[0].length)
+      .replace(/^[ \t]+|[ \t]+$/g, '');
+    parse(title);
+    parts(title)._isCalloutTitle = true;
+    const body = lineEnd === -1 ? '' : raw.slice(lineEnd + 1);
+    parts(block)._string_content = body;
+    parse(block);
+    parts(block)._calloutTitle = title;
+    parts(block)._calloutBodyEmpty = body.trim() === '';
+  };
+}
+
+function separateCalloutTitles(document: Node): Node {
+  const paragraphs: Node[] = [];
+  const walker = document.walker();
+  for (let event = walker.next(); event !== null; event = walker.next()) {
+    if (event.entering && parts(event.node)._calloutTitle !== undefined) {
+      paragraphs.push(event.node);
+    }
+  }
+  for (const paragraph of paragraphs) {
+    paragraph.insertBefore(parts(paragraph)._calloutTitle as Node);
+    if (parts(paragraph)._calloutBodyEmpty === true) paragraph.unlink();
+  }
+  return document;
+}
+
 const referenceParser = new Parser();
+parseCalloutTitlesSeparately(referenceParser);
 const specLinkWhitespaceParser = new Parser();
+parseCalloutTitlesSeparately(specLinkWhitespaceParser);
 (specLinkWhitespaceParser as unknown as InlineParserInternals).inlineParser.spnl = function () {
   this.match(SPEC_LINK_WHITESPACE);
   return true;
@@ -87,25 +155,50 @@ function referenceShape(node: Node): Shape {
       return {
         type: 'list',
         ordered: node.listType === 'ordered',
+        start: node.listStart,
+        tight: node.listTight,
         children: referenceChildren(node),
       };
     case 'code_block':
-      return { type: 'code_block', fenced: node.info !== null, value: node.literal ?? '' };
+      return {
+        type: 'code_block',
+        fenced: node.info !== null,
+        info: node.info,
+        value: node.literal ?? '',
+      };
     case 'text':
     case 'code':
       return { type: node.type, value: node.literal ?? '' };
     case 'link':
+    case 'image':
       return {
-        type: 'link',
+        type: node.type,
         destination: node.destination ?? '',
+        title: node.title ?? '',
         children: referenceChildren(node),
       };
     case 'softbreak':
       return { type: 'softbreak' };
+    case 'linebreak':
+      return { type: 'linebreak' };
     case 'html_block':
       return { type: 'html_block', value: node.literal ?? '' };
     case 'html_inline':
       return { type: 'html_inline', value: htmlValue(node.literal ?? '') };
+    case 'block_quote': {
+      const first = node.firstChild;
+      if (first === null || parts(first)._isCalloutTitle !== true) {
+        return { type: 'block_quote', children: referenceChildren(node) };
+      }
+      const rest: Shape[] = [];
+      for (let child = first.next; child !== null; child = child.next) {
+        rest.push(referenceShape(child));
+      }
+      return {
+        type: 'callout',
+        children: [{ type: 'callout_title', children: referenceChildren(first) }, ...rest],
+      };
+    }
     default:
       return { type: node.type, children: referenceChildren(node) };
   }
@@ -124,73 +217,22 @@ function usesOnlySupportedTypes(node: Node): boolean {
 }
 
 export function referenceDocument(markdown: string): Node {
-  return referenceParser.parse(markdown);
+  return separateCalloutTitles(referenceParser.parse(markdown));
 }
 
 export function hasTabLinkDivergence(markdown: string): boolean {
   return (
     markdown.includes('\t') &&
-    JSON.stringify(referenceShape(referenceParser.parse(markdown))) !==
-      JSON.stringify(referenceShape(specLinkWhitespaceParser.parse(markdown)))
+    JSON.stringify(referenceShape(referenceDocument(markdown))) !==
+      JSON.stringify(
+        referenceShape(separateCalloutTitles(specLinkWhitespaceParser.parse(markdown))),
+      )
   );
 }
 
-export interface AcceptedDifference {
-  name: string;
-  reason: string;
-  applies(markdown: string): boolean;
-}
-
-function matches(pattern: RegExp): (markdown: string) => boolean {
-  return (markdown) => pattern.test(markdown);
-}
-
 export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
-  {
-    name: 'link reference definition',
-    reason:
-      'outside the supported subset (syntax 3.2); synora keeps the definition and reference links as text',
-    applies: matches(/^ {0,3}\[[^\]]+\]:/m),
-  },
-  {
-    name: 'entity or numeric character reference',
-    reason: 'outside the subset; synora keeps references as text, commonmark.js decodes them',
-    applies: matches(/&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/),
-  },
-  {
-    name: 'URI autolink',
-    reason: 'outside the subset; commonmark.js turns <scheme:...> into a link',
-    applies: matches(/<[A-Za-z][A-Za-z0-9.+-]{1,31}:[^\s<>]*>/),
-  },
-  {
-    name: 'email autolink',
-    reason: 'outside the subset; commonmark.js turns <user@host> into a link',
-    applies: matches(/<[^\s<>@]+@[^\s<>]+>/),
-  },
-  {
-    name: 'NUL character',
-    reason:
-      'CommonMark 0.31.2 (section 2.3) replaces U+0000 with U+FFFD and commonmark.js does so; synora keeps U+0000 as text',
-    applies: matches(/\0/),
-  },
-  {
-    name: 'final lone CR',
-    reason:
-      'commonmark.js quirk: it strips only a final LF and starts an extra empty line after a final CR',
-    applies: matches(/\r$/),
-  },
-  {
-    name: 'tab around a link destination',
-    reason:
-      'the spec allows tabs around a link destination, commonmark.js only spaces; synora follows the spec',
-    applies: hasTabLinkDivergence,
-  },
-  {
-    name: 'self-closing pre, script, style or textarea tag',
-    reason:
-      'spec 0.31.2 HTML block condition 7 excludes open tags named pre, script, style and textarea, and condition 1 needs a space, tab, ">" or line end after the name, so a line "<pre/>" is no HTML block; commonmark.js 0.31.2 starts one. synora follows the spec',
-    applies: matches(/<(?:pre|script|style|textarea)\/>/i),
-  },
+  ...BLOCK_ACCEPTED_DIFFERENCES,
+  ...inlineAcceptedDifferences(hasTabLinkDivergence),
   {
     name: 'construct outside the supported subset',
     reason:
@@ -199,14 +241,8 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
   },
 ];
 
-export const ACCEPTED_WIKI_LINK_DIFFERENCES: readonly AcceptedDifference[] = [
-  {
-    name: 'backslash escape of a wiki-link delimiter',
-    reason:
-      'commonmark.js does not record which characters were escaped, so its text cannot tell \\[ from [; escapes inside wiki links are covered by the wiki-link example tests',
-    applies: matches(/\\[[\]|#]/),
-  },
-];
+export const ACCEPTED_WIKI_LINK_DIFFERENCES: readonly AcceptedDifference[] =
+  INLINE_ACCEPTED_WIKI_LINK_DIFFERENCES;
 
 export function acceptedDifference(
   markdown: string,
@@ -250,29 +286,68 @@ function splitFirst(value: string, separator: string): [string, string | null] {
   return index === -1 ? [value, null] : [value.slice(0, index), value.slice(index + 1)];
 }
 
-function wikiLinksInRun(run: string): ReferenceWikiLink[] {
-  const links: ReferenceWikiLink[] = [];
+const EMPHASIS_MASKS: Readonly<Record<string, string>> = { '*': '\uE000', _: '\uE001' };
+const MASKED = /[\uE000\uE001]/;
+const UNMASK: Readonly<Record<string, string>> = { '\uE000': '*', '\uE001': '_' };
+
+function wikiLinkParts(content: string): ReferenceWikiLink | null {
+  const [reference, label] = splitFirst(content, '|');
+  const [target, heading] = splitFirst(reference, '#');
+  return target !== '' && !/[[\]]/.test(`${target}${heading ?? ''}${label ?? ''}`)
+    ? { target, heading, label }
+    : null;
+}
+
+export function wikiLinkRanges(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
   let openedAt = -1;
-  for (let index = 0; index < run.length - 1; index++) {
-    if (run.startsWith('[[', index)) {
+  for (let index = 0; index < text.length - 1; index++) {
+    if (text[index] === '\n' || text[index] === '\r') {
+      openedAt = -1;
+    } else if (text.startsWith('[[', index)) {
       openedAt = index;
       index += 1;
-    } else if (openedAt !== -1 && run.startsWith(']]', index)) {
-      const [reference, label] = splitFirst(run.slice(openedAt + 2, index), '|');
-      const [target, heading] = splitFirst(reference, '#');
-      if (target !== '' && !/[[\]]/.test(`${target}${heading ?? ''}${label ?? ''}`)) {
-        links.push({ target, heading, label });
+    } else if (openedAt !== -1 && text.startsWith(']]', index)) {
+      if (wikiLinkParts(text.slice(openedAt + 2, index)) !== null) {
+        ranges.push([openedAt, index + 2]);
       }
       openedAt = -1;
       index += 1;
     }
   }
-  return links;
+  return ranges;
+}
+
+export function maskWikiLinkEmphasis(markdown: string): string {
+  if (MASKED.test(markdown)) {
+    throw new Error('the PP1 reference mask characters U+E000/U+E001 occur in the input');
+  }
+  const characters = markdown.split('');
+  for (const [start, end] of wikiLinkRanges(markdown)) {
+    for (let index = start + 2; index < end - 2; index++) {
+      const mask = EMPHASIS_MASKS[characters[index] as string];
+      if (mask !== undefined && markdown[index - 1] !== '\\') characters[index] = mask;
+    }
+  }
+  return characters.join('');
+}
+
+function unmask(value: string | null): string | null {
+  return value === null ? null : value.replace(/[\uE000\uE001]/g, (mask) => UNMASK[mask] as string);
+}
+
+function wikiLinksInRun(run: string): ReferenceWikiLink[] {
+  return wikiLinkRanges(run).map(([start, end]) => {
+    const { target, heading, label } = wikiLinkParts(
+      run.slice(start + 2, end - 2),
+    ) as ReferenceWikiLink;
+    return { target: unmask(target) as string, heading: unmask(heading), label: unmask(label) };
+  });
 }
 
 export function referenceWikiLinks(markdown: string): ReferenceWikiLink[] {
   const runs: string[] = [];
-  collectTextRuns(referenceDocument(markdown), runs);
+  collectTextRuns(referenceDocument(maskWikiLinkEmphasis(markdown)), runs);
   return runs.flatMap(wikiLinksInRun);
 }
 
@@ -294,11 +369,32 @@ function inlineShapes(nodes: readonly InlineNode[]): Shape[] {
         case 'htmlInline':
           return { type: 'html_inline', value: htmlValue(node.value) };
         case 'link':
+        case 'image':
           return {
-            type: 'link',
+            type: node.type,
             destination: encodeUri(node.destination),
+            ...(node.title === undefined ? {} : { title: node.title ?? '' }),
             children: inlineShapes(node.children),
           };
+        case 'hardBreak':
+          return { type: 'linebreak' };
+        case 'emphasis':
+          return { type: 'emph', children: inlineShapes(node.children) };
+        case 'strong':
+        case 'strikethrough':
+        case 'highlight':
+          return { type: node.type, children: inlineShapes(node.children) };
+        case 'wikiLink':
+          return {
+            type: 'text',
+            value: `[[${node.children.map((child) => child.value).join('')}]]`,
+          };
+        case 'comment':
+          return { type: 'comment', value: node.value };
+        default: {
+          const unexpected: never = node;
+          throw new Error(`Unhandled inline node: ${JSON.stringify(unexpected)}`);
+        }
       }
     }),
   );
@@ -314,20 +410,53 @@ function blockShape(node: BlockNode): Shape {
       return {
         type: 'list',
         ordered: node.ordered,
+        ...(node.start === undefined ? {} : { start: node.start }),
+        ...(node.tight === undefined ? {} : { tight: node.tight }),
         children: node.children.map((item) => ({
           type: 'item',
           children: item.children.map(blockShape),
         })),
       };
     case 'blockQuote':
-    case 'callout':
       return { type: 'block_quote', children: node.children.map(blockShape) };
+    case 'callout':
+      return {
+        type: 'callout',
+        children: [
+          ...(node.title === undefined
+            ? []
+            : [{ type: 'callout_title', children: inlineShapes(node.title ?? []) }]),
+          ...node.children.map(blockShape),
+        ],
+      };
     case 'thematicBreak':
       return { type: 'thematic_break', children: [] };
     case 'codeBlock':
-      return { type: 'code_block', fenced: node.fenced, value: node.value };
+      return {
+        type: 'code_block',
+        fenced: node.fenced,
+        ...(node.info === undefined ? {} : { info: node.info }),
+        value: node.value,
+      };
     case 'htmlBlock':
       return { type: 'html_block', value: node.value };
+    case 'table':
+      return {
+        type: 'table',
+        children: [node.header, ...node.rows].map((row) => ({
+          type: 'table_row',
+          children: row.cells.map((cell) => ({
+            type: 'table_cell',
+            children: inlineShapes(cell.children),
+          })),
+        })),
+      };
+    case 'commentBlock':
+      return { type: 'comment_block', value: node.value };
+    default: {
+      const unexpected: never = node;
+      throw new Error(`Unhandled block node: ${JSON.stringify(unexpected)}`);
+    }
   }
 }
 

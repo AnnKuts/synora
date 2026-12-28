@@ -1,9 +1,11 @@
 # Architecture and design
 
-Synora is organized as an independent TypeScript engine (`src/`) with two
+synora is organized as an independent TypeScript engine (`src/`) with two
 consumers built on its public API: a CLI (`src/cli/`) and an Electron desktop
 application (`tools/graph-viewer/`). The core engine has no dependency on
-Electron, React, or DOM APIs.
+Electron, React, or DOM APIs. The engine, the API and the CLI are published as
+one npm package; the desktop app is distributed separately (see
+[Distribution and desktop launch](#distribution-and-desktop-launch)).
 
 ## High-level pipeline
 
@@ -30,8 +32,8 @@ flowchart LR
 | Component                  | Source                                                             | Responsibility                                                                                                                                                                             |
 | -------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Markdown Notes Scanner     | `src/scanner/markdown-scanner.ts`                                  | Recursively finds regular `.md` files (skipping symlinks and optional `excludedDirectories`), strips UTF-8 BOM, and returns filenames, relative paths, and content.                        |
-| Markdown Parser            | `src/markdown/`                                                    | Custom two-phase (block + inline) CommonMark 0.31.2 subset parser producing an AST with UTF-16 `SourceSpan`s.                                                                              |
-| Knowledge Syntax Parser    | `src/knowledge/`                                                   | Parses YAML 1.2 frontmatter (`title`, `aliases`, `tags`), collects non-fatal diagnostics, and extracts `[[wiki-links]]` only from non-code, non-HTML AST text nodes.                       |
+| Markdown Parser            | `src/markdown/`                                                    | Custom two-phase (block + inline) parser for a CommonMark 0.31.2 and GFM subset producing an internal syntax tree with UTF-16 `SourceSpan`s; also rendered by the desktop preview.         |
+| Knowledge Syntax Parser    | `src/knowledge/`                                                   | Parses YAML 1.2 frontmatter (`title`, `aliases`, `tags`), collects non-fatal diagnostics, and turns wiki-link nodes outside code, HTML and comments into link occurrences.                 |
 | Unicode Normalization      | `src/unicode/`                                                     | Custom NFC and NFD implementation from vendored UCD 18.0.0 tables (`UnicodeData.txt`, `DerivedNormalizationProps.txt`), without `String.prototype.normalize()`.                            |
 | Link Resolver              | `src/resolver/`                                                    | Maintains NFC-keyed lookup indexes by path, filename, `title`, and `aliases`, and assigns each link occurrence status `resolved`, `unresolved`, or `ambiguous`.                            |
 | Graph Builder              | `src/graph/graph-builder.ts`                                       | Creates one vertex per note and adds edge support for every `resolved` link occurrence.                                                                                                    |
@@ -45,29 +47,110 @@ flowchart LR
 ## Markdown parser
 
 `src/markdown/` implements a two-phase parser for a subset of CommonMark 0.31.2
-without third-party Markdown parser dependencies:
+and GitHub Flavored Markdown 0.29-gfm, plus Obsidian callouts, comments and
+highlights, without third-party Markdown parser dependencies. The supported
+syntax and its precedence are specified in the
+[syntax reference](../reference/syntax.md#supported-markdown-subset).
+
+### Syntax tree
+
+`parseMarkdown(body)` returns one internal syntax tree (`src/markdown/ast.ts`).
+It is not exported from `src/index.ts`, so the public API does not depend on it.
+
+- Blocks: paragraph, heading, list (ordered, start number, tight) with list
+  items (optional task marker with its position), block quote, callout (type,
+  fold sign, title inlines and title position), table (column alignment,
+  header row, body rows, cells), code block (fenced, info string, language),
+  HTML block, comment block and thematic break.
+- Inlines: text, soft and hard line break, code span, link and image (with
+  destination, title and child inlines), escape, raw HTML, emphasis, strong,
+  strikethrough, highlight, wiki-link and comment.
+- Every node has a `SourceSpan { start, end }`: half-open UTF-16 offsets into
+  the body string, preserving `\n`, `\r\n`, and `\r` line endings. Child spans
+  are ordered, disjoint and inside their parent, and every text node satisfies
+  `text.value === source.slice(span.start, span.end)`. The source is never
+  rewritten or normalized, which lets `renameNote()` rewrite link targets in
+  place by exact offset.
+- Invalid syntax stays text or escape nodes with original spans; nothing is
+  dropped.
+
+### Phases
 
 1. The block phase (`block-parser.ts`, `line-cursor.ts`, `html.ts`) scans line
-   by line to identify paragraphs, ATX and setext headings, bullet and ordered
-   lists, fenced and indented code blocks, block quotes, Obsidian callouts
-   (`> [!type]`), thematic breaks, and all seven CommonMark HTML block start
-   conditions.
-2. The inline phase (`inline-parser.ts`, `html.ts`) parses inline code spans,
-   inline Markdown links `[text](url)`, backslash escapes, soft breaks, and raw
-   inline HTML inside text-bearing blocks.
+   by line to identify containers (block quotes, callouts, list items), leaf
+   blocks (paragraphs, ATX and setext headings, fenced and indented code, all
+   seven CommonMark HTML block start conditions, thematic breaks), tables and
+   comment blocks. It follows the open-container algorithm of `commonmark.js`
+   (`blocks.js`, adapted under its BSD-2-Clause license, see
+   [third-party notices](../../THIRD_PARTY_NOTICES.md)). Table start, rows and
+   termination follow cmark-gfm. A table row is split into cells by one
+   protective scan that skips code spans and wiki-links.
+2. The inline phase (`inline-parser.ts`, `html.ts`, `char-classes.ts`) parses
+   each paragraph, heading, table cell and callout title separately. It scans
+   left to right for escapes, code spans, inline comments and raw HTML (the
+   first opener wins), and handles links and images with the bracket stack of
+   the CommonMark 0.31.2 appendix «An algorithm for parsing nested emphasis and
+   links». For each inline range, wiki-link ranges are found first by the
+   shared recognizer (`wiki-link-syntax.ts`) and deactivate the delimiters
+   inside them. Then `*`, `_`, `~~` and `==` runs are paired by the same
+   appendix's `process_emphasis` procedure, including the rule of three; `~`
+   and `=` pair only in runs of exactly two. Delimiter flanking classifies
+   Unicode punctuation and whitespace by code point with the built-in
+   `\p{P}`, `\p{S}` and `\p{Zs}` classes; a test compares these classes with
+   UCD 18.0.0 `UnicodeData.txt`.
 
-`SourceSpan { start, end }` uses half-open UTF-16 offsets into the body string,
-preserving `\n`, `\r\n`, and `\r` line endings. Every text node satisfies
-`text.value === source.slice(span.start, span.end)`, which lets `renameNote()`
-rewrite link targets in place by exact offset.
+`src/knowledge/wiki-links.ts` walks the tree and turns each wiki-link node into
+an occurrence (target, heading, label, raw text and note-relative span). It
+visits paragraphs, headings, list items, quotes, callout titles and bodies,
+table cells, link text, image alt text and formatting children, and skips code,
+HTML and comments. Inside a table cell, an escaped `|` inside a wiki-link is the
+label separator.
 
-Both the block parser and the Knowledge Syntax Parser walk trees iteratively
-with explicit stacks rather than recursion, avoiding call-stack overflow on
-deeply nested lists and block quotes (tested to 12,000 levels). Thematic break
-suffix bounds are computed once per line, and inline HTML checks look ahead for
-closing delimiters before running full matches so pathological inputs stay
-linear. Knowledge Syntax Parser switches end in a `never` branch so unhandled
-AST node types fail TypeScript compilation.
+### Comments and renaming
+
+Closed `%%` comments are tree nodes with no children, so they yield no
+occurrence. `renameNote()` uses the same parser to find the occurrences it
+rewrites and re-parses every rewritten file to verify the result, so links
+inside comments, code and HTML are never rewritten and comment bytes stay
+identical. Finding comment-block closers costs O(total length) without a
+cache: the closer scans of failing openers are disjoint, because a later opener
+in the same container would itself close the earlier one.
+
+### Desktop renderer
+
+The desktop preview (`tools/graph-viewer/src/components/MarkdownView.tsx`)
+runs the same core parser in the sandboxed renderer and renders its tree
+directly. It has no Markdown recognition of its own and no third-party Markdown
+dependency. It matches the engine's links to the tree's
+wiki-link nodes by order and raw text to show each link's status; if they
+disagree, every link of the note is shown as `unknown`. Soft breaks render as line breaks, comments render nothing, and a
+task checkbox toggles exactly one character of the source. Render recursion is
+limited to 64 levels; deeper content falls back to raw text.
+
+### Depth and complexity
+
+The block parser, the inline parser and the wiki-link collector walk trees
+iteratively with explicit stacks rather than recursion, avoiding call-stack
+overflow on deeply nested lists and block quotes (tested to 12,000 levels) and
+nested emphasis (10,000 levels). Linearity is checked with work-count tests
+(operation counts, not time) at several input sizes. Measured on 2026-12-22
+(`tests/engine/*work-counts.test.ts`):
+
+| Input pattern                       | Sizes                     | Work counted                      | Measured                                               |
+| ----------------------------------- | ------------------------- | --------------------------------- | ------------------------------------------------------ |
+| `[[a` × N + `]]` (wiki-link ranges) | N = 2k / 4k / 8k / 16k    | recognizer reads                  | 12,005 / 24,005 / 48,005 / 96,005 (×2.00 per doubling) |
+| Nested emphasis                     | 1k / 4k / 16k             | opener checks, removals and wraps | 4,000 / 16,000 / 64,000 (×4.0 per ×4)                  |
+| Alternating `*_`                    | 1k / 4k / 16k             | opener checks, removals and wraps | 4,663 / 18,663 / 74,663                                |
+| Table rows                          | 2.5k / 5k / 10k rows      | array pushes                      | 450,081 / 900,081 / 1,800,081                          |
+| Table columns                       | 250 / 500 / 1,000 columns | array pushes                      | 11,515 / 23,015 / 46,015                               |
+| Unmatched `%%`, one per list item   | 6,250 … 50,000 items      | line-cursor calls                 | 268,741 → 1,074,991 (×2.00 per doubling)               |
+| Unclosed `%%` at the top of a note  | 1.25 … 10 MB              | line-cursor calls                 | 2.11 M → 8.43 M (×2.00 per doubling)                   |
+
+Thematic break suffix bounds are computed once per line, inline HTML checks
+look ahead for closing delimiters before running full matches, and link
+destination scans read each character a bounded number of times, so
+pathological inputs stay linear. Every consumer switch over node types ends in
+a `never` branch, so an unhandled node type fails TypeScript compilation.
 
 ## Unicode normalization (NFC and NFD)
 
@@ -265,18 +348,101 @@ preserve BOM and uniform CRLF endings, and surface external edits through an
 explicit conflict banner (Copy, Reload, or Overwrite with confirmation). Note
 duplication and copy/paste stage content to a temporary file, fsync, and publish
 via `link()` so competing files are never overwritten, verifying file identity
-before removing the staged copy. On vault open, Synora checks for leftover
+before removing the staged copy. On vault open, synora checks for leftover
 `.synora-tmp` and `.synora-rename` files for non-destructive recovery.
 
 Cytoscape.js renders the 2D graph (`cose` layout) and `react-force-graph-3d`
 (lazy-loaded on first switch to 3D) renders the 3D graph. Per-vault 2D and 3D
 node positions persist in `localStorage`, keyed by the vault's resolved real
-path.
+path. 3D is offered only after an in-page WebGL 2 probe succeeds; main exposes
+only a minimal WebGL status over IPC for the tooltip. A failed start or a lost
+graphics context switches the renderer back to 2D and keeps graph state, navigation and
+unsaved edits.
+
+## Distribution and desktop launch
+
+synora ships as two artifacts with one version number, built from one tagged
+commit:
+
+- the **npm package `synora`**: the core engine, the TypeScript API, the CLI
+  and the three Unicode data files. `prepack` removes everything in `dist/`
+  except the desktop build and compiles `src/` with `tsconfig.package.json`
+  (no source maps); `files` excludes `dist/viewer/`. The only runtime
+  dependency is `yaml`; no Electron or UI code is installed;
+- the **desktop app** on GitHub Releases: `synora.app` (DMG and ZIP) for macOS
+  arm64 and `synora-desktop` `.deb` packages for Linux amd64 and arm64.
+
+`src/` outside `src/cli/` has no Electron, network or child-process code (the
+file replacement module is the one allowed `node:child_process` user). The CLI
+loads its download code (`src/cli/desktop/download.ts`) only through a dynamic
+`import()`, so analysis commands never load it.
+
+### CLI to desktop protocol
+
+```mermaid
+flowchart LR
+  CLI["synora open / visualize"] --> Detect["detectDesktop (platform table)"]
+  Detect -->|found| Spawn["spawn app --dir abs [--view graph]"]
+  Detect -->|dev checkout| Dev["Electron child process"]
+  Detect -->|missing / incompatible / unsupported| Offer{"interactive?"}
+  Offer -->|no| Exit69["diagnostic, exit 69"]
+  Offer -->|yes| Download["verified download to ~/Downloads"]
+  Spawn --> Lock{"single-instance lock"}
+  Lock -->|acquired| Window["new window"]
+  Lock -->|held| Handoff["second-instance additionalData to the running app"]
+```
+
+- **Discovery.** `src/cli/desktop/platform.ts` holds one adapter per
+  `platform-arch` key (`darwin-arm64`, `linux-x64`, `linux-arm64`) with the
+  install locations, the executable path, how to read the launch protocol, the
+  release asset name, the installer opener, the install steps and shell
+  quoting. `discover.ts`, `launch.ts` and `download.ts` contain no platform
+  branches. Discovery never executes a candidate: macOS reads
+  `SynoraLaunchProtocol` from `Info.plist` with `plutil`; Linux reads
+  `resources/launch-protocol.json` (at most 4 KiB). The CLI requires launch
+  protocol 1; v0.1.x apps have none and count as protocol 0.
+- **Launch arguments.** `--dir <absolute path>` and `--view graph`, passed
+  unchanged from `path.resolve` (no Unicode normalization). The installed app is
+  spawned detached without `ELECTRON_RUN_AS_NODE`; the CLI waits up to 1.5 s
+  for an early failure and returns after dispatch.
+- **App side.** After `app.setName` and any `userData` override, main requests
+  the single-instance lock with `{ protocol, directory, view }` as
+  `additionalData`. The running instance reads only `additionalData` (never the
+  second process's `argv` or working directory), focuses its window and sends
+  the request to the renderer, which runs the unsaved-changes prompt and opens
+  the folder through the normal vault rules. Requests that arrive during a vault
+  switch are held and the latest one is applied afterwards. A request for the
+  open vault (same `dev` and `ino`) only switches the view. A request with
+  another protocol number shows a notice. Unpackaged builds use the
+  `synora-dev` profile, so they never share the lock with an installed app.
+- **Download.** One request to the GitHub release tagged `v<cliVersion>`, a
+  prompt on stderr, a streamed download into `mkdtemp` with a size cap and
+  SHA-256, verification against the release digest and `SHA256SUMS.txt`, and a
+  non-overwriting hard link (or verified copy across volumes) into
+  `~/Downloads`. The CLI never installs, elevates privileges or runs the file
+  beyond the platform opener (`open` on macOS; none on Linux).
+- **Linux package.** The `.deb` installs to `/opt/synora/`, links
+  `/usr/bin/synora-desktop`, ships an AppArmor profile for the Chromium sandbox
+  on Ubuntu 24.04 and later, and uses one desktop identity `synora-desktop`
+  for the desktop file, icon, X11 `WM_CLASS` and Wayland app id. No AppImage is
+  built: electron-builder's AppImage launcher adds `--no-sandbox` when user
+  namespaces are unavailable, and the sandbox must stay on.
+- **Release.** `.github/workflows/release.yml` runs on a `v*` tag on `main`
+  and calls the reusable `release-pipeline.yml`: it builds the macOS app,
+  both `.deb` packages and the npm tarball from the tagged commit, checks that
+  every artifact records that commit, writes one `SHA256SUMS.txt`, uploads
+  everything to a draft release, verifies sizes and digests through the API,
+  and only then publishes. npm publication is a separate, gated job in
+  `release.yml` that checks the public release first.
+  `release-rehearsal.yml` runs the same pipeline on pushes to
+  `release-rehearsal/**` branches with a temporary draft release that it
+  deletes; it never publishes and has no npm job.
 
 ## Known algorithmic and system limitations
 
-- `data/ucd/18.0.0/` must exist next to or above the compiled module; the first
-  normalization loads the tables synchronously (~50 ms).
+- `data/ucd/18.0.0/` must exist next to or above the compiled module (the npm
+  package ships it; bundlers must copy it); the first normalization loads the
+  tables synchronously (~50 ms).
 - NFD canonical ordering uses insertion sort, which is quadratic in the length
   of a single unbroken combining-mark run (~0.3 s for 32,000 marks, ~1.4 s for
   64,000 marks on Apple M5, measured 2026-12-13).

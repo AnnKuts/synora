@@ -7,9 +7,12 @@ import {
   ACCEPTED_DIFFERENCES,
   ACCEPTED_WIKI_LINK_DIFFERENCES,
   acceptedDifference,
+  maskWikiLinkEmphasis,
   referenceWikiLinks,
+  wikiLinkRanges,
 } from '../markdown/support/commonmark-reference.js';
 import { runs } from '../support/property.js';
+import { reach, share, shareOf } from '../support/reach.js';
 import { robustDocument, wikiMarkdown } from './support/generators.js';
 import { scaled } from '../support/timeouts.js';
 
@@ -77,6 +80,10 @@ describe('PP1: wiki links agree with the commonmark.js tree (design 5.2)', () =>
       ['    [[I]]\n\npara [[P]]', ['P']],
       ['[x](y [[w]]) and [x [[in]] y](z) and [x](y "[[t]]")', ['w', 'in']],
       ['[[a]](z) [[b|L]] [[c#h|l]]', ['b', 'c']],
+      ['[[* * *]]>* * *', ['* * *']],
+      ['[[*]]>* * *', ['*']],
+      ['*a [[B]] c*', ['B']],
+      ['**[[*x_]]** _[[y]]_', ['*x_', 'y']],
     ];
     for (const [markdown, targets] of cases) {
       expect([markdown, referenceWikiLinks(markdown).map((link) => link.target)]).toEqual([
@@ -88,5 +95,38 @@ describe('PP1: wiki links agree with the commonmark.js tree (design 5.2)', () =>
         targets,
       ]);
     }
+  });
+
+  it('D-101 item 2: masks "*" and "_" only inside valid wiki-link ranges of one line, same length, escaped ones kept', () => {
+    const source = '*a [[b*c_d]] e* [[x\\*]] [[*\n*]] [[]] [[[q_]]] `[[r*]]`';
+    const masked = maskWikiLinkEmphasis(source);
+
+    expect(masked).toHaveLength(source.length);
+    expect(masked).toBe('*a [[b\uE000c\uE001d]] e* [[x\\*]] [[*\n*]] [[]] [[[q_]]] `[[r\uE000]]`');
+    expect(wikiLinkRanges(source)).toEqual([
+      [3, 12],
+      [16, 23],
+      [47, 53],
+    ]);
+    expect(() => maskWikiLinkEmphasis('a\uE000')).toThrow();
+  });
+});
+
+describe('MD-F.3 generator reach (fc.statistics): PP1 documents and the accepted-difference filter', () => {
+  it('compares most generated documents; the fc.pre filter rejects a bounded share', () => {
+    const shares = reach(
+      wikiMarkdown,
+      (markdown) => {
+        const skipped =
+          acceptedDifference(markdown) ??
+          acceptedDifference(markdown, ACCEPTED_WIKI_LINK_DIFFERENCES);
+        if (skipped !== null) return `skipped: ${skipped}`;
+        return ownWikiLinks(markdown).length > 0 ? 'compared, with links' : 'compared, no link';
+      },
+      runs(20261231, 3000),
+    );
+    expect(shareOf(shares, 'skipped')).toBeLessThan(20);
+    expect(share(shares, 'compared, with links')).toBeGreaterThan(40);
+    expect(shareOf(shares, 'compared')).toBeGreaterThan(80);
   });
 });

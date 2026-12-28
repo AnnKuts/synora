@@ -1,7 +1,7 @@
 import { faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons';
-import { type KeyboardEvent, useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import type { Snippet } from '../snippets/definitions.js';
-import { filterSnippets } from '../snippets/menu.js';
+import { filterSnippets, firstEnabled, type MenuPosition, moveActive } from '../snippets/menu.js';
 import { Icon } from './Icon.js';
 
 export interface MenuEntry {
@@ -12,22 +12,45 @@ export interface MenuEntry {
 interface SnippetMenuProps {
   snippets: readonly Snippet[];
   refusalOf: (snippet: Snippet) => string | null;
-  position: { top: number; left: number };
+  position: MenuPosition;
   onPick: (snippet: Snippet) => void;
   onClose: () => void;
+  onCancel?: () => void;
 }
 
-export function SnippetMenu({ snippets, refusalOf, position, onPick, onClose }: SnippetMenuProps) {
+export function SnippetMenu({
+  snippets,
+  refusalOf,
+  position,
+  onPick,
+  onClose,
+  onCancel,
+}: SnippetMenuProps) {
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
   const entries: MenuEntry[] = filterSnippets(snippets, query).map((snippet) => ({
     snippet,
     refusal: refusalOf(snippet),
   }));
-  const selected = Math.min(active, Math.max(entries.length - 1, 0));
+  const disabled = entries.map((entry) => entry.refusal !== null);
+  const selected = Math.min(active ?? firstEnabled(disabled), Math.max(entries.length - 1, 0));
+  useEffect(() => {
+    list.current?.children[selected]?.scrollIntoView?.({ block: 'nearest' });
+  }, [selected]);
+  const choose = (index: number) => {
+    setActive(index);
+    setNotice(null);
+  };
   const pick = (entry: MenuEntry | undefined) => {
-    if (entry !== undefined && entry.refusal === null) {
+    if (entry === undefined) {
+      return;
+    }
+    if (entry.refusal === null) {
       onPick(entry.snippet);
+    } else {
+      setNotice(entry.refusal);
     }
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -36,21 +59,29 @@ export function SnippetMenu({ snippets, refusalOf, position, onPick, onClose }: 
     }
     switch (event.key) {
       case 'ArrowDown':
-        event.preventDefault();
-        setActive((selected + 1) % Math.max(entries.length, 1));
-        break;
       case 'ArrowUp':
+      case 'Home':
+      case 'End':
+      case 'PageDown':
+      case 'PageUp':
         event.preventDefault();
-        setActive((selected - 1 + entries.length) % Math.max(entries.length, 1));
+        choose(moveActive(disabled, selected, event.key));
         break;
       case 'Enter':
         event.preventDefault();
         pick(entries[selected]);
         break;
-      case 'Escape':
       case 'Tab':
         event.preventDefault();
-        onClose();
+        if (event.shiftKey) {
+          onClose();
+        } else {
+          pick(entries[selected]);
+        }
+        break;
+      case 'Escape':
+        event.preventDefault();
+        (onCancel ?? onClose)();
         break;
       default:
         break;
@@ -70,7 +101,8 @@ export function SnippetMenu({ snippets, refusalOf, position, onPick, onClose }: 
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            setActive(0);
+            setActive(null);
+            setNotice(null);
           }}
           onKeyDown={onKeyDown}
           onBlur={onClose}
@@ -79,7 +111,7 @@ export function SnippetMenu({ snippets, refusalOf, position, onPick, onClose }: 
       {entries.length === 0 ? (
         <p className="muted snippet-empty">No snippets match.</p>
       ) : (
-        <ul id="snippet-list" className="snippet-list" role="listbox">
+        <ul id="snippet-list" className="snippet-list" role="listbox" ref={list}>
           {entries.map((entry, index) => (
             <li
               key={entry.snippet.id}
@@ -93,7 +125,7 @@ export function SnippetMenu({ snippets, refusalOf, position, onPick, onClose }: 
                 event.preventDefault();
                 pick(entry);
               }}
-              onMouseEnter={() => setActive(index)}
+              onMouseEnter={() => choose(index)}
             >
               <Icon icon={entry.snippet.icon} />
               <span className="snippet-text">
@@ -106,6 +138,11 @@ export function SnippetMenu({ snippets, refusalOf, position, onPick, onClose }: 
             </li>
           ))}
         </ul>
+      )}
+      {notice !== null && (
+        <p className="snippet-notice" role="status">
+          {notice}
+        </p>
       )}
     </div>
   );

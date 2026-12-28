@@ -13,6 +13,7 @@ import {
   unpin,
   sceneLooks,
   splitAlpha,
+  watchContextLoss,
   webglAvailable,
   withAlpha,
 } from '../src/graph-3d.js';
@@ -324,15 +325,138 @@ describe('3D helpers', () => {
     expect(nearbyNodes(nodes, { x: 0, y: 0, z: 0 }, 90, 24)).toEqual(['a', 'b', 'c']);
   });
 
-  it('detects WebGL and treats a missing or failing context as unavailable', () => {
-    expect(webglAvailable(() => ({ getContext: (kind) => (kind === 'webgl' ? {} : null) }))).toBe(
-      true,
-    );
-    expect(webglAvailable(() => ({ getContext: () => null }))).toBe(false);
-    expect(
-      webglAvailable(() => {
-        throw new Error('no canvas');
-      }),
-    ).toBe(false);
+  describe('WebGL 2 probe (D-120)', () => {
+    const probe = (
+      contexts: Record<string, unknown>,
+      options: { lost?: boolean; release?: 'missing' | 'throws' } = {},
+    ) => {
+      const requested: string[] = [];
+      const released: string[] = [];
+      const canvas = { width: 300, height: 150, requested };
+      const context = {
+        isContextLost: () => options.lost === true,
+        getExtension: (name: string) => {
+          if (options.release === 'missing') {
+            return null;
+          }
+          return {
+            loseContext: () => {
+              if (options.release === 'throws') {
+                throw new Error('lose failed');
+              }
+              released.push(name);
+            },
+          };
+        },
+      };
+      const available = webglAvailable(() => ({
+        get width() {
+          return canvas.width;
+        },
+        set width(value: number) {
+          canvas.width = value;
+        },
+        get height() {
+          return canvas.height;
+        },
+        set height(value: number) {
+          canvas.height = value;
+        },
+        getContext: (kind: string) => {
+          requested.push(kind);
+          return kind in contexts ? context : null;
+        },
+      }));
+      return { available, requested, released, size: [canvas.width, canvas.height] };
+    };
+
+    it('offers 3D with WebGL 2 and releases the probe context on a 1×1 canvas', () => {
+      expect(probe({ webgl2: true })).toEqual({
+        available: true,
+        requested: ['webgl2'],
+        released: ['WEBGL_lose_context'],
+        size: [1, 1],
+      });
+    });
+
+    it('does not offer 3D with WebGL 1 only or without any context', () => {
+      expect(probe({ webgl: true })).toEqual({
+        available: false,
+        requested: ['webgl2'],
+        released: [],
+        size: [1, 1],
+      });
+      expect(probe({}).available).toBe(false);
+    });
+
+    it('treats a context that is already lost as unavailable and still releases it', () => {
+      expect(probe({ webgl2: true }, { lost: true })).toMatchObject({
+        available: false,
+        released: ['WEBGL_lose_context'],
+      });
+    });
+
+    it('keeps a working context available when releasing it is impossible', () => {
+      expect(probe({ webgl2: true }, { release: 'missing' })).toMatchObject({
+        available: true,
+        released: [],
+      });
+      expect(probe({ webgl2: true }, { release: 'throws' })).toMatchObject({
+        available: true,
+        released: [],
+      });
+    });
+
+    it('treats a throwing canvas, context or loss check as unavailable', () => {
+      expect(
+        webglAvailable(() => {
+          throw new Error('no canvas');
+        }),
+      ).toBe(false);
+      expect(
+        webglAvailable(() => ({
+          width: 0,
+          height: 0,
+          getContext: () => {
+            throw new Error('context creation failed');
+          },
+        })),
+      ).toBe(false);
+      const released: boolean[] = [];
+      expect(
+        webglAvailable(() => ({
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            isContextLost: () => {
+              throw new Error('broken');
+            },
+            getExtension: () => ({ loseContext: () => released.push(true) }),
+          }),
+        })),
+      ).toBe(false);
+      expect(released).toEqual([true]);
+    });
+  });
+
+  it('reports one context loss once and stops listening after it or on dispose', () => {
+    const canvas = new EventTarget();
+    let losses = 0;
+    watchContextLoss(canvas, () => {
+      losses += 1;
+    });
+    canvas.dispatchEvent(new Event('webglcontextlost'));
+    canvas.dispatchEvent(new Event('webglcontextlost'));
+    expect(losses).toBe(1);
+
+    const other = new EventTarget();
+    let late = 0;
+    const dispose = watchContextLoss(other, () => {
+      late += 1;
+    });
+    other.dispatchEvent(new Event('webglcontextrestored'));
+    dispose();
+    other.dispatchEvent(new Event('webglcontextlost'));
+    expect(late).toBe(0);
   });
 });

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { LinkInfo } from '../../../src/index.js';
 import { parseMarkdown } from '../../../src/markdown/markdown-parser.js';
 import { MarkdownView } from '../src/components/MarkdownView.js';
-import { tableLayout } from '../src/editor/table.js';
 
 const resolved = (raw: string, target: string): LinkInfo => ({
   text: raw,
@@ -17,18 +16,24 @@ function view(text: string, links?: LinkInfo[]): string {
 }
 
 function cells(text: string) {
-  const [paragraph] = parseMarkdown(text).children;
-  if (paragraph === undefined) throw new Error('no block');
-  const layout = tableLayout(text, paragraph.span.start, paragraph.span.end, []);
-  return layout === null
-    ? null
-    : {
-        header: layout.header.map((cell) => [text.slice(cell.start, cell.end), cell.align]),
-        rows: layout.rows.map((row) => row.map((cell) => text.slice(cell.start, cell.end))),
-      };
+  const blocks = parseMarkdown(text).children;
+  const table = blocks[0];
+  if (table?.type !== 'table') {
+    return null;
+  }
+  expect(blocks).toHaveLength(1);
+  return {
+    header: table.header.cells.map((cell, index) => [
+      text.slice(cell.span.start, cell.span.end),
+      table.align[index],
+    ]),
+    rows: table.rows.map((row) =>
+      row.cells.map((cell) => text.slice(cell.span.start, cell.span.end)),
+    ),
+  };
 }
 
-describe('table layout from the source text, recognised by markdown-it', () => {
+describe('table cells and alignment from the table node (MD-04b, migrated from the markdown-it layout tests)', () => {
   it('finds header and body cells with their alignment at their source positions', () => {
     expect(cells('| A | B | C |\n|:--|:-:|--:|\n| 1 | 2 | 3 |\n| x | y | z |')).toEqual({
       header: [
@@ -50,18 +55,24 @@ describe('table layout from the source text, recognised by markdown-it', () => {
     });
   });
 
-  it('pads short rows, drops extra cells and keeps an escaped pipe inside its cell', () => {
-    expect(cells('| A | B |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |\n| a \\| b | c |')?.rows).toEqual([
-      ['1', ''],
-      ['1', '2'],
-      ['a \\| b', 'c'],
-    ]);
+  it('keeps short rows, extra cells and an escaped pipe in the node, and the view pads and hides cells', () => {
+    const text = '| A | B |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |\n| a \\| b | c |';
+    expect(cells(text)?.rows).toEqual([['1'], ['1', '2', '3'], ['a \\| b', 'c']]);
+    expect(view(text)).toBe(
+      '<div class="markdown"><div class="md-table"><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody>' +
+        '<tr><td>1</td><td></td></tr><tr><td>1</td><td>2</td></tr><tr><td>a | b</td><td>c</td></tr>' +
+        '</tbody></table></div></div>',
+    );
   });
 
   it('is not a table without a matching delimiter row', () => {
-    expect(cells('a | b')).toBeNull();
-    expect(cells('| a | b |\n|---|')).toBeNull();
-    expect(cells('| a | b |\n| c | d |')).toBeNull();
+    for (const text of ['a | b', '| a | b |\n|---|', '| a | b |\n| c | d |']) {
+      expect(cells(text)).toBeNull();
+      expect(parseMarkdown(text).children.map((block) => block.type)).toEqual(['paragraph']);
+      expect(view(text)).toMatch(
+        /^<div class="markdown"><p>[^<]*(<br class="md-soft-break"\/>[^<]*)*<\/p><\/div>$/,
+      );
+    }
   });
 });
 

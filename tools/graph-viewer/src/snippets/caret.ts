@@ -20,7 +20,7 @@ const COPIED = [
 export function caretOffset(
   textarea: HTMLTextAreaElement,
   position: number,
-): { top: number; left: number } {
+): { top: number; left: number; lineHeight: number } {
   const style = getComputedStyle(textarea);
   const mirror = document.createElement('div');
   for (const property of COPIED) {
@@ -38,6 +38,7 @@ export function caretOffset(
   const offset = {
     top: marker.offsetTop - textarea.scrollTop + marker.offsetHeight,
     left: marker.offsetLeft - textarea.scrollLeft,
+    lineHeight: marker.offsetHeight,
   };
   mirror.remove();
   return offset;

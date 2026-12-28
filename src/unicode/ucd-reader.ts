@@ -109,14 +109,25 @@ export function buildNormalizationData(
   return { decompositions, combiningClasses, compositions, compositionExclusions };
 }
 
-export function findDataDirectory(start: string): string {
+export class UnicodeDataNotFoundError extends Error {
+  override readonly name = 'UnicodeDataNotFoundError';
+
+  constructor(readonly start: string) {
+    super(`Unicode ${UNICODE_VERSION} data (${DATA_PATH}) not found above ${start}`);
+  }
+}
+
+export function findDataDirectory(
+  start: string,
+  exists: (path: string) => boolean = existsSync,
+): string {
   for (let directory = start; ; directory = dirname(directory)) {
     const candidate = join(directory, DATA_PATH);
-    if (existsSync(join(candidate, 'UnicodeData.txt'))) {
+    if (exists(join(candidate, 'UnicodeData.txt'))) {
       return candidate;
     }
     if (dirname(directory) === directory) {
-      throw new Error(`Unicode ${UNICODE_VERSION} data (${DATA_PATH}) not found above ${start}`);
+      throw new UnicodeDataNotFoundError(start);
     }
   }
 }

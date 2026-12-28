@@ -369,14 +369,55 @@ export function nearbyNodes(
     .map(({ id }) => id);
 }
 
+interface ProbeCanvas {
+  width: number;
+  height: number;
+  getContext(kind: 'webgl2'): unknown;
+}
+
+interface ProbeContext {
+  isContextLost?: () => boolean;
+  getExtension?: (name: 'WEBGL_lose_context') => { loseContext(): void } | null;
+}
+
+function release(context: ProbeContext): void {
+  try {
+    context.getExtension?.('WEBGL_lose_context')?.loseContext();
+  } catch {
+    return;
+  }
+}
+
 export function webglAvailable(
-  createCanvas: () => { getContext(kind: string): unknown } = () =>
-    document.createElement('canvas'),
+  createCanvas: () => ProbeCanvas = () => document.createElement('canvas'),
 ): boolean {
+  let context: ProbeContext | null;
   try {
     const canvas = createCanvas();
-    return Boolean(canvas.getContext('webgl2') ?? canvas.getContext('webgl'));
+    canvas.width = 1;
+    canvas.height = 1;
+    context = (canvas.getContext('webgl2') ?? null) as ProbeContext | null;
   } catch {
     return false;
   }
+  if (context === null) {
+    return false;
+  }
+  let lost: boolean;
+  try {
+    lost = context.isContextLost?.() === true;
+  } catch {
+    lost = true;
+  }
+  release(context);
+  return !lost;
+}
+
+export function watchContextLoss(target: EventTarget, onLost: () => void): () => void {
+  const lost = () => {
+    target.removeEventListener('webglcontextlost', lost);
+    onLost();
+  };
+  target.addEventListener('webglcontextlost', lost);
+  return () => target.removeEventListener('webglcontextlost', lost);
 }

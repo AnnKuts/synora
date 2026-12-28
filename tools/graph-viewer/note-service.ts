@@ -633,6 +633,12 @@ export class NoteService {
     if (leftover === undefined) {
       return { ok: false, message: `${path} is not a left-over file of this vault` };
     }
+    const folder = leftover.note.includes('/')
+      ? leftover.note.slice(0, leftover.note.lastIndexOf('/'))
+      : '';
+    if (folder !== '' && !(await this.isVaultFolder(folder))) {
+      return { ok: false, message: `${folder} is not a folder inside the vault` };
+    }
     let bytes: Buffer;
     try {
       bytes = await readFile(join(this.root, path));

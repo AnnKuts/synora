@@ -102,10 +102,20 @@ describe('shortcuts and checkboxes', () => {
     expect(formatForShortcut({ ...key('b'), metaKey: false })).toBeNull();
   });
 
-  it('toggles exactly one checkbox character and nothing else', () => {
-    const text = 'x\n- [ ] one\n  * [x] two\n- not a task';
-    expect(toggleTaskAt(text, 2)).toBe('x\n- [x] one\n  * [x] two\n- not a task');
-    expect(toggleTaskAt(text, 12)).toBe('x\n- [ ] one\n  * [ ] two\n- not a task');
-    expect(toggleTaskAt(text, 24)).toBeNull();
+  it('toggles exactly one checkbox character at the task span and nothing else (MD-04b.2)', () => {
+    const text = 'x\n- [ ] one\n  * [x] two\n- not a task\n> 1. [X] q\r\n';
+    expect(toggleTaskAt(text, { start: 4, end: 7 })).toBe(
+      'x\n- [x] one\n  * [x] two\n- not a task\n> 1. [X] q\r\n',
+    );
+    expect(toggleTaskAt(text, { start: 16, end: 19 })).toBe(
+      'x\n- [ ] one\n  * [ ] two\n- not a task\n> 1. [X] q\r\n',
+    );
+    expect(toggleTaskAt(text, { start: 42, end: 45 })).toBe(
+      'x\n- [ ] one\n  * [x] two\n- not a task\n> 1. [ ] q\r\n',
+    );
+    expect(toggleTaskAt(text, { start: 26, end: 29 })).toBeNull();
+    expect(toggleTaskAt(text, { start: 3, end: 6 })).toBeNull();
+    expect(toggleTaskAt(text, { start: 4, end: 8 })).toBeNull();
+    expect(toggleTaskAt('[y]', { start: 0, end: 3 })).toBeNull();
   });
 });
