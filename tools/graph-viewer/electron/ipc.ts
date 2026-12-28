@@ -1,5 +1,4 @@
 export const APP_ICON = 'app-icon.png';
-export const START_NOTE_CHANNEL = 'synora:start-note';
 export const GET_GRAPH_CHANNEL = 'synora:get-graph';
 export const READ_NOTE_CHANNEL = 'synora:read-note';
 export const SAVE_NOTE_CHANNEL = 'synora:save-note';
@@ -18,3 +17,7 @@ export const DELETE_ENTRY_CHANNEL = 'synora:delete-entry';
 export const GRAPH_CHANGED_CHANNEL = 'synora:graph-changed';
 export const LIST_LEFTOVERS_CHANNEL = 'synora:list-leftovers';
 export const RECOVER_LEFTOVER_CHANNEL = 'synora:recover-leftover';
+export const OPEN_VAULT_AT_CHANNEL = 'synora:open-vault-at';
+export const IS_OPEN_VAULT_CHANNEL = 'synora:is-open-vault';
+export const WEBGL2_STATUS_CHANNEL = 'synora:webgl2-status';
+export const OPEN_REQUEST_CHANNEL = 'desktop:open-request';

@@ -5,6 +5,7 @@ export default defineConfig({
     include: ['tests/**/*.test.ts', 'tools/graph-viewer/tests/**/*.test.{ts,tsx}'],
     exclude: [...configDefaults.exclude, 'tests/compat/**'],
     maxWorkers: '50%',
+    globalSetup: ['tests/support/electron-binary.global-setup.ts'],
     setupFiles: ['tests/support/cursor-work-guard.setup.ts'],
     typecheck: {
       enabled: true,
@@ -26,6 +27,7 @@ export default defineConfig({
         'src/unicode/**/*.ts',
         'tools/graph-viewer/synora-graph.ts',
         'tools/graph-viewer/electron/protocol.ts',
+        'tools/graph-viewer/electron/hardening.ts',
         'tools/graph-viewer/src/**/*.{ts,tsx}',
       ],
       reporter: ['text', 'json-summary'],

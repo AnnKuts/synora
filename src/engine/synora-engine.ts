@@ -265,6 +265,12 @@ interface PlannedRename {
 }
 
 export interface SynoraEngineOptions {
+  /**
+   * Custom note parser.
+   *
+   * @experimental This option and the internal types reachable through it are
+   * unstable and may change in any 0.x release.
+   */
   parse?: (file: ScannedFile) => KnowledgeNote;
   excludedDirectories?: readonly string[];
 }

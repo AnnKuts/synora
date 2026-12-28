@@ -75,10 +75,22 @@ describe('synora visualize — default launcher', () => {
     expect(prepare).not.toHaveBeenCalled();
   });
 
-  it('prepares Electron once the directory is valid', async () => {
+  it('prepares Electron once the directory is valid in a development checkout (AC-24.1, D-108)', async () => {
     const { calls, launchViewer } = recordingLauncher();
     prepare.mockReturnValueOnce(launchViewer);
-    const code = await runCli(['visualize', vault], { out: () => {}, error: () => {} });
+    const devMainScript = join(parent, 'dist', 'viewer', 'electron', 'main.cjs');
+    const code = await runCli(
+      ['visualize', vault],
+      { out: () => {}, error: () => {} },
+      {
+        desktop: {
+          env: {},
+          devMainScript,
+          inspect: (path) => (path === devMainScript ? 'file' : null),
+          run: () => ({ status: 1, stdout: '' }),
+        },
+      },
+    );
     expect(code).toBe(EXIT_OK);
     expect(prepare).toHaveBeenCalledTimes(1);
     expect(calls).toEqual([vault]);

@@ -1,9 +1,11 @@
 # Architecture and design
 
-Synora is organized as an independent TypeScript engine (`src/`) with two
+synora is organized as an independent TypeScript engine (`src/`) with two
 consumers built on its public API: a CLI (`src/cli/`) and an Electron desktop
 application (`tools/graph-viewer/`). The core engine has no dependency on
-Electron, React, or DOM APIs.
+Electron, React, or DOM APIs. The engine, the API and the CLI are published as
+one npm package; the desktop app is distributed separately (see
+[Distribution and desktop launch](#distribution-and-desktop-launch)).
 
 ## High-level pipeline
 
@@ -346,18 +348,101 @@ preserve BOM and uniform CRLF endings, and surface external edits through an
 explicit conflict banner (Copy, Reload, or Overwrite with confirmation). Note
 duplication and copy/paste stage content to a temporary file, fsync, and publish
 via `link()` so competing files are never overwritten, verifying file identity
-before removing the staged copy. On vault open, Synora checks for leftover
+before removing the staged copy. On vault open, synora checks for leftover
 `.synora-tmp` and `.synora-rename` files for non-destructive recovery.
 
 Cytoscape.js renders the 2D graph (`cose` layout) and `react-force-graph-3d`
 (lazy-loaded on first switch to 3D) renders the 3D graph. Per-vault 2D and 3D
 node positions persist in `localStorage`, keyed by the vault's resolved real
-path.
+path. 3D is offered only after an in-page WebGL 2 probe succeeds; main exposes
+only a minimal WebGL status over IPC for the tooltip. A failed start or a lost
+graphics context switches the renderer back to 2D and keeps graph state, navigation and
+unsaved edits.
+
+## Distribution and desktop launch
+
+synora ships as two artifacts with one version number, built from one tagged
+commit:
+
+- the **npm package `synora`**: the core engine, the TypeScript API, the CLI
+  and the three Unicode data files. `prepack` removes everything in `dist/`
+  except the desktop build and compiles `src/` with `tsconfig.package.json`
+  (no source maps); `files` excludes `dist/viewer/`. The only runtime
+  dependency is `yaml`; no Electron or UI code is installed;
+- the **desktop app** on GitHub Releases: `synora.app` (DMG and ZIP) for macOS
+  arm64 and `synora-desktop` `.deb` packages for Linux amd64 and arm64.
+
+`src/` outside `src/cli/` has no Electron, network or child-process code (the
+file replacement module is the one allowed `node:child_process` user). The CLI
+loads its download code (`src/cli/desktop/download.ts`) only through a dynamic
+`import()`, so analysis commands never load it.
+
+### CLI to desktop protocol
+
+```mermaid
+flowchart LR
+  CLI["synora open / visualize"] --> Detect["detectDesktop (platform table)"]
+  Detect -->|found| Spawn["spawn app --dir abs [--view graph]"]
+  Detect -->|dev checkout| Dev["Electron child process"]
+  Detect -->|missing / incompatible / unsupported| Offer{"interactive?"}
+  Offer -->|no| Exit69["diagnostic, exit 69"]
+  Offer -->|yes| Download["verified download to ~/Downloads"]
+  Spawn --> Lock{"single-instance lock"}
+  Lock -->|acquired| Window["new window"]
+  Lock -->|held| Handoff["second-instance additionalData to the running app"]
+```
+
+- **Discovery.** `src/cli/desktop/platform.ts` holds one adapter per
+  `platform-arch` key (`darwin-arm64`, `linux-x64`, `linux-arm64`) with the
+  install locations, the executable path, how to read the launch protocol, the
+  release asset name, the installer opener, the install steps and shell
+  quoting. `discover.ts`, `launch.ts` and `download.ts` contain no platform
+  branches. Discovery never executes a candidate: macOS reads
+  `SynoraLaunchProtocol` from `Info.plist` with `plutil`; Linux reads
+  `resources/launch-protocol.json` (at most 4 KiB). The CLI requires launch
+  protocol 1; v0.1.x apps have none and count as protocol 0.
+- **Launch arguments.** `--dir <absolute path>` and `--view graph`, passed
+  unchanged from `path.resolve` (no Unicode normalization). The installed app is
+  spawned detached without `ELECTRON_RUN_AS_NODE`; the CLI waits up to 1.5 s
+  for an early failure and returns after dispatch.
+- **App side.** After `app.setName` and any `userData` override, main requests
+  the single-instance lock with `{ protocol, directory, view }` as
+  `additionalData`. The running instance reads only `additionalData` (never the
+  second process's `argv` or working directory), focuses its window and sends
+  the request to the renderer, which runs the unsaved-changes prompt and opens
+  the folder through the normal vault rules. Requests that arrive during a vault
+  switch are held and the latest one is applied afterwards. A request for the
+  open vault (same `dev` and `ino`) only switches the view. A request with
+  another protocol number shows a notice. Unpackaged builds use the
+  `synora-dev` profile, so they never share the lock with an installed app.
+- **Download.** One request to the GitHub release tagged `v<cliVersion>`, a
+  prompt on stderr, a streamed download into `mkdtemp` with a size cap and
+  SHA-256, verification against the release digest and `SHA256SUMS.txt`, and a
+  non-overwriting hard link (or verified copy across volumes) into
+  `~/Downloads`. The CLI never installs, elevates privileges or runs the file
+  beyond the platform opener (`open` on macOS; none on Linux).
+- **Linux package.** The `.deb` installs to `/opt/synora/`, links
+  `/usr/bin/synora-desktop`, ships an AppArmor profile for the Chromium sandbox
+  on Ubuntu 24.04 and later, and uses one desktop identity `synora-desktop`
+  for the desktop file, icon, X11 `WM_CLASS` and Wayland app id. No AppImage is
+  built: electron-builder's AppImage launcher adds `--no-sandbox` when user
+  namespaces are unavailable, and the sandbox must stay on.
+- **Release.** `.github/workflows/release.yml` runs on a `v*` tag on `main`
+  and calls the reusable `release-pipeline.yml`: it builds the macOS app,
+  both `.deb` packages and the npm tarball from the tagged commit, checks that
+  every artifact records that commit, writes one `SHA256SUMS.txt`, uploads
+  everything to a draft release, verifies sizes and digests through the API,
+  and only then publishes. npm publication is a separate, gated job in
+  `release.yml` that checks the public release first.
+  `release-rehearsal.yml` runs the same pipeline on pushes to
+  `release-rehearsal/**` branches with a temporary draft release that it
+  deletes; it never publishes and has no npm job.
 
 ## Known algorithmic and system limitations
 
-- `data/ucd/18.0.0/` must exist next to or above the compiled module; the first
-  normalization loads the tables synchronously (~50 ms).
+- `data/ucd/18.0.0/` must exist next to or above the compiled module (the npm
+  package ships it; bundlers must copy it); the first normalization loads the
+  tables synchronously (~50 ms).
 - NFD canonical ordering uses insertion sort, which is quadratic in the length
   of a single unbroken combining-mark run (~0.3 s for 32,000 marks, ~1.4 s for
   64,000 marks on Apple M5, measured 2026-12-13).

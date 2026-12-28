@@ -33,9 +33,13 @@ import { Toolbar } from './components/Toolbar.js';
 import {
   clickOpensNote,
   fittedWidths,
+  launchLayout,
   type Layout,
   loadLayout,
+  noteOpeningLayout,
+  requestedLayout,
   sideColumnShown,
+  storedLayout,
   storeLayout,
   withDetailsHeight,
   withExplorerWidth,
@@ -59,8 +63,10 @@ import { emptyGraph3DMemory, type Graph3DMemory, type View, webglAvailable } fro
 import { browserStorage, load2D, load3D, store2D, store3D } from './layout-store.js';
 import type { GraphSnapshot } from './snapshot.js';
 import { tagIndex } from './tags.js';
-import { mayLeaveVault } from './vault-switch.js';
+import { handleOpenRequest, mayLeaveVault } from './vault-switch.js';
+import { type LaunchView, latestRequest, type OpenRequest } from './open-request.js';
 import { followDisk, overwrite, renameBlocker, restore } from './conflict-actions.js';
+import { type View3DFailure, view3DUnavailable, type WebGL2Status } from './webgl-status.js';
 
 const SAVE_KEY = 's';
 const REVEAL_LABEL =
@@ -70,7 +76,7 @@ const REVEAL_LABEL =
 
 export interface VaultSwitching {
   controls: VaultControls;
-  onChange: (snapshot: GraphSnapshot | null) => void;
+  onChange: (snapshot: GraphSnapshot | null, view?: LaunchView | null) => void;
 }
 
 function editingLayout(current: Layout): Layout {
@@ -87,22 +93,28 @@ export function App({
   source,
   initialLayout,
   initialNote,
+  requestedView = null,
   vault: switching,
+  webgl2Status,
 }: {
   snapshot: GraphSnapshot;
   source: NoteSource;
   initialLayout?: Layout;
   initialNote?: NoteData | undefined;
+  requestedView?: LaunchView | null;
   vault?: VaultSwitching;
+  webgl2Status?: () => Promise<WebGL2Status>;
 }) {
   const [snapshot, setSnapshot] = useState(initial);
   const [session, dispatch] = useReducer(noteSession, INITIAL_SESSION, (state) =>
     initialNote ? noteSession(state, { type: 'created', note: initialNote }) : state,
   );
-  const [layout, setLayout] = useState<Layout>(() => {
+  const [opening] = useState(() => {
     const current = initialLayout ?? loadLayout();
-    return initialNote ? editingLayout(current) : current;
+    return launchLayout(initialNote ? editingLayout(current) : current, requestedView);
   });
+  const [layout, setLayout] = useState<Layout>(opening.layout);
+  const storedMode = useRef(opening.storedMode);
   const [windowWidth, setWindowWidth] = useState(() =>
     typeof window === 'undefined' ? Number.POSITIVE_INFINITY : window.innerWidth,
   );
@@ -112,8 +124,24 @@ export function App({
   const [saved3d] = useState(() => load3D(storage, vault));
   const memory = useRef<GraphMemory>({ positions: load2D(storage, vault), viewport: null });
   const [view, setView] = useState<View>('2d');
-  const [view3dFailed, setView3dFailed] = useState(false);
+  const [failure3d, setFailure3d] = useState<View3DFailure | null>(null);
+  const [notice3d, setNotice3d] = useState(false);
   const webgl = useMemo(() => typeof document !== 'undefined' && webglAvailable(), []);
+  const [graphics, setGraphics] = useState<WebGL2Status | null>(null);
+  useEffect(() => {
+    if (webgl || webgl2Status === undefined) {
+      return undefined;
+    }
+    let current = true;
+    webgl2Status().then(
+      (status) => current && setGraphics(status),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [webgl, webgl2Status]);
+  const unavailable3d = view3DUnavailable(webgl, graphics, failure3d);
   const memory3d = useRef<Graph3DMemory>({
     ...emptyGraph3DMemory(),
     positions: saved3d.positions,
@@ -140,10 +168,13 @@ export function App({
       setPinned3d((current) => (current.has(id) ? current : new Set([...current, id]))),
     [],
   );
-  const fail3d = useCallback(() => {
+  const fail3d = useCallback((failure: View3DFailure) => {
     setView('2d');
-    setView3dFailed(true);
+    setFailure3d((current) => current ?? failure);
+    setNotice3d(true);
   }, []);
+  const failStart3d = useCallback(() => fail3d('start'), [fail3d]);
+  const lose3d = useCallback(() => fail3d('lost'), [fail3d]);
   const notesById = useMemo(
     () => new Map(snapshot.notes.map((note) => [note.id, note])),
     [snapshot],
@@ -215,9 +246,7 @@ export function App({
     (id: string) => {
       setSelectedEdge(null);
       setGraphNodeId(id);
-      setLayout((current) =>
-        current.graphMode === 'graph' ? { ...current, graphMode: 'split' } : current,
-      );
+      setLayout((current) => noteOpeningLayout(current, storedMode.current));
       open(id);
     },
     [open],
@@ -504,7 +533,11 @@ export function App({
       setActiveTag(null);
     }
   }, [activeTag, activeEntry]);
-  useEffect(() => storeLayout(layout), [layout]);
+  useEffect(() => {
+    const stored = storedLayout(layout, storedMode.current);
+    storedMode.current = stored.storedMode;
+    storeLayout(stored.layout);
+  }, [layout]);
   useEffect(() => {
     const onResize = () => setWindowWidth(window.innerWidth);
     window.addEventListener('resize', onResize);
@@ -588,6 +621,13 @@ export function App({
   const [vaultMenu, setVaultMenu] = useState<MenuAnchor | null>(null);
   const closeVaultMenu = useCallback(() => setVaultMenu(null), []);
   const vaultBusy = useRef(false);
+  const vaultLeft = useRef(false);
+  const [openRequests] = useState(() => latestRequest<OpenRequest>());
+  const latestOpenRequest = useRef<(request: OpenRequest) => Promise<void>>(async () => undefined);
+  const finishVaultTask = () => {
+    vaultBusy.current = false;
+    openRequests.drain((request) => void latestOpenRequest.current(request));
+  };
   const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
   const [duplicateRequest, setDuplicateRequest] = useState<{
     id: string;
@@ -631,7 +671,7 @@ export function App({
     } catch (error) {
       setDuplicateError(String(error));
     } finally {
-      vaultBusy.current = false;
+      finishVaultTask();
     }
   };
   const runVaultAction = async (action: VaultAction) => {
@@ -646,17 +686,48 @@ export function App({
       }
       if (action === 'close') {
         await controls.closeVault();
+        vaultLeft.current = true;
         onChange(null);
         return;
       }
       const result = await (action === 'open' ? controls.openVault() : controls.createVault());
       if (result.ok) {
+        vaultLeft.current = true;
         onChange(result.snapshot);
       }
     } finally {
-      vaultBusy.current = false;
+      finishVaultTask();
     }
   };
+  const showRequestedView = (view: LaunchView | null) => {
+    setLayout((current) => {
+      const next = requestedLayout(current, storedMode.current, view);
+      if (next.layout !== current) {
+        storedMode.current = next.storedMode;
+      }
+      return next.layout;
+    });
+  };
+  const openRequested = async (request: OpenRequest) => {
+    const openAt = switching?.controls.openVaultAt;
+    if (switching === undefined || openAt === undefined) {
+      return;
+    }
+    const { controls, onChange } = switching;
+    await handleOpenRequest(request, {
+      busy: vaultBusy,
+      left: vaultLeft,
+      dirty,
+      confirm: () => controls.confirmUnsaved(),
+      save: saveNow,
+      openAt,
+      isOpenVault: controls.isOpenVault?.bind(controls),
+      showView: showRequestedView,
+      onChange,
+      finish: finishVaultTask,
+    });
+  };
+  latestOpenRequest.current = openRequested;
   const latestVaultAction = useRef(runVaultAction);
   latestVaultAction.current = runVaultAction;
   const vaultControls = switching?.controls;
@@ -666,6 +737,17 @@ export function App({
         void latestVaultAction.current(action);
       }),
     [vaultControls],
+  );
+  useEffect(
+    () =>
+      vaultControls?.onOpenRequest?.((request) =>
+        openRequests.offer(
+          request,
+          vaultBusy.current,
+          (next) => void latestOpenRequest.current(next),
+        ),
+      ),
+    [vaultControls, openRequests],
   );
   const applyExternal = (change: ExternalChange) => {
     setSnapshot(change.snapshot);
@@ -1061,7 +1143,8 @@ export function App({
                       onPin={pin3d}
                       onLayoutChange={persist3d}
                       resetRequest={resetRequest}
-                      onFail={fail3d}
+                      onFail={failStart3d}
+                      onContextLost={lose3d}
                     />
                   ) : (
                     <GraphCanvas
@@ -1082,19 +1165,23 @@ export function App({
                     />
                   )}
                   {selectedEdge === null && graphNode !== null && <GraphLegend note={graphNode} />}
+                  {notice3d && failure3d !== null && (
+                    <p className="graph-notice" role="status">
+                      <span>{unavailable3d}</span>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label="Dismiss"
+                        title="Dismiss"
+                        onClick={() => setNotice3d(false)}
+                      >
+                        <Icon icon={faXmark} />
+                      </button>
+                    </p>
+                  )}
                   <div className="graph-controls">
                     <div className="graph-control-group">
-                      <GraphViewToggle
-                        view={view}
-                        unavailable={
-                          !webgl
-                            ? 'The 3D view needs WebGL, which is not available here'
-                            : view3dFailed
-                              ? 'The 3D view could not start; the graph is shown in 2D'
-                              : null
-                        }
-                        onView={setView}
-                      />
+                      <GraphViewToggle view={view} unavailable={unavailable3d} onView={setView} />
                     </div>
                     <div className="graph-control-group" role="group" aria-label="Graph navigation">
                       <button

@@ -75,6 +75,7 @@ describe('serving vault images', () => {
     expect(vaultImageRequest(`${APP_ORIGIN}/vault/CS/My%20pic.png`)).toBe('CS/My pic.png');
     expect(vaultImageRequest(`${APP_ORIGIN}/desktop.html`)).toBeNull();
     expect(vaultImageRequest('https://example.com/vault/a.png')).toBeNull();
+    expect(vaultImageRequest('synora://evil@app/vault/a.png')).toBeNull();
   });
 
   it('serves real image files inside the vault, never through links, traversal or other files', async () => {
