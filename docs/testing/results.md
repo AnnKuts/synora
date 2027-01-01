@@ -5,15 +5,104 @@ CI, and manual smoke-test measurements. Each section states the exact commit,
 date, scope, and methodology. Do not read older measurements as live results
 for later commits without re-running the corresponding command.
 
-The first section holds the measurements of the native Markdown parser
-expansion (`59e3258`, December 2026). All later sections are historical
-measurements of earlier commits and are kept for comparison.
+The first section holds the release verification of `v0.2.0-beta`
+(December 2026 to January 2027). The second holds the measurements of the native
+Markdown parser expansion (`59e3258`, December 2026). All later sections are
+historical measurements of earlier commits and are kept for comparison.
 
-Note (2026-12-25): the npm package, the Linux `.deb`, the CLI desktop launch
-and the desktop download added after `59e3258` have no measurements in this
-document yet. Their automated checks are listed in
-[CI verification](strategy.md#ci-verification) and the
-[traceability matrix](../product/traceability.md#distribution-requirements-fr-21--fr-31-nfr-14--nfr-24).
+## Release verification (`v0.2.0-beta`, 2026-12-28 to 2027-01-01)
+
+Release commit `db3d3d8` on `main` (merge of PR #14). Its tree is identical to
+`5ae73a9` (merge of PR #13 into `dev`) and to `4388ea7` on `feat/dist`.
+
+### CI on the release tree
+
+- PR #14 (`dev` → `main`, run `52408022273`) and the `dev` push (run
+  `52407142009`) passed all seven jobs on `5ae73a9`: `verify` (macOS, unit and
+  property tests, typecheck, build, format, Electron E2E, packaging checks),
+  `package` on Node.js 22, 22.12.0 and 24 (packed tarball, `verify-package`,
+  clean consumer install, documentation examples), `library-linux`, and
+  `linux-desktop` for amd64 and arm64 (`.deb` build, `Version: 0.2.0~beta`,
+  `Maintainer`, `dpkg --compare-versions` ordering, install, start with the
+  sandbox on and removal on Ubuntu 22.04, Ubuntu 24.04 and Debian 12).
+- Local run on `4388ea7` (macOS, Node.js 24.13.1): `npm test` 2,870 passed and
+  2 skipped (APFS case and normalization tests that need a case-sensitive
+  volume), typecheck and format clean.
+
+### Release workflow
+
+Tag `v0.2.0-beta` (annotated, on `db3d3d8`), release run `52411770865`:
+`validate`, `build-macos`, `build-linux` (amd64, arm64), `package-npm` and
+`publish` passed in about 8 minutes; `npm-publish` was skipped by design
+(`NPM_PUBLISH` unset). The release is a public, immutable prerelease with six
+assets. Its body is identical to `docs/releases/v0.2.0-beta.md`.
+
+| Asset                                 | SHA-256                                                            |
+| ------------------------------------- | ------------------------------------------------------------------ |
+| `synora-0.2.0-beta-arm64.dmg`         | `45d363312f7a8dd3aafc8eacab930c1df0b1d61eb8e45e322aaa6e6af2f4cdde` |
+| `synora-0.2.0-beta-arm64.zip`         | `c94105ee5416f0c47612497c4fb2a4f61468e970de5a035c1129b8999d876201` |
+| `synora-desktop_0.2.0-beta_amd64.deb` | `c2d07ecc411114609b628713b55758bdb968d29d8ed63a85032b4bb3316b96f5` |
+| `synora-desktop_0.2.0-beta_arm64.deb` | `1a3883d405349d1f4748e8b89c610c7c6c4c95a2cf55f7e3573eff1074a678f2` |
+| `synora-0.2.0-beta.tgz`               | `e9a59e47001d36fe6d1ec6d8c7be824a07449a10d1e2dac29e39469311f7edff` |
+
+### Checks of the public release
+
+- Unauthenticated download of every asset: digests equal `SHA256SUMS.txt` and
+  the API `digest` fields; the npm tarball asset is byte-identical to the
+  workflow's `release-npm` artifact and to the tarball of the `dev` CI run;
+  `immutable: true`, `prerelease: true`.
+- macOS DMG (mounted read-only, not launched): `hdiutil verify` valid,
+  `Info.plist` version `0.2.0-beta` and launch protocol 1, ad-hoc signature
+  valid, Electron fuses as configured, ZIP holds the same app.
+- Desktop download from the CLI on Linux arm64 (Debian 12 container, release
+  tarball, real terminal): 15 of 15 checks passed (no prompt without a
+  terminal, with `CI=1` or `SYNORA_NO_DOWNLOAD=1`; decline; download verified
+  against `SHA256SUMS.txt`; non-overwriting second name; no leftover temporary
+  directory; `apt` install of the downloaded package, version `0.2.0~beta`,
+  launch protocol 1).
+- Desktop download from the CLI on macOS (temporary home, the installed app
+  hidden from the CLI by a sandbox profile, installer opener stubbed): 11 of 11
+  checks passed (no prompt without a terminal or with `CI=1`; decline exit 69;
+  Ctrl+C at the prompt and during the download exit 130 with no partial file;
+  download verified against `SHA256SUMS.txt`; non-overwriting second name;
+  network error exit 1 with nothing saved).
+
+### npm
+
+`synora@0.2.0-beta` was published manually by the maintainer from the release
+tarball. Registry checks (2027-01-01): `dist.integrity` equals the release
+tarball (`sha512-dGjtlhtlti10mwKjkn0yUNAQqirI7P7PX0iH6GbIfX08kdFoq20GFd/yIeEg9o6c0koqH6F3aGbGXGjFqu5ZaQ==`),
+dist-tags `latest` and `beta` both `0.2.0-beta`, repository URL
+`AnnKuts/synora`, no install scripts, clean global install from the registry
+with working `--help` and `build`.
+
+### Clean Ubuntu desktop (2027-01-01)
+
+Dedicated VM: Ubuntu 24.04.5 LTS arm64 (UTM with Apple Hypervisor, 4 vCPU,
+4 GB RAM), GNOME on Xorg, Node.js 24.24.0 and npm 11.21.3, restored from a
+clean baseline, no credentials. 26 of 26 checks passed:
+
+- `npm install -g synora` from the registry installs `0.2.0-beta` on `PATH`;
+  `synora --help` exits 0; `synora build` on a temporary vault reports 2 notes,
+  2 edges and 1 problem link; `synora links` lists the unresolved link;
+  `synora notes … | head -1` ends quietly.
+- Without an installed app, `synora open` exits 69 without a terminal and
+  after declining; accepting downloads `synora-desktop_0.2.0-beta_arm64.deb`,
+  which matches `SHA256SUMS.txt`.
+- `apt-get install` of the downloaded package: version `0.2.0~beta`, launch
+  protocol 1, AppArmor profile installed.
+- `synora visualize` exits 0 and opens the Graph View window titled with the
+  vault name; `synora open` of a second vault reuses the running process and
+  window and switches the title.
+- `apt-get remove` removes the app.
+- WebGL 2: in this VM Electron 45.4.1 reports WebGL as `disabled_off` (virgl
+  does not provide the OpenGL context ANGLE needs), so the app shows the 3D
+  view disabled, as designed. WebGL 2 appears only with
+  `--ignore-gpu-blocklist --use-angle=vulkan` on the llvmpipe software
+  renderer.
+
+This run covers arm64 only; amd64 is covered by the CI `linux-desktop (amd64)`
+job above.
 
 ## Native Markdown parser verification (`59e3258`, 2026-12-22 to 2026-12-23)
 
